@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using EveryoneSoftware.WindowsCommon;
 using Microsoft.UI;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
@@ -49,6 +50,7 @@ internal sealed partial class MainWindow : Window
     private long watchStatusGeneration;
     private CancellationTokenSource? watchRequest;
     private DispatcherQueueTimer? playerClock;
+    private bool displayRequestActive;
     private Microsoft.UI.Xaml.Media.Animation.Storyboard? playerTapFade;
     private bool playerRunning;
     private Windows.Foundation.Point? playerMousePosition;
@@ -207,6 +209,7 @@ internal sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             closed = true;
+            SetPlaybackDisplayRequest(false);
             ffmpegLifetime.Cancel();
             portableFfmpeg.Dispose();
             ffmpegLifetime.Dispose();
@@ -1087,17 +1090,43 @@ internal sealed partial class MainWindow : Window
         AutomationProperties.SetName(button, label);
     }
 
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern uint SetThreadExecutionState(uint flags);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(nint window);
+
+    private bool IsPlaybackStageVisible()
+    {
+        if (IsIconic(WinRT.Interop.WindowNative.GetWindowHandle(this))) return false;
+        var theater = C<ScrollViewer>("TheaterPanel");
+        var stage = C<Grid>("PlayerStage");
+        // The stage starts at the top of Theater's non-zooming scroll content.
+        return theater.ViewportHeight > 0 && stage.ActualWidth > 0 && theater.VerticalOffset < stage.ActualHeight;
+    }
+
+    // The execution state belongs to the UI thread. Only the overlay update and close handler change it.
+    private void SetPlaybackDisplayRequest(bool active)
+    {
+        const uint continuous = 0x80000000;
+        const uint displayRequired = 0x00000002;
+        if (active != displayRequestActive && SetThreadExecutionState(continuous | (active ? displayRequired : 0)) != 0)
+            displayRequestActive = active;
+    }
+
     private void UpdatePlayerOverlay()
     {
         if (closed) return;
         var session = playback.Active;
-        bool theaterActive = !settingsVisible && playback.Selected is not null;
+        bool theaterActive = !settingsVisible && !downloadsVisible && playback.Selected is not null;
         bool ready = theaterActive && session is { IsOpened: true, HasFailed: false };
         var overlay = C<Grid>("PlayerOverlay");
         overlay.Visibility = ToVisibility(theaterActive);
         C<StackPanel>("PlayerTransport").Visibility = ToVisibility(ready);
         if (!ready)
         {
+            SetPlaybackDisplayRequest(false);
             CancelScrub();
             UpdateChapterTrack();
             watchProgress.BreakSegment();
@@ -1118,6 +1147,14 @@ internal sealed partial class MainWindow : Window
             return;
         }
         if (playerClock is { IsRunning: false }) playerClock.Start();
+        bool keepDisplayOn = false;
+        NativePlaybackSource.Attempt(() =>
+        {
+            var view = session!.Player.PlaybackSession;
+            keepDisplayOn = view.PlaybackState == MediaPlaybackState.Playing && view.NaturalVideoHeight > 0 &&
+                IsPlaybackStageVisible();
+        });
+        SetPlaybackDisplayRequest(keepDisplayOn);
         bool enabled = InteractivePlayer is not null;
         C<Button>("PlayerPlay").IsEnabled = enabled;
         C<Button>("PlayerMute").IsEnabled = enabled;

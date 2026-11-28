@@ -38,6 +38,16 @@ internal static class WiringTests
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         var names = xml.Root!.DescendantsAndSelf().Where(e => e.Attribute(x + "Name") is not null).ToDictionary(e => e.Attribute(x + "Name")!.Value, e => e.Name.LocalName);
         var code = File.ReadAllText(Path.Combine(app, "MainWindow.cs"));
+        var overlayUpdate = Regex.Match(code, @"private void UpdatePlayerOverlay\(\)[\s\S]*?\r?\n    \}").Value;
+        StateTests.Verify(Regex.IsMatch(overlayUpdate,
+                @"(?s)if \(!ready\)\s*\{\s*SetPlaybackDisplayRequest\(false\);.*?return;.*?keepDisplayOn = view\.PlaybackState == MediaPlaybackState\.Playing && view\.NaturalVideoHeight > 0 &&\s*IsPlaybackStageVisible\(\);.*?SetPlaybackDisplayRequest\(keepDisplayOn\);"),
+            "the native playback tick holds a display request only while Theater is playing video, and releases it when Theater is no longer ready");
+        var stageVisibility = Regex.Match(code, @"private bool IsPlaybackStageVisible\(\)[\s\S]*?\r?\n    \}").Value;
+        StateTests.Verify(stageVisibility.Contains("IsIconic(WinRT.Interop.WindowNative.GetWindowHandle(this))") &&
+            stageVisibility.Contains("theater.ViewportHeight > 0") && stageVisibility.Contains("theater.VerticalOffset < stage.ActualHeight"),
+            "minimizing in either presenter mode or scrolling the stage out of view releases the display request");
+        StateTests.Verify(Regex.IsMatch(code, @"Closed \+= \(_, _\) =>\s*\{\s*closed = true;\s*SetPlaybackDisplayRequest\(false\);"),
+            "window close releases the display request before playback teardown");
         var libraryCode = File.ReadAllText(Path.Combine(app, "LibraryView.cs"));
         var searchCode = File.ReadAllText(Path.Combine(app, "SearchView.cs"));
         var seekCode = File.ReadAllText(Path.Combine(app, "SeekPreview.cs"));
