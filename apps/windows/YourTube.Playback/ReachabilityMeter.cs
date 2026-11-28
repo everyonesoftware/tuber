@@ -1,7 +1,7 @@
 namespace YourTube.Playback;
 
 // Aggregates only numeric measurements and fixed classifications. No request identities.
-internal sealed class ReachabilityMeter(PlaybackTiming timing, int limit, TimeProvider? clock = null)
+internal sealed class ReachabilityMeter(PlaybackTiming timing, TimeProvider? clock = null)
 {
     private readonly object gate = new();
     private readonly TimeProvider time = clock ?? TimeProvider.System;
@@ -29,7 +29,7 @@ internal sealed class ReachabilityMeter(PlaybackTiming timing, int limit, TimePr
             if (!speculative)
             {
                 usedSerial = true;
-                if (reason == ReachabilityFallback.None) reason = limit == 1 ? ReachabilityFallback.ConfiguredSequential : fallback;
+                if (reason == ReachabilityFallback.None) reason = fallback;
             }
             peak = Math.Max(peak, ++active);
             Publish();

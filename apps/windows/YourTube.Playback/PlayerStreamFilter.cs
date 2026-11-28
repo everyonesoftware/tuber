@@ -64,7 +64,6 @@ internal static class PlayerStreamFilter
     private static Uri[]? DirectTailProbes(JsonObject streaming, int count, ref ReachabilityFallback fallback, out int repeatedFormatEntries)
     {
         repeatedFormatEntries = 0;
-        if (count is < 2 or > 128) { fallback = ReachabilityFallback.CandidateCountOutsideWindow; return null; }
         var probes = new List<Uri>(count);
         var itags = new HashSet<int>();
         foreach (var name in new[] { "formats", "adaptiveFormats" })

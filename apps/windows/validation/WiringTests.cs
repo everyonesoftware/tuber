@@ -183,29 +183,24 @@ internal static class WiringTests
         }
         var progressCode = File.ReadAllText(Path.Combine(app, "PlaybackProgressFlyout.cs"));
         StateTests.Verify(progressCode.Contains("details.Children.Add(reachabilityDetails);") &&
-            progressCode.Contains("PlaybackProgressSummary.ReachabilityLines(state.Discovery, startupSettings, includeCount: false)"),
+            progressCode.Contains("PlaybackProgressSummary.ReachabilityLines(state.Discovery, includeCount: false)"),
             "reachability diagnostics stay inside Find video streams and use the sanitized formatter");
         StateTests.Verify(Regex.IsMatch(progressCode, @"progressCopy\.Click \+= \(_, _\) => CopyPlaybackSummary\(\);") &&
             Regex.IsMatch(progressCode, @"void CopyPlaybackSummary\(\)\s*\{\s*if \(closed \|\| !playerProgressOpen \|\| settingsVisible[^;]+return;") &&
-            progressCode.Contains("package.SetText(PlaybackProgressSummary.Format(state, startupSettings, AppVersion));") &&
+            progressCode.Contains("package.SetText(PlaybackProgressSummary.Format(state, startupAutoHeight, AppVersion));") &&
             Regex.Matches(progressCode, @"\bClipboard\.").Count == 1 &&
             progressCode.Contains("IsAllowedInHistory = false, IsRoamable = false") &&
             progressCode.Contains("AutomationProperties.SetLiveSetting(copyFeedback, AutomationLiveSetting.Polite)") &&
             progressCode.Contains("AutomationEvents.LiveRegionChanged"),
             "explicit activation copies an allowlisted summary of the current attempt with accessible clipboard feedback");
-        var reachabilityChooser = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "ReachabilityChecksChooser");
-        StateTests.Verify(reachabilityChooser?.Name.LocalName == "ComboBox" &&
-            (string?)reachabilityChooser.Attribute("Header") == "Parallel reachability checks" &&
-            reachabilityChooser.Parent == Named("StartupQualityChooser").Parent &&
-            (string?)Named("ReachabilityChecksStatus").Attribute("AutomationProperties.LiveSetting") == "Polite",
-            "Playback Settings has a native reachability chooser and announces a save failure");
-        StateTests.Verify(code.Contains("InitializeReachabilityChecks();") &&
-            code.Contains("reachabilityChecks = ReachabilityPreference.Load(path);") &&
-            Regex.IsMatch(code, @"if \(ReachabilityPreference\.TrySave\(path, count\)\)\s*\{\s*reachabilityChecks = count;") &&
-            code.Contains("saved == reachabilityChecks"), "the chooser restores the saved selection and rolls back a failed save");
-        StateTests.Verify(Regex.IsMatch(code, @"StartStartupTiming\(\)\s*\{\s*startupSettings = new\(startupQuality, reachabilityChecks\);\s*playbackResolver\.MaxConcurrentStreamChecks = startupSettings\.ReachabilityLimit;\s*return PlaybackTiming\.StartForStartup\(\);") &&
-            code.Contains("StartStartupTiming);") && Regex.Matches(code, @"playbackResolver\.MaxConcurrentStreamChecks\s*=").Count == 1 &&
-            code.Contains("CreateAsync(playbackResolver, media, ct, timing, startupSettings.AutoHeight)") &&
+        StateTests.Verify(!xml.Descendants().Any(e => (string?)e.Attribute("Header") == "Parallel reachability checks" ||
+            ((string?)e.Attribute(x + "Name"))?.StartsWith("ReachabilityChecks", StringComparison.Ordinal) == true) &&
+            !code.Contains("ReachabilityPreference", StringComparison.Ordinal) &&
+            Named("StartupQualityChooser").Parent == Named("WatchHistorySync").Parent,
+            "Playback Settings keeps Auto startup quality and history reporting, with no reachability preference");
+        StateTests.Verify(Regex.IsMatch(code, @"StartStartupTiming\(\)\s*\{\s*startupAutoHeight = startupQuality;\s*return PlaybackTiming\.StartForStartup\(\);") &&
+            code.Contains("StartStartupTiming);") &&
+            code.Contains("CreateAsync(playbackResolver, media, ct, timing, startupAutoHeight)") &&
             Regex.IsMatch(progressCode, @"displayedStartup = timing;\s*discoveryToggle\.IsChecked = false;\s*SetCopyFeedback\(string\.Empty\);"),
             "each new attempt, including Retry, captures its settings and clears the previous disclosure and clipboard feedback");
         StateTests.Verify(!progressCode.Contains("Timing is for this startup attempt", StringComparison.Ordinal) &&

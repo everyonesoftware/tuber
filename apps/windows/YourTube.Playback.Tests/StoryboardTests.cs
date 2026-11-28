@@ -123,7 +123,7 @@ public sealed class StoryboardTests
         }));
         using var http = new HttpClient(transport);
         const string player = "https://www.youtube.com/youtubei/v1/player";
-        var result = await transport.DiscoverAsync(Id, null, 1, CancellationToken.None, async () =>
+        var result = await transport.DiscoverAsync(Id, null, CancellationToken.None, async () =>
         {
             using var first = await http.PostAsync(player, null);
             using var fallback = await http.PostAsync(player, null);

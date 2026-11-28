@@ -11,30 +11,73 @@ public sealed class ReachabilityConcurrencyTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(3);
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(1, true)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4, true)]
-    public async Task PinnedLibraryOverlapsOnlyTheConfiguredWindowAndKeepsTheFullOrderedCatalog(int limit, bool repeatFormatId = false)
+    [InlineData(28)]
+    [InlineData(32)]
+    [InlineData(129)]
+    public async Task DefaultResolverQueuesBeyondThirtyTwoAndRefillsBeforeTheFirstCheckFinishes(int streamCount)
     {
+        using var fixture = new ProbeFixture(streamCount: streamCount);
+        using var resolver = new PlaybackResolver(fixture);
+        using var cancel = new CancellationTokenSource();
+        var timing = PlaybackTiming.StartForStartup();
+        var resolve = resolver.ResolveAsync(VideoId, cancel.Token, timing);
+        try
+        {
+            int initial = Math.Min(32, streamCount);
+            await Task.WhenAll(fixture.Entered.Take(initial).Select(gate => gate.Task)).WaitAsync(Deadline);
+            Assert.Equal(initial, fixture.Calls.Count);
+            Assert.Equal(new StreamCheckProgress(0, streamCount), timing.ReadStartup()!.Discovery.ReachabilityProgress);
+            if (streamCount > initial)
+            {
+                fixture.Release[1].TrySetResult();
+                await fixture.Entered[initial].Task.WaitAsync(Deadline);
+                Assert.False(fixture.Exited[0].Task.IsCompleted);
+                Assert.Equal(initial + 1, fixture.Calls.Count);
+
+                // A held first result must not let completed lookahead grow with the list.
+                for (int i = 2; i < 64; i++) fixture.Release[i].TrySetResult();
+                await Task.WhenAll(fixture.Exited.Skip(1).Take(63).Select(gate => gate.Task)).WaitAsync(Deadline);
+                Assert.Equal(64, fixture.Calls.Count);
+                Assert.False(fixture.Entered[64].Task.IsCompleted);
+            }
+            fixture.ReleaseAll();
+            var media = await resolve.WaitAsync(Deadline);
+            Assert.Equal(initial, fixture.Peak);
+            Assert.Equal(new[] { 144, 360, 720 }, media.Qualities.Select(q => q.Height));
+            Assert.Equal(Enumerable.Range(0, streamCount), fixture.Calls.Order());
+            Assert.Equal(new StreamCheckProgress(streamCount, streamCount), timing.ReadStartup()!.Discovery.ReachabilityProgress);
+        }
+        finally
+        {
+            cancel.Cancel();
+            fixture.ReleaseAll();
+            await Task.WhenAny(resolve, Task.Delay(Deadline));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OutOfOrderProbeCompletionKeepsTheFullOrderedCatalog(bool repeatFormatId)
+    {
+        const int count = 4;
         using var fixture = new ProbeFixture(repeatFormatId: repeatFormatId);
-        using var resolver = new PlaybackResolver(fixture) { MaxConcurrentStreamChecks = limit };
+        using var resolver = new PlaybackResolver(fixture);
         var timing = PlaybackTiming.StartForStartup();
         var resolve = resolver.ResolveAsync(VideoId, CancellationToken.None, timing);
         try
         {
             // Hold the first candidate while the other admitted checks finish out of order.
-            await fixture.Entered[limit - 1].Task.WaitAsync(Deadline);
-            Assert.Equal(limit, fixture.Calls.Count);
-            Assert.Equal(limit, timing.ReadStartup()!.Discovery.ReachabilityDiagnostics?.PeakInFlight);
-            Assert.Equal(new StreamCheckProgress(0, 4), timing.ReadStartup()!.Discovery.ReachabilityProgress);
-            for (int i = 1; i < limit; i++) fixture.Release[i].TrySetResult();
-            for (int i = 1; i < limit; i++) await fixture.Exited[i].Task.WaitAsync(Deadline);
+            await fixture.Entered[count - 1].Task.WaitAsync(Deadline);
+            Assert.Equal(count, fixture.Calls.Count);
+            Assert.Equal(count, timing.ReadStartup()!.Discovery.ReachabilityDiagnostics?.PeakInFlight);
+            Assert.Equal(new StreamCheckProgress(0, count), timing.ReadStartup()!.Discovery.ReachabilityProgress);
+            for (int i = 1; i < count; i++) fixture.Release[i].TrySetResult();
+            for (int i = 1; i < count; i++) await fixture.Exited[i].Task.WaitAsync(Deadline);
             using var progressDeadline = new CancellationTokenSource(Deadline);
-            while (timing.ReadStartup()!.Discovery.ReachabilityProgress != new StreamCheckProgress(limit - 1, 4))
+            while (timing.ReadStartup()!.Discovery.ReachabilityProgress != new StreamCheckProgress(count - 1, count))
                 await Task.Delay(10, progressDeadline.Token);
-            Assert.Equal(limit, fixture.Calls.Count);
+            Assert.Equal(count, fixture.Calls.Count);
             Assert.False(resolve.IsCompleted);
             fixture.Release[0].TrySetResult();
             fixture.ReleaseAll();
@@ -42,24 +85,22 @@ public sealed class ReachabilityConcurrencyTests
             Assert.Equal(new[] { new PlaybackQuality(144, 250_000), new PlaybackQuality(360, 1_000_000), new PlaybackQuality(720, 2_000_000) }, media.Qualities);
             Assert.Equal(new StreamCheckProgress(4, 4), timing.ReadStartup()!.Discovery.ReachabilityProgress);
             var diagnostics = Assert.IsType<StreamReachabilityDiagnostics>(timing.ReadStartup()!.Discovery.ReachabilityDiagnostics);
-            Assert.Equal(limit == 1 ? ReachabilityMode.Sequential : ReachabilityMode.Parallel, diagnostics.Mode);
-            Assert.Equal(limit == 1 ? ReachabilityFallback.ConfiguredSequential : ReachabilityFallback.None, diagnostics.Fallback);
+            Assert.Equal(ReachabilityMode.Parallel, diagnostics.Mode);
+            Assert.Equal(ReachabilityFallback.None, diagnostics.Fallback);
             Assert.Equal((4, 0, 0, 0, 0, 0), (diagnostics.TailRequests, diagnostics.SizeRequests, diagnostics.OtherRequests,
                 diagnostics.RedirectHops, diagnostics.ProbeRetries, diagnostics.PlayerRetries));
-            Assert.Equal(limit == 1 ? 0 : 4, diagnostics.PrefetchedTailRequests);
-            Assert.Equal(limit == 1 ? (int?)null : repeatFormatId ? 1 : 0, diagnostics.RepeatedFormatEntriesInPlan);
+            Assert.Equal(count, diagnostics.PrefetchedTailRequests);
+            Assert.Equal(repeatFormatId ? 1 : 0, diagnostics.RepeatedFormatEntriesInPlan);
             Assert.NotNull(diagnostics.FinalQuarterMs);
             Assert.True(diagnostics.MedianCheckMs >= 0 && diagnostics.SlowestCheckMs >= diagnostics.MedianCheckMs);
             Assert.Equal(new[] { 0, 1, 2, 3 }, fixture.Calls.Order());
-            Assert.Equal(limit, fixture.Peak);
+            Assert.Equal(count, fixture.Peak);
 
-            using var serialFixture = new ProbeFixture(repeatFormatId: repeatFormatId);
-            serialFixture.ReleaseAll();
-            using var serial = new PlaybackResolver(serialFixture);
-            Assert.Equal(1, serial.MaxConcurrentStreamChecks);
-            var baseline = await serial.ResolveAsync(VideoId).WaitAsync(Deadline);
-            Assert.Equal(new[] { 0, 1, 2, 3 }, serialFixture.Calls);
-            Assert.True(baseline.Manifest.AsSpan().SequenceEqual(media.Manifest), "DASH output changed with concurrency.");
+            using var immediateFixture = new ProbeFixture(repeatFormatId: repeatFormatId);
+            immediateFixture.ReleaseAll();
+            using var immediate = new PlaybackResolver(immediateFixture);
+            var baseline = await immediate.ResolveAsync(VideoId).WaitAsync(Deadline);
+            Assert.True(baseline.Manifest.AsSpan().SequenceEqual(media.Manifest), "DASH output changed with probe completion order.");
         }
         finally
         {
@@ -78,7 +119,7 @@ public sealed class ReachabilityConcurrencyTests
         var token = deadline.Token;
         var timing = PlaybackTiming.StartForStartup();
         fixture.ReleaseAll();
-        await transport.DiscoverAsync(VideoId, timing, 4, token, async () =>
+        await transport.DiscoverAsync(VideoId, timing, token, async () =>
         {
             using var player = await http.PostAsync("https://www.youtube.com/youtubei/v1/player", null, token);
             foreach (int i in new[] { 1, 0, 2, 3 })
@@ -102,7 +143,7 @@ public sealed class ReachabilityConcurrencyTests
     {
         using var fixture = new ProbeFixture(existingLanguage: true);
         fixture.ReleaseAll();
-        using var resolver = new PlaybackResolver(fixture) { MaxConcurrentStreamChecks = 4 };
+        using var resolver = new PlaybackResolver(fixture);
         var timing = PlaybackTiming.StartForStartup();
         var media = await resolver.ResolveAsync(VideoId, CancellationToken.None, timing).WaitAsync(Deadline);
         var discovery = timing.ReadStartup()!.Discovery;
@@ -111,29 +152,24 @@ public sealed class ReachabilityConcurrencyTests
         Assert.Equal((1, ReachabilityMode.Sequential, 4, 0, 0),
             (diagnostics.PeakInFlight, diagnostics.Mode, diagnostics.TailRequests, diagnostics.SizeRequests, diagnostics.ProbeRetries));
         Assert.Equal(new[] { 0, 1, 2, 3 }, fixture.Calls);
-        using var serialFixture = new ProbeFixture(existingLanguage: true);
-        serialFixture.ReleaseAll();
-        using var serial = new PlaybackResolver(serialFixture);
-        var baseline = await serial.ResolveAsync(VideoId).WaitAsync(Deadline);
-        Assert.True(baseline.Manifest.AsSpan().SequenceEqual(media.Manifest));
+        Assert.Equal(new[] { 144, 360, 720 }, media.Qualities.Select(q => q.Height));
         Assert.Equal(ReachabilityFallback.ExistingLanguageParameter, diagnostics.Fallback);
     }
 
     [Fact]
-    public async Task CancellationDrainsAdmittedChecksWithoutStartingQueuedChecks()
+    public async Task CancellationDrainsEveryInFlightCheckWithoutDispatchingQueuedChecks()
     {
-        using var fixture = new ProbeFixture();
-        using var resolver = new PlaybackResolver(fixture) { MaxConcurrentStreamChecks = 2 };
+        using var fixture = new ProbeFixture(streamCount: 129);
+        using var resolver = new PlaybackResolver(fixture);
         using var cancel = new CancellationTokenSource();
         var resolve = resolver.ResolveAsync(VideoId, cancel.Token);
         try
         {
-            await fixture.Entered[1].Task.WaitAsync(Deadline);
+            await fixture.Entered[31].Task.WaitAsync(Deadline);
             cancel.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resolve.WaitAsync(Deadline));
-            Assert.True(fixture.Exited[0].Task.IsCompletedSuccessfully);
-            Assert.True(fixture.Exited[1].Task.IsCompletedSuccessfully);
-            Assert.Equal(new[] { 0, 1 }, fixture.Calls.Order());
+            Assert.All(fixture.Exited.Take(32), exit => Assert.True(exit.Task.IsCompletedSuccessfully));
+            Assert.Equal(Enumerable.Range(0, 32), fixture.Calls.Order());
         }
         finally
         {
@@ -143,32 +179,20 @@ public sealed class ReachabilityConcurrencyTests
         }
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(17)]
-    public void OutOfRangeLimitIsRejected(int value)
-    {
-        using var resolver = new PlaybackResolver();
-        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.MaxConcurrentStreamChecks = value);
-        Assert.Equal(1, resolver.MaxConcurrentStreamChecks);
-        resolver.MaxConcurrentStreamChecks = 16;
-        Assert.Equal(16, resolver.MaxConcurrentStreamChecks);
-    }
-
     [Fact]
-    public async Task UnsafeRedirectStillFailsAndDrainsTheOtherAdmittedProbe()
+    public async Task UnsafeRedirectStillFailsAndDrainsTheOtherProbes()
     {
         using var fixture = new ProbeFixture(unsafeRedirect: true);
-        using var resolver = new PlaybackResolver(fixture) { MaxConcurrentStreamChecks = 2 };
+        using var resolver = new PlaybackResolver(fixture);
         var resolve = resolver.ResolveAsync(VideoId);
         try
         {
-            await fixture.Entered[1].Task.WaitAsync(Deadline);
+            await fixture.Entered[^1].Task.WaitAsync(Deadline);
             fixture.Release[0].TrySetResult();
             var error = await Assert.ThrowsAsync<PlaybackException>(() => resolve.WaitAsync(Deadline));
             Assert.Equal("unsafe_resource", error.Code);
-            Assert.True(fixture.Exited[1].Task.IsCompletedSuccessfully);
-            Assert.Equal(new[] { 0, 1 }, fixture.Calls.Order());
+            Assert.All(fixture.Exited, exit => Assert.True(exit.Task.IsCompletedSuccessfully));
+            Assert.Equal(new[] { 0, 1, 2, 3 }, fixture.Calls.Order());
         }
         finally
         {
@@ -187,7 +211,7 @@ public sealed class ReachabilityConcurrencyTests
         var token = cancel.Token;
         var timing = PlaybackTiming.StartForStartup();
         const string player = "https://www.youtube.com/youtubei/v1/player";
-        await transport.DiscoverAsync(VideoId, timing, 2, token, async () =>
+        await transport.DiscoverAsync(VideoId, timing, token, async () =>
         {
             using var firstPlayer = await http.PostAsync(player, null, token);
             fixture.Release[0].TrySetResult();
@@ -207,9 +231,9 @@ public sealed class ReachabilityConcurrencyTests
             return true;
         });
         Assert.Equal(new StreamCheckProgress(4, 4), timing.ReadStartup()!.Discovery.ReachabilityProgress);
-        Assert.Equal(new[] { 0, 0, 1, 1, 2, 3 }, fixture.Calls.Order());
+        Assert.Equal(new[] { 0, 0, 1, 1, 2, 2, 3, 3 }, fixture.Calls.Order());
         var diagnostics = Assert.IsType<StreamReachabilityDiagnostics>(timing.ReadStartup()!.Discovery.ReachabilityDiagnostics);
-        Assert.Equal(6, diagnostics.TailRequests);
+        Assert.Equal(8, diagnostics.TailRequests);
         Assert.Equal(1, diagnostics.PlayerRetries);
         Assert.Equal(0, diagnostics.ProbeRetries);
     }
@@ -225,7 +249,7 @@ public sealed class ReachabilityConcurrencyTests
         using var cancel = new CancellationTokenSource(Deadline);
         var token = cancel.Token;
         var timing = PlaybackTiming.StartForStartup();
-        await transport.DiscoverAsync(VideoId, timing, 2, token, async () =>
+        await transport.DiscoverAsync(VideoId, timing, token, async () =>
         {
             using var player = await http.PostAsync("https://www.youtube.com/youtubei/v1/player", null, token);
             fixture.ReleaseAll();
@@ -245,6 +269,31 @@ public sealed class ReachabilityConcurrencyTests
     }
 
     [Fact]
+    public async Task DemandedRetryUsesItsSlotBeforeQueuedSpeculation()
+    {
+        using var fixture = new ProbeFixture(streamCount: 64, abandonFirstProbe: true);
+        using var resolver = new PlaybackResolver(fixture);
+        using var cancel = new CancellationTokenSource();
+        var resolve = resolver.ResolveAsync(VideoId, cancel.Token);
+        try
+        {
+            await fixture.Entered[31].Task.WaitAsync(Deadline);
+            fixture.Release[0].TrySetResult();
+            await fixture.FirstRetryEntered.Task.WaitAsync(Deadline);
+            Assert.False(fixture.Entered[32].Task.IsCompleted);
+            fixture.ReleaseAll();
+            await resolve.WaitAsync(Deadline);
+            Assert.Equal(32, fixture.Peak);
+        }
+        finally
+        {
+            cancel.Cancel();
+            fixture.ReleaseAll();
+            await Task.WhenAny(resolve, Task.Delay(Deadline));
+        }
+    }
+
+    [Fact]
     public async Task SpeculativeTimerLeavesTimeForTheFirstDemandedProbeToRetry()
     {
         using var fixture = new ProbeFixture(holdFirstProbeUntilCanceled: true);
@@ -253,7 +302,7 @@ public sealed class ReachabilityConcurrencyTests
         using var http = new HttpClient(transport) { Timeout = budget };
         using var deadline = new CancellationTokenSource(Deadline);
         var token = deadline.Token;
-        await transport.DiscoverAsync(VideoId, null, 2, token, async () =>
+        await transport.DiscoverAsync(VideoId, null, token, async () =>
         {
             using var player = await http.PostAsync("https://www.youtube.com/youtubei/v1/player", null, token);
             fixture.ReleaseAll();
@@ -261,34 +310,39 @@ public sealed class ReachabilityConcurrencyTests
             Assert.Equal(2, (await probe.Content.ReadAsByteArrayAsync(token)).Length);
             return true;
         });
-        Assert.Equal(new[] { 0, 0, 1 }, fixture.Calls.Order());
+        Assert.Equal(new[] { 0, 0, 1, 2, 3 }, fixture.Calls.Order());
     }
 
     private sealed class ProbeFixture(bool unsafeRedirect = false, bool abandonFirstSecondProbe = false, bool timeout = false,
-        bool holdFirstProbeUntilCanceled = false, bool existingLanguage = false, bool repeatFormatId = false) : HttpMessageHandler
+        bool holdFirstProbeUntilCanceled = false, bool existingLanguage = false, bool repeatFormatId = false, int streamCount = 4,
+        bool abandonFirstProbe = false) : HttpMessageHandler
     {
-        internal TaskCompletionSource[] Entered { get; } = Signals();
-        internal TaskCompletionSource[] Exited { get; } = Signals();
-        internal TaskCompletionSource[] Release { get; } = Signals();
+        internal TaskCompletionSource[] Entered { get; } = Signals(streamCount);
+        internal TaskCompletionSource[] Exited { get; } = Signals(streamCount);
+        internal TaskCompletionSource[] Release { get; } = Signals(streamCount);
         internal ConcurrentQueue<int> Calls { get; } = new();
+        internal TaskCompletionSource FirstRetryEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource ReleaseFirstRetry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly byte[] video = [..IndexTests.Header(), ..new byte[100]];
         private readonly byte[] audio = [..IndexTests.Header(true), ..new byte[100]];
         private int active, peak;
         private int firstProbeCalls, secondProbeCalls;
         internal int Peak => Volatile.Read(ref peak);
+        private static bool IsAudio(int index) => index >= 3;
         private string StreamUrl(int index) => $"https://a.googlevideo.com/videoplayback?expire=4102444800&id={index}" +
             (existingLanguage && index == 0 ? "&hl=fixture-private-marker" : "");
         internal Uri TailUri(int index)
         {
-            int length = (index == 3 ? audio : video).Length;
+            int length = (IsAudio(index) ? audio : video).Length;
             return new($"{StreamUrl(index)}&range={length - 2}-{length - 1}&hl=en");
         }
 
-        private static TaskCompletionSource[] Signals() => Enumerable.Range(0, 4)
+        private static TaskCompletionSource[] Signals(int count) => Enumerable.Range(0, count)
             .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
 
         internal void ReleaseAll()
         {
+            ReleaseFirstRetry.TrySetResult();
             foreach (var gate in Release) gate.TrySetResult();
         }
 
@@ -300,14 +354,17 @@ public sealed class ReachabilityConcurrencyTests
             if (uri.AbsolutePath == "/youtubei/v1/player")
             {
 
-                int[] heights = [720, 360, 144, 0];
-                int[] widths = [1280, 640, 256, 0];
-                int[] bitrates = [2_000_000, 1_000_000, 250_000, 128_000];
-                var streams = Enumerable.Range(0, 4).Select(i => new {
+                int[] heights = [720, 360, 144];
+                int[] widths = [1280, 640, 256];
+                int[] bitrates = [2_000_000, 1_000_000, 250_000];
+                // Alternate audio candidates keep the fixture above the old probe
+                // ceiling without exceeding the separate assembled-track bound.
+                var streams = Enumerable.Range(0, streamCount).Select(i => new {
                     itag = repeatFormatId && i == 1 ? 134 : 134 + i, url = StreamUrl(i),
-                    mimeType = i == 3 ? "audio/mp4; codecs=\"mp4a.40.2\"" : "video/mp4; codecs=\"avc1.64001f\"",
-                    contentLength = (i == 3 ? audio : video).Length.ToString(),
-                    bitrate = bitrates[i], height = heights[i], width = widths[i], qualityLabel = $"{heights[i]}p"
+                    mimeType = IsAudio(i) ? "audio/mp4; codecs=\"mp4a.40.2\"" : "video/mp4; codecs=\"avc1.64001f\"",
+                    contentLength = (IsAudio(i) ? audio : video).Length.ToString(),
+                    bitrate = IsAudio(i) ? 128_000 : bitrates[i], height = IsAudio(i) ? 0 : heights[i],
+                    width = IsAudio(i) ? 0 : widths[i], qualityLabel = IsAudio(i) ? "" : $"{heights[i]}p"
                 });
                 var body = JsonSerializer.Serialize(new {
                     playabilityStatus = new { status = "OK" },
@@ -322,7 +379,7 @@ public sealed class ReachabilityConcurrencyTests
             Assert.False(request.Headers.Contains("Cookie"));
             var query = uri.Query[1..].Split('&').ToDictionary(p => p.Split('=')[0], p => p.Split('=')[1]);
             int index = int.Parse(query["id"]);
-            byte[] bytes = index == 3 ? audio : video;
+            byte[] bytes = IsAudio(index) ? audio : video;
             if (query["range"] == $"{bytes.Length - 2}-{bytes.Length - 1}")
             {
                 Assert.Equal(existingLanguage && index == 0 ? "fixture-private-marker" : "en", query["hl"]);
@@ -330,13 +387,20 @@ public sealed class ReachabilityConcurrencyTests
                 int count = Interlocked.Increment(ref active);
                 for (int old; count > (old = Peak) && Interlocked.CompareExchange(ref peak, count, old) != old;) { }
                 Entered[index].TrySetResult();
+                bool abandoned = abandonFirstProbe && index == 0 && Interlocked.Increment(ref firstProbeCalls) == 1;
                 try
                 {
+                    if (abandonFirstProbe && index == 0 && !abandoned)
+                    {
+                        FirstRetryEntered.TrySetResult();
+                        await ReleaseFirstRetry.Task.WaitAsync(token);
+                    }
                     if (holdFirstProbeUntilCanceled && index == 0 && Interlocked.Increment(ref firstProbeCalls) == 1)
                         await Task.Delay(Timeout.InfiniteTimeSpan, token);
                     await Release[index].Task.WaitAsync(token);
                 }
                 finally { Interlocked.Decrement(ref active); Exited[index].TrySetResult(); }
+                if (abandoned) return new(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[8192]) };
                 if (unsafeRedirect && index == 0)
                     return new(HttpStatusCode.Found) { Headers = { Location = new Uri("https://untrusted.example/") } };
 

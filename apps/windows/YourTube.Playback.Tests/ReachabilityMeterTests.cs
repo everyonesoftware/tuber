@@ -8,7 +8,7 @@ public sealed class ReachabilityMeterTests
     public void ShowsAdditionalPlayerRequestsEvenIfDiscoveryNeverReachesCdn()
     {
         var timing = PlaybackTiming.StartForStartup();
-        var meter = new ReachabilityMeter(timing, 4);
+        var meter = new ReachabilityMeter(timing);
         meter.PlayerDispatched();
         Assert.Null(timing.ReadStartup()!.Discovery.ReachabilityDiagnostics);
         meter.PlayerDispatched();
@@ -23,7 +23,7 @@ public sealed class ReachabilityMeterTests
     {
         var time = new Clock();
         var timing = PlaybackTiming.StartForStartup();
-        var meter = new ReachabilityMeter(timing, 4, time);
+        var meter = new ReachabilityMeter(timing, time);
         long[] starts = Enumerable.Range(0, 4)
             .Select(_ => meter.Dispatch(HttpMethod.Get, true, true, false, ReachabilityFallback.None)).ToArray();
         for (int i = 0; i < 4; i++)
@@ -44,7 +44,7 @@ public sealed class ReachabilityMeterTests
     public void MarksMixedOnlyAfterObservedOverlapAndSerialWork()
     {
         var timing = PlaybackTiming.StartForStartup();
-        var meter = new ReachabilityMeter(timing, 4);
+        var meter = new ReachabilityMeter(timing);
         var a = meter.Dispatch(HttpMethod.Get, true, true, false, ReachabilityFallback.None);
         var b = meter.Dispatch(HttpMethod.Get, true, true, false, ReachabilityFallback.None);
         meter.Complete(a, true);

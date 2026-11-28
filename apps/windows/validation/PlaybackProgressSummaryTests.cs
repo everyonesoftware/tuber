@@ -11,7 +11,7 @@ internal static class PlaybackProgressSummaryTests
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
             var version = new Version(1, 2, 3, 456);
-            var settings = new PlaybackStartupSettings(720, 8);
+            const int autoHeight = 720;
             var diagnostics = new StreamReachabilityDiagnostics(4, ReachabilityMode.Mixed, ReachabilityFallback.MissingLength,
                 19, 3, 1, 2, 1, 1, 84, 315, 123) { PrefetchedTailRequests = 12, RepeatedFormatEntriesInPlan = 2 };
             var discovery = new StreamDiscoverySnapshot(null, [450, 1000, 50])
@@ -30,7 +30,6 @@ internal static class PlaybackProgressSummaryTests
                   Get stream list from YouTube: 0.450 s
                   Check that streams are reachable: 1.000 s
                   Confirm compatible audio and video: 0.050 s
-                  Configured reachability limit: 8
                   Streams checked: 20/20
                   Actual mode: Mixed · Peak in flight: 4
                   Fallback reason: Missing stream length
@@ -43,7 +42,7 @@ internal static class PlaybackProgressSummaryTests
                 Set up the player: 0.300 s
                 Load initial audio & video: 0.400 s
                 Start playback: 0.300 s
-                """.ReplaceLineEndings("\n"), PlaybackProgressSummary.Format(success, settings, version), "exact allowlisted summary and invariant timing");
+                """.ReplaceLineEndings("\n"), PlaybackProgressSummary.Format(success, autoHeight, version), "exact allowlisted summary and invariant timing");
 
             var failed = new PlaybackStartupSnapshot(0, 890, [890, null, null, null, null], true, false)
             {
@@ -53,7 +52,7 @@ internal static class PlaybackProgressSummaryTests
                     ReachabilityDiagnostics = diagnostics with { MedianCheckMs = null }
                 }
             };
-            var partial = PlaybackProgressSummary.Format(failed, new(0, 1), version);
+            var partial = PlaybackProgressSummary.Format(failed, 0, version);
             Check(partial.Contains("Startup: Couldn’t start playback\nTotal startup time: 0.890 s") &&
                 partial.Contains("Auto startup quality preference: Let Windows decide") &&
                 partial.Contains("Find video streams: 0.890 s (failed)") &&
@@ -63,34 +62,34 @@ internal static class PlaybackProgressSummaryTests
                 partial.Contains("Prepare stream data: Not run"), "a partial failure keeps observed details without a final-quarter claim");
 
             var loading = failed with { Failed = false, Discovery = failed.Discovery with { ReachabilityProgress = null, ReachabilityDiagnostics = null } };
-            var loadingText = PlaybackProgressSummary.Format(loading, settings, version);
+            var loadingText = PlaybackProgressSummary.Format(loading, autoHeight, version);
             Check(loadingText.Contains("Startup: 0 of 5 steps complete") &&
                 loadingText.Contains("Find video streams: 0.890 s (so far)") &&
                 loadingText.Contains("Prepare stream data: Waiting") && !loadingText.Contains("Streams checked") &&
                 !loadingText.Contains("Actual mode") && !loadingText.Contains("Final quarter"), "missing data has no fabricated counts, mode, or timings");
-            var ended = PlaybackProgressSummary.Format(loading with { EndedUnconfirmed = true }, settings, version);
+            var ended = PlaybackProgressSummary.Format(loading with { EndedUnconfirmed = true }, autoHeight, version);
             Check(ended.Contains("Startup: Video ended before startup was confirmed") &&
                 ended.Contains("Find video streams: 0.890 s (not confirmed)") && !ended.Contains("so far"),
                 "ended but unconfirmed is distinct from active and failed");
 
-            var smallList = PlaybackProgressSummary.ReachabilityLines(discovery with { ReachabilityProgress = new(3, 3) }, settings);
+            var smallList = PlaybackProgressSummary.ReachabilityLines(discovery with { ReachabilityProgress = new(3, 3) });
             Check(!smallList.Any(line => line.StartsWith("Final quarter:", StringComparison.Ordinal)), "fewer than four checks cannot show a final quarter");
-            var visibleDetails = PlaybackProgressSummary.ReachabilityLines(discovery, settings, includeCount: false);
+            var visibleDetails = PlaybackProgressSummary.ReachabilityLines(discovery, includeCount: false);
             Check(!visibleDetails.Contains("Streams checked: 20/20") && visibleDetails.Contains("Actual mode: Mixed · Peak in flight: 4"),
                 "the disclosure retains diagnostics without repeating the checked count shown by its reachability row");
 
             var specific = discovery with { ReachabilityDiagnostics = diagnostics with { Fallback = ReachabilityFallback.ExistingLanguageParameter } };
             const string specificLabel = "Fallback reason: Stream URL already has a language parameter";
-            Check(PlaybackProgressSummary.ReachabilityLines(specific, settings).Contains(specificLabel), "the disclosure shows the fixed eligibility label");
-            Equal(PlaybackProgressSummary.Format(success, settings, version).Replace("Fallback reason: Missing stream length", specificLabel, StringComparison.Ordinal),
-                PlaybackProgressSummary.Format(success with { Discovery = specific }, settings, version), "the eligibility label is the only copied change");
+            Check(PlaybackProgressSummary.ReachabilityLines(specific).Contains(specificLabel), "the disclosure shows the fixed eligibility label");
+            Equal(PlaybackProgressSummary.Format(success, autoHeight, version).Replace("Fallback reason: Missing stream length", specificLabel, StringComparison.Ordinal),
+                PlaybackProgressSummary.Format(success with { Discovery = specific }, autoHeight, version), "the eligibility label is the only copied change");
 
             foreach (var (mode, label) in new[] { (ReachabilityMode.Sequential, "Sequential"), (ReachabilityMode.Parallel, "Parallel"), ((ReachabilityMode)999, "Unknown") })
             {
                 var lines = PlaybackProgressSummary.ReachabilityLines(discovery with
                 {
                     ReachabilityDiagnostics = diagnostics with { Mode = mode, Fallback = (ReachabilityFallback)999 }
-                }, settings);
+                });
                 Check(lines.Contains($"Actual mode: {label} · Peak in flight: 4") && lines.Contains("Fallback reason: Unknown"),
                     "unknown enum values are not interpolated");
             }

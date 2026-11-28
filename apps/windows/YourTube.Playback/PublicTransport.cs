@@ -11,15 +11,14 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
     // Reserve most of the normal HttpClient budget for an on-demand retry.
     // Its timer starts before the handler dispatches the first probe.
     private readonly TimeSpan speculativeBudget = (requestBudget ?? PlaybackResolver.RequestTimeout) / 4;
-    private sealed class DiscoveryCapture(string id, PlaybackTiming? timing, int limit, TimeSpan probeBudget, CancellationToken token)
+    private sealed class DiscoveryCapture(string id, PlaybackTiming? timing, TimeSpan probeBudget, CancellationToken token)
     {
         internal string Id { get; } = id;
         internal PlayerMetadata? Latest { get; set; }
         internal Storyboard? Storyboard { get; set; }
         internal bool MeasuresProgress => timing?.TracksStartup == true;
-        internal bool CanPrefetch => limit > 1;
         internal ProbeWindow? Window { get; private set; }
-        internal ReachabilityMeter? Meter { get; } = timing?.TracksStartup == true ? new(timing, limit) : null;
+        internal ReachabilityMeter? Meter { get; } = timing?.TracksStartup == true ? new(timing) : null;
         internal ReachabilityFallback Fallback { get; set; } = ReachabilityFallback.NoPlayerResponse;
         private readonly object progressLock = new();
         private HashSet<string>? remaining;
@@ -32,7 +31,7 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
             total = candidates?.Count ?? 0;
             Meter?.RecordPlan(probes is not null ? repeatedFormatEntries : null);
             PublishProgress(total > 0 ? new(0, total) : null);
-            if (probes is not null) Window = new(probes, limit, probeBudget, token);
+            if (probes is not null) Window = new(probes, probeBudget, token);
         }
 
         internal async Task DrainAsync()
@@ -92,12 +91,17 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
         }
     }
 
-    // YoutubeExplode 6.6.3 consumes probes serially. Overlap a fixed window of
-    // its exact GETs and transfer each response only when the library asks for it.
+    // YoutubeExplode 6.6.3 consumes probes serially. Run exact planned GETs in
+    // parallel and return responses in the library's request order.
     // A mismatch disables speculation for this response, not library validation.
-    private sealed class ProbeWindow(Uri[] probes, int limit, TimeSpan probeBudget, CancellationToken token)
+    private sealed class ProbeWindow(Uri[] probes, TimeSpan probeBudget, CancellationToken token)
     {
+        private const int MaxInFlight = 32;
+        // Let completions free slots even if an earlier response is still pending,
+        // but stop looking ahead if ordered replay falls too far behind.
+        private const int MaxPending = 2 * MaxInFlight;
         private readonly CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        private readonly SemaphoreSlim slots = new(MaxInFlight, MaxInFlight);
         private readonly Dictionary<int, Task<HttpResponseMessage?>> pending = new();
         private int consumed;
         private int dispatched;
@@ -106,9 +110,9 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
             request.Method == HttpMethod.Get && request.Headers.Range is null &&
             request.RequestUri?.AbsoluteUri == probes[consumed].AbsoluteUri;
 
-        internal async Task<HttpResponseMessage?> ReadAsync(PublicTransport transport, CancellationToken requestToken)
+        internal async Task<HttpResponseMessage> ReadAsync(PublicTransport transport, HttpRequestMessage request, CancellationToken requestToken)
         {
-            while (dispatched < probes.Length && dispatched - consumed < limit)
+            while (dispatched < probes.Length && pending.Count < MaxPending)
             {
                 requestToken.ThrowIfCancellationRequested();
                 lifetime.Token.ThrowIfCancellationRequested();
@@ -118,17 +122,27 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
 
             var response = await pending[consumed].WaitAsync(requestToken);
             pending.Remove(consumed++);
-            return response;
+            if (response is not null) return response;
+            // An abandoned speculative check kept its slot for this exact retry.
+            try { return await transport.SendCoreAsync(request, requestToken, retry: true); }
+            finally { slots.Release(); }
         }
 
         private async Task<HttpResponseMessage?> SendAsync(PublicTransport transport, Uri uri, CancellationToken token)
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(probeBudget);
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            try { return await transport.SendCoreAsync(request, timeout.Token, speculative: true); }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
-            catch (SpeculativeBodyTooLargeException) { return null; }
+            await slots.WaitAsync(token);
+            bool retryRequired = false;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(probeBudget);
+                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                try { return await transport.SendCoreAsync(request, timeout.Token, speculative: true); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { retryRequired = true; return null; }
+                catch (SpeculativeBodyTooLargeException) { retryRequired = true; return null; }
+            }
+            finally { if (!retryRequired) slots.Release(); }
         }
 
         internal async Task DisposeAsync()
@@ -144,6 +158,7 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
                     try { (await task)?.Dispose(); }
                     catch (Exception) { } // Never replace the discovery result with abandoned probe errors.
                 }
+                slots.Dispose();
                 lifetime.Dispose();
             }
         }
@@ -152,10 +167,10 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
     private readonly AsyncLocal<DiscoveryCapture?> discoveryCapture = new();
 
     internal async Task<(T Result, PlayerMetadata? Metadata, Storyboard? Storyboard)> DiscoverAsync<T>(string videoId, PlaybackTiming? timing,
-        int limit, CancellationToken token, Func<ValueTask<T>> discover)
+        CancellationToken token, Func<ValueTask<T>> discover)
     {
         var previous = discoveryCapture.Value;
-        var capture = new DiscoveryCapture(videoId, timing, limit, speculativeBudget, token);
+        var capture = new DiscoveryCapture(videoId, timing, speculativeBudget, token);
         discoveryCapture.Value = capture;
         try
         {
@@ -186,8 +201,7 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
             {
                 // A speculative timeout or oversized response should not make a
                 // stream fail before the library has made its normal request.
-                if (await window.ReadAsync(this, cancellationToken) is { } response) return response;
-                return await SendCoreAsync(request, cancellationToken, retry: true);
+                return await window.ReadAsync(this, request, cancellationToken);
             }
             if (request.RequestUri is { } uri && IsCdn(uri)) capture.Fallback = ReachabilityFallback.RequestMismatch;
             await capture.DrainAsync();
@@ -286,7 +300,7 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
                             capture.Latest = PlayerMetadata.Read(original, capture.Id, out var storyboard);
                             capture.Storyboard = storyboard;
                         }
-                        bytes = PlayerStreamFilter.Filter(original, capture?.MeasuresProgress == true, capture?.CanPrefetch == true,
+                        bytes = PlayerStreamFilter.Filter(original, capture?.MeasuresProgress == true, capture is not null,
                             out var candidates, out var probes, out var fallback, out var repeatedFormatEntries);
                         capture?.BeginPlayerResponse(candidates, probes, fallback, repeatedFormatEntries);
                     }

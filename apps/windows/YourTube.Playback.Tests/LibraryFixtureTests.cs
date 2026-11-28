@@ -12,7 +12,7 @@ public sealed class LibraryFixtureTests
         var timing = PlaybackTiming.StartForStartup();
         using var transport = new PublicTransport(new Handler(_ => new(HttpStatusCode.OK) { Content = new UnknownLengthContent() }));
         using var http = new HttpClient(transport);
-        await transport.DiscoverAsync("jNQXAC9IVRw", timing, 4, CancellationToken.None, async () =>
+        await transport.DiscoverAsync("jNQXAC9IVRw", timing, CancellationToken.None, async () =>
         {
             using var response = await http.SendAsync(new(HttpMethod.Head, ResolverTests.Url("no-length")));
             Assert.Null(response.Content.Headers.ContentLength);
@@ -35,8 +35,7 @@ public sealed class LibraryFixtureTests
     [InlineData(true, "wrong_id")][InlineData(true, "invalid_duration")][InlineData(true, "missing_description")][InlineData(true, "empty_description")]
     [InlineData(true, "malformed_description")][InlineData(true, "expired_description")][InlineData(true, "missing_audio")]
     [InlineData(true, "unreachable")][InlineData(false, "unreachable")]
-    [InlineData(true, "unreachable", 2)][InlineData(false, "unreachable", 2)]
-    public async Task ActualPinnedLibraryResolvesMetadataStreamsAndValidityRedirect(bool includeLength, string scenario, int maxConcurrentChecks = 1)
+    public async Task ActualPinnedLibraryResolvesMetadataStreamsAndValidityRedirect(bool includeLength, string scenario)
     {
         byte[] full = [..IndexTests.Header(), ..new byte[100]];
         byte[] fullAudio = [..IndexTests.Header(true), ..new byte[100]];
@@ -107,7 +106,7 @@ public sealed class LibraryFixtureTests
             int start=int.Parse(range[0]), end=int.Parse(range[1]); if (end==source.Length-1 && start==source.Length-2) Interlocked.Increment(ref tails);
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(source[start..(end+1)]) };
         });
-        using var resolver = new PlaybackResolver(handler) { MaxConcurrentStreamChecks = maxConcurrentChecks }; PlaybackMedia? media = null; string? error = null;
+        using var resolver = new PlaybackResolver(handler); PlaybackMedia? media = null; string? error = null;
         try { media = await resolver.ResolveAsync("jNQXAC9IVRw", CancellationToken.None, timing); } catch (PlaybackException e) { error=e.Code; timing.FailStartup(); }
         var discovery = Assert.IsType<PlaybackStartupSnapshot>(timing.ReadStartup()).Discovery;
         Assert.NotNull(discovery.Durations[0]);
@@ -136,7 +135,7 @@ public sealed class LibraryFixtureTests
             int total = scenario == "unreachable" ? 3 : 2;
             int[] expected = includeLength ? [0, 0, 1, 1] : [0, 0, 0, 1, 1, 1];
             if (total == 3) expected = [0, .. expected.Select(n => n + 1)];
-            if (maxConcurrentChecks == 1 || !includeLength)
+            if (!includeLength)
                 Assert.Equal(expected.Select(n => (StreamCheckProgress?)new StreamCheckProgress(n, total)), probeSnapshots.Select(s => s.ReachabilityProgress));
             else
                 Assert.Equal(expected.Length, probeSnapshots.Count); // No duplicate probes or redirect hops.
@@ -146,7 +145,7 @@ public sealed class LibraryFixtureTests
             Assert.Equal(includeLength ? 0 : total, diagnostics.SizeRequests);
             Assert.Equal(2, diagnostics.RedirectHops); // Excludes the two later index-read redirects.
             Assert.Equal(0, diagnostics.ProbeRetries + diagnostics.PlayerRetries + diagnostics.OtherRequests);
-            if (!includeLength && maxConcurrentChecks > 1)
+            if (!includeLength)
             {
                 Assert.Equal(ReachabilityMode.Sequential, diagnostics.Mode);
                 Assert.Equal(ReachabilityFallback.MissingLength, diagnostics.Fallback);

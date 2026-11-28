@@ -2,8 +2,6 @@ using YourTube.Playback;
 
 namespace YourTube.App;
 
-internal readonly record struct PlaybackStartupSettings(int AutoHeight, int ReachabilityLimit);
-
 internal static class PlaybackProgressSummary
 {
     public static IReadOnlyList<string> StartupLabels { get; } = Array.AsReadOnly(new[]
@@ -16,9 +14,9 @@ internal static class PlaybackProgressSummary
     });
 
     // Only typed, non-identifying values enter the summary; never copy UI errors or provider text.
-    public static IReadOnlyList<string> ReachabilityLines(StreamDiscoverySnapshot discovery, PlaybackStartupSettings settings, bool includeCount = true)
+    public static IReadOnlyList<string> ReachabilityLines(StreamDiscoverySnapshot discovery, bool includeCount = true)
     {
-        var lines = new List<string> { FormattableString.Invariant($"Configured reachability limit: {settings.ReachabilityLimit}") };
+        var lines = new List<string>();
         var progress = discovery.ReachabilityProgress;
         if (includeCount && progress is { } count)
             lines.Add(FormattableString.Invariant($"Streams checked: {count.Checked}/{count.Total}"));
@@ -36,7 +34,6 @@ internal static class PlaybackProgressSummary
         if (diagnostics.Fallback != ReachabilityFallback.None)
             lines.Add("Fallback reason: " + (diagnostics.Fallback switch
             {
-                ReachabilityFallback.ConfiguredSequential => "Sequential limit configured",
                 ReachabilityFallback.MissingLength => "Missing stream length",
                 ReachabilityFallback.ExternalManifest => "External manifest",
                 ReachabilityFallback.CipheredUrl => "Ciphered stream URL",
@@ -51,7 +48,6 @@ internal static class PlaybackProgressSummary
                 ReachabilityFallback.ExistingRangeParameter => "Stream URL already has a byte-range parameter",
                 ReachabilityFallback.DuplicateStreamUrl => "Duplicate stream URL",
                 ReachabilityFallback.NoDirectCandidates => "No direct stream URLs",
-                ReachabilityFallback.CandidateCountOutsideWindow => "Parallel checks require 2–128 candidates",
                 ReachabilityFallback.MissingDirectUrl => "A stream entry has no direct URL",
                 ReachabilityFallback.InvalidFormatId => "Missing or invalid stream format ID",
                 ReachabilityFallback.DuplicateFormatId => "Duplicate stream format ID",
@@ -74,7 +70,7 @@ internal static class PlaybackProgressSummary
         return lines;
     }
 
-    public static string Format(PlaybackStartupSnapshot state, PlaybackStartupSettings settings, Version version)
+    public static string Format(PlaybackStartupSnapshot state, int autoHeight, Version version)
     {
         string result = state.Failed ? "Couldn’t start playback" : state.EndedUnconfirmed ? "Video ended before startup was confirmed" :
             state.IsFinal ? "Playback started" : FormattableString.Invariant($"{state.Completed} of {PlaybackStartupSnapshot.StepCount} steps complete");
@@ -83,7 +79,7 @@ internal static class PlaybackProgressSummary
             $"YourTube {version.ToString(3)} — Playback progress",
             $"Startup: {result}",
             $"Total startup time: {Seconds(state.ElapsedMs)}",
-            "Auto startup quality preference: " + (settings.AutoHeight == 0 ? "Let Windows decide" : FormattableString.Invariant($"{settings.AutoHeight}p"))
+            "Auto startup quality preference: " + (autoHeight == 0 ? "Let Windows decide" : FormattableString.Invariant($"{autoHeight}p"))
         };
         for (int i = 0; i < StartupLabels.Count; i++)
         {
@@ -95,7 +91,7 @@ internal static class PlaybackProgressSummary
                 string label = duration is null && state.Completed > 0 ? "Not needed" : Stage(state, duration, state.Discovery.Current == (StreamDiscoveryStep)j);
                 lines.Add($"  {DiscoveryLabels[j]}: {label}");
             }
-            lines.AddRange(ReachabilityLines(state.Discovery, settings).Select(line => "  " + line));
+            lines.AddRange(ReachabilityLines(state.Discovery).Select(line => "  " + line));
         }
         return string.Join('\n', lines);
     }

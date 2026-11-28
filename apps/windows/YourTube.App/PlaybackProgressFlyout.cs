@@ -142,7 +142,7 @@ internal sealed partial class MainWindow
             playback.StartupTiming is not { } timing || !ReferenceEquals(timing, displayedStartup) ||
             timing.ReadStartup() is not { } state) return;
         var package = new DataPackage();
-        package.SetText(PlaybackProgressSummary.Format(state, startupSettings, AppVersion));
+        package.SetText(PlaybackProgressSummary.Format(state, startupAutoHeight, AppVersion));
         bool copied;
         try
         {
@@ -200,7 +200,7 @@ internal sealed partial class MainWindow
                 duration.HasValue && !current, state.IsFinal && !state.Failed && current, duration,
                 state.Completed > 0 ? "Not needed" : state.IsFinal ? "Not run" : "Waiting", checks);
         }
-        SetText(reachabilityDetails, string.Join('\n', PlaybackProgressSummary.ReachabilityLines(state.Discovery, startupSettings, includeCount: false)));
+        SetText(reachabilityDetails, string.Join('\n', PlaybackProgressSummary.ReachabilityLines(state.Discovery, includeCount: false)));
         if (state.IsFinal) progressClock?.Stop();
         else if (progressClock is { IsRunning: false }) progressClock.Start();
     }

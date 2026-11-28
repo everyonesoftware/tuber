@@ -12,7 +12,7 @@ Credential-isolated public VOD resolver for the native Windows adaptive-media ad
 
 ## Reachability concurrency
 
-Set `PlaybackResolver.MaxConcurrentStreamChecks` to an integer from 1 to 16. The default, 1, keeps serial discovery. Each resolution snapshots its setting at startup. For unambiguous direct CDN URLs with known lengths, a fixed window overlaps the pinned library's exact tail probes, then returns their responses to the library in request order. Missing lengths (HEAD fallback), ciphered URLs, external DASH manifests, and other ambiguous responses stay on the library's original path. The option does not parallelize DASH index reads or media downloads, and an overlap test does not establish a live playback speedup.
+For unambiguous direct CDN URLs with known lengths, the resolver runs up to 32 tail probes at once. Additional probes queue; the resolver bounds how far it reads ahead of the pinned library, which still consumes responses in request order. There is no candidate-count cutoff. Missing lengths (HEAD fallback), ciphered URLs, external DASH manifests, and other ambiguous responses stay on the library's original path. This does not change DASH index reads or media downloads.
 
 ## Resource boundary
 

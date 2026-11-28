@@ -12,9 +12,9 @@ public readonly record struct StreamCheckProgress(int Checked, int Total);
 public enum ReachabilityMode { Sequential, Parallel, Mixed }
 public enum ReachabilityFallback
 {
-    None, ConfiguredSequential, MissingLength, ExternalManifest, CipheredUrl, UnpredictableRequests, RequestMismatch,
+    None, MissingLength, ExternalManifest, CipheredUrl, UnpredictableRequests, RequestMismatch,
     NoPlayerResponse, NoStreamList, UnreadablePlayerResponse, PlayerNotConfirmedPlayable, InvalidStreamEntry,
-    UnsupportedStreamUrl, ExistingRangeParameter, DuplicateStreamUrl, NoDirectCandidates, CandidateCountOutsideWindow,
+    UnsupportedStreamUrl, ExistingRangeParameter, DuplicateStreamUrl, NoDirectCandidates,
     MissingDirectUrl, InvalidFormatId, DuplicateFormatId, InvalidLength, ExistingLanguageParameter
 }
 public sealed record StreamReachabilityDiagnostics(int PeakInFlight, ReachabilityMode Mode, ReachabilityFallback Fallback,
