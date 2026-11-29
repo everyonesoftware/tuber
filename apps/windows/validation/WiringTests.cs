@@ -266,24 +266,35 @@ internal static class WiringTests
             StateTests.Verify(Named(name).Name.LocalName == type && Named(name).Ancestors().Contains(transport), "native action inside the bottom transport: " + name);
         var volume = Named("PlayerVolume");
         var mute = Named("PlayerMute");
-        var volumeGroup = volume.Parent;
-        StateTests.Verify(volumeGroup == mute.Parent && (string?)volumeGroup?.Attribute(x + "Name") == "PlayerVolumeGroup" &&
-            (string?)volumeGroup?.Attribute("Background") == "Transparent" && volume.ElementsBeforeSelf().Contains(mute) &&
-            (string?)volume.Attribute("Visibility") == "Collapsed" && (string?)mute.Attribute("Visibility") != "Collapsed",
-            "only the mute button occupies space at rest; the expanded slider and button share an uninterrupted hover target");
+        var volumeGroup = Named("PlayerVolumeGroup");
+        var slot = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerVolumeSlot");
+        var reveal = volume.Parent;
+        StateTests.Verify(slot is not null && slot.Parent == volumeGroup && reveal?.Parent == slot && mute.Parent == volumeGroup &&
+            (string?)slot.Attribute("Width") == "74" && (string?)slot.Attribute("Height") == "36" &&
+            (string?)slot.Attribute("Background") == "Transparent" && (string?)slot.Attribute("IsHitTestVisible") == "False" &&
+            slot.Attribute("Visibility") is null && volumeGroup.Attribute("Background") is null &&
+            (string?)slot.Element(ns + "Grid.Clip")?.Element(ns + "RectangleGeometry")?.Attribute("Rect") == "0,0,74,36" &&
+            (string?)reveal.Attribute("Visibility") == "Collapsed" &&
+            (string?)volume.Attribute("IsTabStop") == "False" && mute.ElementsAfterSelf().Contains(slot),
+            "a permanently sized, clipped volume slot leaves the transport geometry unchanged and has no closed hover target");
         StateTests.Verify(code.Contains("volumeGroup.PointerEntered +=") && code.Contains("volumeGroup.PointerExited +=") &&
             code.Contains("volumeGroup.GotFocus +=") && code.Contains("volumeGroup.LostFocus +=") &&
             code.Contains("bool show = volumeHovered || volumePointer is not null || volumeOpenedByTouch ||") &&
             code.Contains("mute.FocusState == FocusState.Keyboard || volume.FocusState == FocusState.Keyboard") &&
-            code.Contains("volume.Visibility = ToVisibility(show);") &&
+            code.Contains("SetVolumeReveal(show);") &&
             code.Contains("volumeGroup.AddHandler(UIElement.PointerCaptureLostEvent") &&
             overlayUpdate.Contains("ResetVolumeVisibility();") &&
             !code.Contains("C<Slider>(\"PlayerVolume\").Visibility = ToVisibility(args.NewSize.Width"),
             "volume follows hover and keyboard focus, stays open during a drag, and is not forced open by resizing");
+        StateTests.Verify(code.Contains("To = target") && code.Contains("TranslateTransform.X") &&
+            code.Contains("if (!ReferenceEquals(volumeSlide, slide)) return;") && code.Contains("volume.IsTabStop = show;") &&
+            code.Contains("ResetVolumeVisibility(immediately: false);") && code.Contains(".AnimationsEnabled"),
+            "the slider slides both ways without moving its slot, ignores retired animation callbacks, and respects animation settings");
         StateTests.Verify(Regex.IsMatch(code, @"volumeOpenedByTouch = true;\s*volumePointer = args\.Pointer\.PointerId;\s*lastPlayerActivity = Environment\.TickCount64;") &&
             Regex.IsMatch(code, @"if \(released\) lastPlayerActivity = Environment\.TickCount64;") &&
             code.Contains("released && VisualTreeHelper.FindElementsInHostCoordinates(") &&
-            code.Contains("args.GetCurrentPoint(null).Position, volumeGroup, includeAllElements: false"),
+            code.Contains("args.GetCurrentPoint(null).Position, volumeGroup, includeAllElements: false") &&
+            code.Contains("element == mute || element == slot"),
             "touch or pen gets a fresh idle interval and drag completion restores hover only after release over the visible control");
         StateTests.Verify(!names.ContainsKey("PlayerQualityButton") && code.Contains("new MenuFlyoutSubItem") && code.Contains("Text = \"Quality"), "quality is under the on-video gear, not a separate selector");
         var hitArea = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerSeekHitArea");

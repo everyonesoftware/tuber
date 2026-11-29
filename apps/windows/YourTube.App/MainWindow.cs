@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using XamlStoryboard = Microsoft.UI.Xaml.Media.Animation.Storyboard;
 using Ellipse = Microsoft.UI.Xaml.Shapes.Ellipse;
 using Windows.System;
 using Windows.Media.Playback;
@@ -57,6 +58,9 @@ internal sealed partial class MainWindow : Window
     private long? lastPlayerActivity;
     private bool volumeHovered, volumeOpenedByTouch;
     private uint? volumePointer;
+    private bool volumeRevealed;
+    private XamlStoryboard? volumeSlide;
+    private readonly Windows.UI.ViewManagement.UISettings volumeMotionSettings = new();
     private readonly ScalarTransition playerFadeIn = new() { Duration = TimeSpan.FromMilliseconds(110) };
     private readonly ScalarTransition playerFadeOut = new() { Duration = TimeSpan.FromMilliseconds(220) };
     private bool updatingTransport;
@@ -212,6 +216,9 @@ internal sealed partial class MainWindow : Window
         {
             closed = true;
             SetPlaybackDisplayRequest(false);
+            var slide = volumeSlide;
+            volumeSlide = null;
+            slide?.Stop();
             ffmpegLifetime.Cancel();
             portableFfmpeg.Dispose();
             ffmpegLifetime.Dispose();
@@ -826,6 +833,7 @@ internal sealed partial class MainWindow : Window
     private void WirePlayerVolume()
     {
         var volumeGroup = C<StackPanel>("PlayerVolumeGroup");
+        var slot = C<Grid>("PlayerVolumeSlot");
         var mute = C<Button>("PlayerMute");
         var volume = C<Slider>("PlayerVolume");
         int pressVersion = 0;
@@ -835,7 +843,7 @@ internal sealed partial class MainWindow : Window
             if (closed || C<StackPanel>("PlayerTransport").Visibility != Visibility.Visible) return;
             bool show = volumeHovered || volumePointer is not null || volumeOpenedByTouch ||
                 mute.FocusState == FocusState.Keyboard || volume.FocusState == FocusState.Keyboard;
-            volume.Visibility = ToVisibility(show);
+            SetVolumeReveal(show);
             UpdatePlayerControlsVisibility();
         }
 
@@ -884,7 +892,8 @@ internal sealed partial class MainWindow : Window
             // Hit test from the window so scroll clipping applies even while capture is being released.
             if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
                 volumeHovered = released && VisualTreeHelper.FindElementsInHostCoordinates(
-                    args.GetCurrentPoint(null).Position, volumeGroup, includeAllElements: false).Contains(volumeGroup);
+                    args.GetCurrentPoint(null).Position, volumeGroup, includeAllElements: false)
+                    .Any(element => element == mute || element == slot);
             else if (released) lastPlayerActivity = Environment.TickCount64;
             UpdateVolumeVisibility();
         }
@@ -922,11 +931,59 @@ internal sealed partial class MainWindow : Window
         };
     }
 
-    private void ResetVolumeVisibility()
+    private void SetVolumeReveal(bool show, bool immediately = false)
+    {
+        if (volumeRevealed == show && (!immediately || volumeSlide is null)) return;
+        volumeRevealed = show;
+        var slot = C<Grid>("PlayerVolumeSlot");
+        var reveal = C<Border>("PlayerVolumeReveal");
+        var volume = C<Slider>("PlayerVolume");
+        var transform = (TranslateTransform)reveal.RenderTransform;
+        // The permanent slot owns layout; only its clipped child slides, and a closing slider cannot take input.
+        slot.IsHitTestVisible = show;
+        volume.IsTabStop = show;
+        double from = transform.X;
+        double target = show ? 0 : -slot.Width;
+        var previous = volumeSlide;
+        volumeSlide = null;
+        previous?.Stop();
+        if (immediately || from == target || !volumeMotionSettings.AnimationsEnabled)
+        {
+            transform.X = target;
+            reveal.Visibility = ToVisibility(show);
+            return;
+        }
+
+        transform.X = from;
+        reveal.Visibility = Visibility.Visible;
+        var motion = new DoubleAnimation
+        {
+            From = from,
+            To = target,
+            Duration = TimeSpan.FromMilliseconds(show ? 170 : 140),
+            EasingFunction = new CubicEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn }
+        };
+        XamlStoryboard.SetTarget(motion, transform);
+        XamlStoryboard.SetTargetProperty(motion, nameof(TranslateTransform.X));
+        var slide = new XamlStoryboard();
+        slide.Children.Add(motion);
+        slide.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(volumeSlide, slide)) return;
+            volumeSlide = null;
+            transform.X = target;
+            slide.Stop();
+            reveal.Visibility = ToVisibility(show);
+        };
+        volumeSlide = slide;
+        slide.Begin();
+    }
+
+    private void ResetVolumeVisibility(bool immediately = true)
     {
         volumeHovered = volumeOpenedByTouch = false;
         volumePointer = null;
-        C<Slider>("PlayerVolume").Visibility = Visibility.Collapsed;
+        SetVolumeReveal(false, immediately: immediately);
     }
 
     private void TrackPlayerMouse(Grid stage, PointerRoutedEventArgs args)
@@ -968,7 +1025,7 @@ internal sealed partial class MainWindow : Window
         if (!show)
         {
             HideSeekPreview();
-            ResetVolumeVisibility();
+            ResetVolumeVisibility(immediately: false);
         }
     }
 
