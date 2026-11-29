@@ -270,13 +270,17 @@ internal static class WiringTests
         var slot = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerVolumeSlot");
         var reveal = volume.Parent;
         StateTests.Verify(slot is not null && slot.Parent == volumeGroup && reveal?.Parent == slot && mute.Parent == volumeGroup &&
-            (string?)slot.Attribute("Width") == "74" && (string?)slot.Attribute("Height") == "36" &&
+            (string?)slot.Attribute("Width") == "78" && (string?)slot.Attribute("Height") == "36" &&
             (string?)slot.Attribute("Background") == "Transparent" && (string?)slot.Attribute("IsHitTestVisible") == "False" &&
             slot.Attribute("Visibility") is null && volumeGroup.Attribute("Background") is null &&
-            (string?)slot.Element(ns + "Grid.Clip")?.Element(ns + "RectangleGeometry")?.Attribute("Rect") == "0,0,74,36" &&
             (string?)reveal.Attribute("Visibility") == "Collapsed" &&
             (string?)volume.Attribute("IsTabStop") == "False" && mute.ElementsAfterSelf().Contains(slot),
             "a permanently sized, clipped volume slot leaves the transport geometry unchanged and has no closed hover target");
+        StateTests.Verify((string?)slot?.Element(ns + "Grid.Clip")?.Element(ns + "RectangleGeometry")?.Attribute("Rect") == "0,0,78,36" &&
+            (string?)reveal?.Attribute("Padding") == "4,0,4,0" &&
+            (string?)reveal?.Element(ns + "Border.RenderTransform")?.Element(ns + "TranslateTransform")?.Attribute("X") ==
+                "-" + (string?)slot?.Attribute("Width"),
+            "the slot and clip include trailing room for the full-volume thumb ring without narrowing the slider or leaving it partly visible when closed");
         var time = Named("PlayerTime");
         StateTests.Verify(time.Parent == volumeGroup.Parent && (string?)time.Attribute("Grid.Column") == "2" &&
             (string?)time.Attribute("IsHitTestVisible") == "False" &&

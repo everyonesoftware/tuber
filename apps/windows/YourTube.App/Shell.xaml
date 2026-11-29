@@ -294,16 +294,16 @@
                 <Button x:Name="PlayerPlay" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Play" AutomationProperties.Name="Play"><FontIcon Glyph="&#xE768;" FontSize="18"/></Button>
                 <StackPanel x:Name="PlayerVolumeGroup" Grid.Column="1" Orientation="Horizontal">
                   <Button x:Name="PlayerMute" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Mute" AutomationProperties.Name="Mute"><FontIcon Glyph="&#xE767;" FontSize="17"/></Button>
-                  <Grid x:Name="PlayerVolumeSlot" Width="74" Height="36" VerticalAlignment="Center" Background="Transparent" IsHitTestVisible="False">
-                    <Grid.Clip><RectangleGeometry Rect="0,0,74,36"/></Grid.Clip>
-                    <Border x:Name="PlayerVolumeReveal" Padding="4,0,0,0" Visibility="Collapsed">
-                      <Border.RenderTransform><TranslateTransform X="-74"/></Border.RenderTransform>
+                  <Grid x:Name="PlayerVolumeSlot" Width="78" Height="36" VerticalAlignment="Center" Background="Transparent" IsHitTestVisible="False">
+                    <Grid.Clip><RectangleGeometry Rect="0,0,78,36"/></Grid.Clip>
+                    <Border x:Name="PlayerVolumeReveal" Padding="4,0,4,0" Visibility="Collapsed">
+                      <Border.RenderTransform><TranslateTransform X="-78"/></Border.RenderTransform>
                       <Slider x:Name="PlayerVolume" Minimum="0" Maximum="100" Value="100" VerticalAlignment="Center" IsTabStop="False" IsThumbToolTipEnabled="False" AutomationProperties.Name="Volume"/>
                     </Border>
                   </Grid>
                 </StackPanel>
                 <TextBlock x:Name="PlayerTime" Grid.Column="2" VerticalAlignment="Center" Text="0:00 / 0:00" Margin="6,0,0,0" TextTrimming="CharacterEllipsis" IsHitTestVisible="False">
-                  <TextBlock.RenderTransform><TranslateTransform X="-74"/></TextBlock.RenderTransform>
+                  <TextBlock.RenderTransform><TranslateTransform X="-78"/></TextBlock.RenderTransform>
                 </TextBlock>
               </Grid>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
