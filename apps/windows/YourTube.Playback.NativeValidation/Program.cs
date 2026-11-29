@@ -168,6 +168,9 @@ public sealed partial class ProofApplication : Application, Microsoft.UI.Xaml.Ma
                 stage = "quality-handoff";
                 var quality = await NativeLifecycleProof.CheckQualityHandoffAsync(element, (FixtureResolver)resolver, nextStage => stage = nextStage);
                 Write(evidence, "quality.json", new { sourceSha, quality });
+                stage = "slider-visuals";
+                var sliders = await SliderVisualProof.RunAsync(window!, nextStage => stage = nextStage);
+                Write(evidence, "sliders.json", new { sourceSha, sliders });
             }
             success = true;
         }

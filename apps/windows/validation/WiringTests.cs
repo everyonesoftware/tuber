@@ -314,9 +314,24 @@ internal static class WiringTests
         var hitArea = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerSeekHitArea");
         var slider = Named("PlayerSeek");
         var thumb = Named("PlayerChapterThumb");
-        var thumbLayers = thumb.Elements(ns + "Ellipse").ToArray();
-        var transportThemes = transport.Element(ns + "StackPanel.Resources")?.Element(ns + "ResourceDictionary")?
-            .Element(ns + "ResourceDictionary.ThemeDictionaries");
+        var transportResources = transport.Element(ns + "StackPanel.Resources")?.Element(ns + "ResourceDictionary");
+        var transportThemes = transportResources?.Element(ns + "ResourceDictionary.ThemeDictionaries");
+        XElement? Template(string key) => transportResources?.Elements(ns + "ControlTemplate")
+            .SingleOrDefault(e => (string?)e.Attribute(x + "Key") == key);
+        var volumeTemplate = Template("PlayerVolumeTemplate");
+        var volumeThumb = volumeTemplate?.Descendants(ns + "Thumb").SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "HorizontalThumb");
+        var thumbTemplate = Template("PlayerSliderThumbTemplate");
+        StateTests.Verify((string?)volume.Attribute("Template") == "{StaticResource PlayerVolumeTemplate}" &&
+            thumb.Name.LocalName == "Thumb" && (string?)thumb.Attribute("Template") == "{StaticResource PlayerSliderThumbTemplate}" &&
+            (string?)volumeThumb?.Attribute("Template") == (string?)thumb.Attribute("Template") &&
+            thumbTemplate is not null && !thumbTemplate.Descendants(ns + "VisualState").Any(),
+            "both slider thumbs use one static visual template instead of the volume thumb scaling independently on hover or press");
+        var thumbLayers = thumbTemplate!.Descendants(ns + "Ellipse").ToArray();
+        StateTests.Verify(volumeTemplate!.Descendants(ns + "VisualState").Any(e =>
+            (string?)e.Attribute(x + "Name") == "FocusEngagedHorizontal" &&
+            e.Descendants(ns + "Setter").Any(s => (string?)s.Attribute("Target") == "FocusBorder.(Control.IsTemplateFocusTarget)" && (string?)s.Attribute("Value") == "False") &&
+            e.Descendants(ns + "Setter").Any(s => (string?)s.Attribute("Target") == "HorizontalThumb.(Control.IsTemplateFocusTarget)" && (string?)s.Attribute("Value") == "True")),
+            "gamepad engagement moves the native focus visual from the track to the volume thumb");
         string? BrushColor(string theme, string key) => (string?)transportThemes?.Elements(ns + "ResourceDictionary")
             .SingleOrDefault(d => (string?)d.Attribute(x + "Key") == theme)?.Elements(ns + "SolidColorBrush")
             .SingleOrDefault(b => (string?)b.Attribute(x + "Key") == key)?.Attribute("Color");
@@ -325,7 +340,10 @@ internal static class WiringTests
             (string?)thumbLayers[0].Attribute("Stroke") == "{ThemeResource SliderThumbBorderBrush}" &&
             (string?)thumbLayers[1].Attribute("Fill") == "{ThemeResource SliderThumbBackground}" &&
             (string?)thumbLayers[1].Attribute("Width") == "12" && (string?)thumbLayers[1].Attribute("Height") == "12" &&
-            (string?)thumb.Attribute("Width") == "22" && (string?)thumb.Attribute("Height") == "22" &&
+            (string?)thumb.Attribute("Width") == "18" && (string?)thumb.Attribute("Height") == "18" &&
+            (string?)thumb.Attribute("Canvas.Top") == "2" &&
+            (string?)volumeThumb?.Attribute("Width") == "18" && (string?)volumeThumb?.Attribute("Height") == "18" &&
+            (string?)thumbTemplate.Element(ns + "Grid")?.Attribute("Margin") == "-2" &&
             (string?)Named("PlayerChapterTrack").Attribute("Height") == "22" &&
             seekCode.Contains("Canvas.SetLeft(thumb, x - thumb.Width / 2);") &&
             BrushColor("Default", "SliderOuterThumbBackground") == "#474c47" &&
@@ -341,9 +359,12 @@ internal static class WiringTests
             BrushColor("Default", "SliderTrackValueFill") == "#c0d7ae" &&
             BrushColor("HighContrast", "SliderTrackValueFill") == "{ThemeResource SystemColorHighlightColor}",
             "both tracks use the same sage fill, neutral remainder and thickness while preserving high contrast");
-        StateTests.Verify(new[] { "SliderTrackFill", "SliderTrackFillPointerOver", "SliderTrackFillPressed" }
-            .All(key => BrushColor("HighContrast", key) == "{ThemeResource SystemColorButtonTextColor}"),
-            "enabled slider remainders retain WinUI's enabled high-contrast color in all pointer states");
+        StateTests.Verify(BrushColor("HighContrast", "SliderTrackFill") == "{ThemeResource SystemColorButtonTextColor}" &&
+            volumeTemplate!.Descendants(ns + "Rectangle").Any(e => (string?)e.Attribute(x + "Name") == "HorizontalTrackRect" &&
+                (string?)e.Attribute("Fill") == "{TemplateBinding Background}" && (string?)e.Attribute("Height") == "4") &&
+            volumeTemplate.Descendants(ns + "Rectangle").Any(e => (string?)e.Attribute(x + "Name") == "HorizontalDecreaseRect" &&
+                (string?)e.Attribute("Fill") == "{TemplateBinding Foreground}" && (string?)e.Attribute("Height") == "4"),
+            "the native volume template retains both track parts, using the same four-DIP rails and enabled high-contrast palette as seek");
         StateTests.Verify(hitArea is not null && hitArea.Parent == slider.Parent && hitArea.ElementsBeforeSelf().Contains(slider) &&
             (string?)slider.Attribute("IsHitTestVisible") == "False", "pointer scrubs do not reach the native slider template before capture");
         StateTests.Verify(!names.ContainsKey("PlayerChapterMarks") && names.ContainsKey("PlayerChapterTrack") &&

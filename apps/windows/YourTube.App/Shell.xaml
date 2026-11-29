@@ -265,37 +265,67 @@
           <ProgressRing x:Name="PlayerBusyRing" Width="36" Height="36" Visibility="Collapsed" IsHitTestVisible="False"/>
           <Grid x:Name="PlayerOverlay" Visibility="Collapsed" Opacity="0" IsHitTestVisible="False" AutomationProperties.Name="Playback controls">
             <StackPanel x:Name="PlayerTransport" VerticalAlignment="Bottom" Padding="12,8,12,6" Visibility="Collapsed">
-            <!-- Share the native slider palette with the custom chapter track without recoloring other sliders. -->
+            <!-- Share one player thumb visual rather than letting the stock volume thumb scale its center. -->
             <StackPanel.Resources>
               <ResourceDictionary>
                 <ResourceDictionary.ThemeDictionaries>
                   <ResourceDictionary x:Key="Default">
                     <SolidColorBrush x:Key="SliderTrackFill" Color="#54604f"/>
-                    <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#54604f"/>
-                    <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#54604f"/>
                     <SolidColorBrush x:Key="SliderTrackValueFill" Color="#c0d7ae"/>
-                    <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#c0d7ae"/>
-                    <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#c0d7ae"/>
                     <SolidColorBrush x:Key="SliderThumbBackground" Color="#c0d7ae"/>
-                    <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#c0d7ae"/>
-                    <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#c0d7ae"/>
                     <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="#474c47"/>
                     <SolidColorBrush x:Key="SliderThumbBorderBrush" Color="#686e68"/>
                   </ResourceDictionary>
                   <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="SliderTrackFill" Color="{ThemeResource SystemColorButtonTextColor}"/>
-                    <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="{ThemeResource SystemColorButtonTextColor}"/>
-                    <SolidColorBrush x:Key="SliderTrackFillPressed" Color="{ThemeResource SystemColorButtonTextColor}"/>
                     <SolidColorBrush x:Key="SliderTrackValueFill" Color="{ThemeResource SystemColorHighlightColor}"/>
-                    <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
-                    <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
                     <SolidColorBrush x:Key="SliderThumbBackground" Color="{ThemeResource SystemColorHighlightColor}"/>
-                    <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
-                    <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
                     <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="{ThemeResource SystemColorButtonFaceColor}"/>
                     <SolidColorBrush x:Key="SliderThumbBorderBrush" Color="{ThemeResource SystemColorButtonTextColor}"/>
                   </ResourceDictionary>
                 </ResourceDictionary.ThemeDictionaries>
+                <ControlTemplate x:Key="PlayerSliderThumbTemplate" TargetType="Thumb">
+                  <Grid Margin="-2" Background="Transparent">
+                    <Ellipse Fill="{ThemeResource SliderOuterThumbBackground}" Stroke="{ThemeResource SliderThumbBorderBrush}" StrokeThickness="1"/>
+                    <Ellipse Width="12" Height="12" Fill="{ThemeResource SliderThumbBackground}"/>
+                  </Grid>
+                </ControlTemplate>
+                <!-- Keep the horizontal parts and 18-DIP thumb layout used by the native Slider. -->
+                <ControlTemplate x:Key="PlayerVolumeTemplate" TargetType="Slider">
+                  <Grid>
+                    <VisualStateManager.VisualStateGroups>
+                      <VisualStateGroup x:Name="CommonStates">
+                        <VisualState x:Name="Normal"/>
+                        <VisualState x:Name="PointerOver"/>
+                        <VisualState x:Name="Pressed"/>
+                        <VisualState x:Name="Disabled">
+                          <VisualState.Setters><Setter Target="SliderContainer.Opacity" Value="0.5"/></VisualState.Setters>
+                        </VisualState>
+                      </VisualStateGroup>
+                      <VisualStateGroup x:Name="FocusEngagementStates">
+                        <VisualState x:Name="FocusDisengaged"/>
+                        <VisualState x:Name="FocusEngagedHorizontal">
+                          <VisualState.Setters>
+                            <Setter Target="FocusBorder.(Control.IsTemplateFocusTarget)" Value="False"/>
+                            <Setter Target="HorizontalThumb.(Control.IsTemplateFocusTarget)" Value="True"/>
+                          </VisualState.Setters>
+                        </VisualState>
+                      </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <Border x:Name="FocusBorder" CornerRadius="{ThemeResource ControlCornerRadius}" Control.IsTemplateFocusTarget="True"/>
+                    <Grid x:Name="SliderContainer" Background="Transparent">
+                      <Grid x:Name="HorizontalTemplate" MinHeight="32">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="14"/><RowDefinition Height="Auto"/><RowDefinition Height="14"/></Grid.RowDefinitions>
+                        <Rectangle x:Name="HorizontalTrackRect" Grid.Row="1" Grid.ColumnSpan="3" Height="4" RadiusX="2" RadiusY="2" Fill="{TemplateBinding Background}"/>
+                        <Rectangle x:Name="HorizontalDecreaseRect" Grid.Row="1" Height="4" RadiusX="2" RadiusY="2" Fill="{TemplateBinding Foreground}"/>
+                        <Thumb x:Name="HorizontalThumb" Grid.Column="1" Grid.RowSpan="3" Width="18" Height="18" DataContext="{TemplateBinding Value}"
+                               Template="{StaticResource PlayerSliderThumbTemplate}" IsTabStop="False" FocusVisualMargin="-14,-6,-14,-6"
+                               CornerRadius="{ThemeResource ControlCornerRadius}" AutomationProperties.AccessibilityView="Raw"/>
+                      </Grid>
+                    </Grid>
+                  </Grid>
+                </ControlTemplate>
               </ResourceDictionary>
             </StackPanel.Resources>
             <StackPanel.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#E6000000" Offset="0.55"/><GradientStop Color="#F5000000" Offset="1"/></LinearGradientBrush></StackPanel.Background>
@@ -317,10 +347,8 @@
               <Canvas x:Name="PlayerChapterTrack" Height="22" VerticalAlignment="Center" Visibility="Collapsed"
                       IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
                 <Canvas x:Name="PlayerChapterSegments"/>
-                <Grid x:Name="PlayerChapterThumb" Width="22" Height="22">
-                  <Ellipse Fill="{ThemeResource SliderOuterThumbBackground}" Stroke="{ThemeResource SliderThumbBorderBrush}" StrokeThickness="1"/>
-                  <Ellipse Width="12" Height="12" Fill="{ThemeResource SliderThumbBackground}"/>
-                </Grid>
+                <Thumb x:Name="PlayerChapterThumb" Width="18" Height="18" Canvas.Top="2" IsTabStop="False"
+                       Template="{StaticResource PlayerSliderThumbTemplate}" AutomationProperties.AccessibilityView="Raw"/>
               </Canvas>
               <Border x:Name="PlayerSeekHitArea" Background="Transparent" ManipulationMode="None" AutomationProperties.AccessibilityView="Raw"/>
             </Grid>
@@ -336,6 +364,7 @@
                     <Border x:Name="PlayerVolumeReveal" Padding="4,0,4,0" Visibility="Collapsed">
                       <Border.RenderTransform><TranslateTransform X="-78"/></Border.RenderTransform>
                       <Slider x:Name="PlayerVolume" Minimum="0" Maximum="100" Value="100" VerticalAlignment="Center" IsTabStop="False" IsThumbToolTipEnabled="False"
+                              Template="{StaticResource PlayerVolumeTemplate}"
                               Foreground="{ThemeResource SliderTrackValueFill}" Background="{ThemeResource SliderTrackFill}" AutomationProperties.Name="Volume"/>
                     </Border>
                   </Grid>

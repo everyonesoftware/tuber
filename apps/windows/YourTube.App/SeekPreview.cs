@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -128,7 +129,7 @@ internal sealed partial class MainWindow
             double width = span.PlayedWidth(x);
             if (played.Width != width) played.Width = width;
         }
-        var thumb = C<Grid>("PlayerChapterThumb");
+        var thumb = C<Thumb>("PlayerChapterThumb");
         Canvas.SetLeft(thumb, x - thumb.Width / 2);
     }
 
