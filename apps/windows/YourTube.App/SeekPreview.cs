@@ -11,7 +11,7 @@ namespace YourTube.App;
 internal sealed partial class MainWindow
 {
     private IReadOnlyList<VideoChapter> seekChapters = [];
-    private const double ChapterHeight = 8;
+    private const double ChapterHeight = 4; // Match the native volume track at rest.
     private readonly List<(VideoChapter? Chapter, ChapterTrackLayout.Segment Span, Border Remaining, Border Played)> chapterSegments = [];
     private int hoveredChapterIndex = -1;
     private double chapterTrackScale;
@@ -74,12 +74,13 @@ internal sealed partial class MainWindow
         if (!slider.IsEnabled) HideSeekPreview();
 
         chapterTrackScale = width / slider.Maximum;
-        var accent = C<Microsoft.UI.Xaml.Shapes.Ellipse>("PlayerChapterThumb").Fill;
         for (int i = 0; i < layout.Length; i++)
         {
             var span = layout[i];
-            var remaining = new Border { Width = span.Width, Height = ChapterHeight, Background = slider.Foreground, Opacity = .36 };
-            var played = new Border { Width = 0, Height = ChapterHeight, Background = accent };
+            var remaining = new Border { Width = span.Width, Height = ChapterHeight, CornerRadius = new CornerRadius(2) };
+            var played = new Border { Width = 0, Height = ChapterHeight, CornerRadius = remaining.CornerRadius };
+            remaining.SetBinding(Border.BackgroundProperty, new Microsoft.UI.Xaml.Data.Binding { Source = slider, Path = new PropertyPath(nameof(slider.Background)) });
+            played.SetBinding(Border.BackgroundProperty, new Microsoft.UI.Xaml.Data.Binding { Source = slider, Path = new PropertyPath(nameof(slider.Foreground)) });
             foreach (var part in new[] { remaining, played })
             {
                 Canvas.SetLeft(part, span.Left);
@@ -127,7 +128,7 @@ internal sealed partial class MainWindow
             double width = span.PlayedWidth(x);
             if (played.Width != width) played.Width = width;
         }
-        var thumb = C<Microsoft.UI.Xaml.Shapes.Ellipse>("PlayerChapterThumb");
+        var thumb = C<Grid>("PlayerChapterThumb");
         Canvas.SetLeft(thumb, x - thumb.Width / 2);
     }
 

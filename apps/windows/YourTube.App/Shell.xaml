@@ -265,6 +265,39 @@
           <ProgressRing x:Name="PlayerBusyRing" Width="36" Height="36" Visibility="Collapsed" IsHitTestVisible="False"/>
           <Grid x:Name="PlayerOverlay" Visibility="Collapsed" Opacity="0" IsHitTestVisible="False" AutomationProperties.Name="Playback controls">
             <StackPanel x:Name="PlayerTransport" VerticalAlignment="Bottom" Padding="12,8,12,6" Visibility="Collapsed">
+            <!-- Share the native slider palette with the custom chapter track without recoloring other sliders. -->
+            <StackPanel.Resources>
+              <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                  <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="SliderTrackFill" Color="#54604f"/>
+                    <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#54604f"/>
+                    <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#54604f"/>
+                    <SolidColorBrush x:Key="SliderTrackValueFill" Color="#c0d7ae"/>
+                    <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#c0d7ae"/>
+                    <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#c0d7ae"/>
+                    <SolidColorBrush x:Key="SliderThumbBackground" Color="#c0d7ae"/>
+                    <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#c0d7ae"/>
+                    <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#c0d7ae"/>
+                    <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="#474c47"/>
+                    <SolidColorBrush x:Key="SliderThumbBorderBrush" Color="#686e68"/>
+                  </ResourceDictionary>
+                  <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="SliderTrackFill" Color="{ThemeResource SystemColorButtonTextColor}"/>
+                    <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="{ThemeResource SystemColorButtonTextColor}"/>
+                    <SolidColorBrush x:Key="SliderTrackFillPressed" Color="{ThemeResource SystemColorButtonTextColor}"/>
+                    <SolidColorBrush x:Key="SliderTrackValueFill" Color="{ThemeResource SystemColorHighlightColor}"/>
+                    <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
+                    <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
+                    <SolidColorBrush x:Key="SliderThumbBackground" Color="{ThemeResource SystemColorHighlightColor}"/>
+                    <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
+                    <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
+                    <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="{ThemeResource SystemColorButtonFaceColor}"/>
+                    <SolidColorBrush x:Key="SliderThumbBorderBrush" Color="{ThemeResource SystemColorButtonTextColor}"/>
+                  </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+              </ResourceDictionary>
+            </StackPanel.Resources>
             <StackPanel.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#E6000000" Offset="0.55"/><GradientStop Color="#F5000000" Offset="1"/></LinearGradientBrush></StackPanel.Background>
             <TextBlock x:Name="PlayerQualityStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
             <StackPanel x:Name="PlayerDownloadFeedback" Visibility="Collapsed" Spacing="3">
@@ -277,13 +310,17 @@
             </StackPanel>
             <Grid>
               <Slider x:Name="PlayerSeek" Minimum="0" Maximum="1" StepFrequency="0.1" SmallChange="5" LargeChange="10" IsThumbToolTipEnabled="False"
+                      Foreground="{ThemeResource SliderTrackValueFill}" Background="{ThemeResource SliderTrackFill}"
                       Opacity="0" UseSystemFocusVisuals="False" IsHitTestVisible="False" AutomationProperties.Name="Playback position"/>
               <Border x:Name="PlayerChapterFocus" Visibility="Collapsed" BorderBrush="{ThemeResource TextFillColorPrimaryBrush}"
                       BorderThickness="1" CornerRadius="3" Margin="-4,0" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
-              <Canvas x:Name="PlayerChapterTrack" Height="14" VerticalAlignment="Center" Visibility="Collapsed"
+              <Canvas x:Name="PlayerChapterTrack" Height="22" VerticalAlignment="Center" Visibility="Collapsed"
                       IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
                 <Canvas x:Name="PlayerChapterSegments"/>
-                <Ellipse x:Name="PlayerChapterThumb" Width="14" Height="14" Fill="{StaticResource AccentFillColorDefaultBrush}"/>
+                <Grid x:Name="PlayerChapterThumb" Width="22" Height="22">
+                  <Ellipse Fill="{ThemeResource SliderOuterThumbBackground}" Stroke="{ThemeResource SliderThumbBorderBrush}" StrokeThickness="1"/>
+                  <Ellipse Width="12" Height="12" Fill="{ThemeResource SliderThumbBackground}"/>
+                </Grid>
               </Canvas>
               <Border x:Name="PlayerSeekHitArea" Background="Transparent" ManipulationMode="None" AutomationProperties.AccessibilityView="Raw"/>
             </Grid>
@@ -298,7 +335,8 @@
                     <Grid.Clip><RectangleGeometry Rect="0,0,78,36"/></Grid.Clip>
                     <Border x:Name="PlayerVolumeReveal" Padding="4,0,4,0" Visibility="Collapsed">
                       <Border.RenderTransform><TranslateTransform X="-78"/></Border.RenderTransform>
-                      <Slider x:Name="PlayerVolume" Minimum="0" Maximum="100" Value="100" VerticalAlignment="Center" IsTabStop="False" IsThumbToolTipEnabled="False" AutomationProperties.Name="Volume"/>
+                      <Slider x:Name="PlayerVolume" Minimum="0" Maximum="100" Value="100" VerticalAlignment="Center" IsTabStop="False" IsThumbToolTipEnabled="False"
+                              Foreground="{ThemeResource SliderTrackValueFill}" Background="{ThemeResource SliderTrackFill}" AutomationProperties.Name="Volume"/>
                     </Border>
                   </Grid>
                 </StackPanel>

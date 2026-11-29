@@ -313,6 +313,37 @@ internal static class WiringTests
         StateTests.Verify(!names.ContainsKey("PlayerQualityButton") && code.Contains("new MenuFlyoutSubItem") && code.Contains("Text = \"Quality"), "quality is under the on-video gear, not a separate selector");
         var hitArea = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerSeekHitArea");
         var slider = Named("PlayerSeek");
+        var thumb = Named("PlayerChapterThumb");
+        var thumbLayers = thumb.Elements(ns + "Ellipse").ToArray();
+        var transportThemes = transport.Element(ns + "StackPanel.Resources")?.Element(ns + "ResourceDictionary")?
+            .Element(ns + "ResourceDictionary.ThemeDictionaries");
+        string? BrushColor(string theme, string key) => (string?)transportThemes?.Elements(ns + "ResourceDictionary")
+            .SingleOrDefault(d => (string?)d.Attribute(x + "Key") == theme)?.Elements(ns + "SolidColorBrush")
+            .SingleOrDefault(b => (string?)b.Attribute(x + "Key") == key)?.Attribute("Color");
+        StateTests.Verify(thumbLayers.Length == 2 &&
+            (string?)thumbLayers[0].Attribute("Fill") == "{ThemeResource SliderOuterThumbBackground}" &&
+            (string?)thumbLayers[0].Attribute("Stroke") == "{ThemeResource SliderThumbBorderBrush}" &&
+            (string?)thumbLayers[1].Attribute("Fill") == "{ThemeResource SliderThumbBackground}" &&
+            (string?)thumbLayers[1].Attribute("Width") == "12" && (string?)thumbLayers[1].Attribute("Height") == "12" &&
+            (string?)thumb.Attribute("Width") == "22" && (string?)thumb.Attribute("Height") == "22" &&
+            (string?)Named("PlayerChapterTrack").Attribute("Height") == "22" &&
+            seekCode.Contains("Canvas.SetLeft(thumb, x - thumb.Width / 2);") &&
+            BrushColor("Default", "SliderOuterThumbBackground") == "#474c47" &&
+            BrushColor("HighContrast", "SliderOuterThumbBackground") == "{ThemeResource SystemColorButtonFaceColor}",
+            "seek uses the same dark-collar markers and system contrast fallback as the native volume slider");
+        StateTests.Verify((string?)slider.Attribute("Foreground") == "{ThemeResource SliderTrackValueFill}" &&
+            (string?)slider.Attribute("Background") == "{ThemeResource SliderTrackFill}" &&
+            (string?)volume.Attribute("Foreground") == (string?)slider.Attribute("Foreground") &&
+            (string?)volume.Attribute("Background") == (string?)slider.Attribute("Background") &&
+            seekCode.Contains("nameof(slider.Foreground)") && seekCode.Contains("nameof(slider.Background)") &&
+            seekCode.Contains("ChapterHeight = 4;") &&
+            BrushColor("Default", "SliderThumbBackground") == "#c0d7ae" &&
+            BrushColor("Default", "SliderTrackValueFill") == "#c0d7ae" &&
+            BrushColor("HighContrast", "SliderTrackValueFill") == "{ThemeResource SystemColorHighlightColor}",
+            "both tracks use the same sage fill, neutral remainder and thickness while preserving high contrast");
+        StateTests.Verify(new[] { "SliderTrackFill", "SliderTrackFillPointerOver", "SliderTrackFillPressed" }
+            .All(key => BrushColor("HighContrast", key) == "{ThemeResource SystemColorButtonTextColor}"),
+            "enabled slider remainders retain WinUI's enabled high-contrast color in all pointer states");
         StateTests.Verify(hitArea is not null && hitArea.Parent == slider.Parent && hitArea.ElementsBeforeSelf().Contains(slider) &&
             (string?)slider.Attribute("IsHitTestVisible") == "False", "pointer scrubs do not reach the native slider template before capture");
         StateTests.Verify(!names.ContainsKey("PlayerChapterMarks") && names.ContainsKey("PlayerChapterTrack") &&
