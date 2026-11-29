@@ -55,6 +55,8 @@ internal sealed partial class MainWindow : Window
     private bool playerRunning;
     private Windows.Foundation.Point? playerMousePosition;
     private long? lastPlayerActivity;
+    private bool volumeHovered, volumeOpenedByTouch;
+    private uint? volumePointer;
     private readonly ScalarTransition playerFadeIn = new() { Duration = TimeSpan.FromMilliseconds(110) };
     private readonly ScalarTransition playerFadeOut = new() { Duration = TimeSpan.FromMilliseconds(220) };
     private bool updatingTransport;
@@ -756,11 +758,7 @@ internal sealed partial class MainWindow : Window
         PlayerMenu.Closed += (_, _) => { playerMenuOpen = false; UpdatePlayerControlsVisibility(); };
         var theater = C<ScrollViewer>("TheaterPanel");
         theater.SizeChanged += (_, args) => ResizePlayerStage(args.NewSize.Width, args.NewSize.Height);
-        stage.SizeChanged += (_, args) =>
-        {
-            C<Slider>("PlayerVolume").Visibility = ToVisibility(args.NewSize.Width >= 450);
-            HideSeekPreview();
-        };
+        stage.SizeChanged += (_, _) => HideSeekPreview();
         C<Button>("PlayerPlay").Click += (_, _) => TogglePlayerPlayback();
         C<Border>("PlayerVideoHitArea").Tapped += (_, args) =>
         {
@@ -772,23 +770,7 @@ internal sealed partial class MainWindow : Window
             else TogglePlayerPlayback(showFeedback: true);
             args.Handled = true;
         };
-        C<Button>("PlayerMute").Click += (_, _) =>
-        {
-            if (InteractivePlayer is { } active) NativePlaybackSource.Attempt(() =>
-            {
-                playerAudio.ToggleMute();
-                ApplyPlayerAudio(active);
-            });
-            UpdatePlayerOverlay();
-        };
-        C<Slider>("PlayerVolume").ValueChanged += (_, args) =>
-        {
-            if (!updatingTransport && InteractivePlayer is { } active) NativePlaybackSource.Attempt(() =>
-            {
-                playerAudio.SetVolume(args.NewValue / 100);
-                ApplyPlayerAudio(active);
-            });
-        };
+        WirePlayerVolume();
         var hitArea = C<Border>("PlayerSeekHitArea");
         hitArea.PointerPressed += (_, args) =>
         {
@@ -841,6 +823,112 @@ internal sealed partial class MainWindow : Window
         playerClock.Tick += (_, _) => UpdatePlayerOverlay();
     }
 
+    private void WirePlayerVolume()
+    {
+        var volumeGroup = C<StackPanel>("PlayerVolumeGroup");
+        var mute = C<Button>("PlayerMute");
+        var volume = C<Slider>("PlayerVolume");
+        int pressVersion = 0;
+
+        void UpdateVolumeVisibility()
+        {
+            if (closed || C<StackPanel>("PlayerTransport").Visibility != Visibility.Visible) return;
+            bool show = volumeHovered || volumePointer is not null || volumeOpenedByTouch ||
+                mute.FocusState == FocusState.Keyboard || volume.FocusState == FocusState.Keyboard;
+            volume.Visibility = ToVisibility(show);
+            UpdatePlayerControlsVisibility();
+        }
+
+        volumeGroup.PointerEntered += (_, args) =>
+        {
+            if (args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse || !mute.IsEnabled) return;
+            volumeOpenedByTouch = false;
+            volumeHovered = true;
+            UpdateVolumeVisibility();
+        };
+        volumeGroup.PointerExited += (_, args) =>
+        {
+            if (args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+            volumeHovered = false;
+            UpdateVolumeVisibility();
+        };
+        volumeGroup.GotFocus += (_, _) => UpdateVolumeVisibility();
+        volumeGroup.LostFocus += (_, _) => root.DispatcherQueue.TryEnqueue(() =>
+        {
+            // Tab can move directly between the mute button and the expanded slider.
+            if (mute.FocusState == FocusState.Unfocused && volume.FocusState == FocusState.Unfocused)
+                volumeOpenedByTouch = false;
+            UpdateVolumeVisibility();
+        });
+
+        mute.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
+        {
+            if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse || !mute.IsEnabled || volumePointer is not null) return;
+            pressVersion++;
+            volumeOpenedByTouch = true;
+            volumePointer = args.Pointer.PointerId;
+            lastPlayerActivity = Environment.TickCount64;
+            UpdateVolumeVisibility();
+        }), handledEventsToo: true);
+        volume.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
+        {
+            if (volumePointer is not null || !volume.IsEnabled || !args.GetCurrentPoint(volume).Properties.IsLeftButtonPressed) return;
+            pressVersion++;
+            volumePointer = args.Pointer.PointerId;
+            UpdateVolumeVisibility();
+        }), handledEventsToo: true);
+        void FinishVolumeInteraction(PointerRoutedEventArgs args, bool released)
+        {
+            if (volumePointer != args.Pointer.PointerId) return;
+            volumePointer = null;
+            // Hit test from the window so scroll clipping applies even while capture is being released.
+            if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+                volumeHovered = released && VisualTreeHelper.FindElementsInHostCoordinates(
+                    args.GetCurrentPoint(null).Position, volumeGroup, includeAllElements: false).Contains(volumeGroup);
+            else if (released) lastPlayerActivity = Environment.TickCount64;
+            UpdateVolumeVisibility();
+        }
+        volumeGroup.AddHandler(UIElement.PointerReleasedEvent,
+            new PointerEventHandler((_, args) => FinishVolumeInteraction(args, released: true)), handledEventsToo: true);
+        volumeGroup.AddHandler(UIElement.PointerCanceledEvent,
+            new PointerEventHandler((_, args) => FinishVolumeInteraction(args, released: false)), handledEventsToo: true);
+        volumeGroup.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, args) =>
+        {
+            // Native controls can release capture while their PointerReleased is still routing.
+            if (volumePointer != args.Pointer.PointerId) return;
+            int capturedVersion = pressVersion;
+            root.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (pressVersion == capturedVersion) FinishVolumeInteraction(args, released: false);
+            });
+        }), handledEventsToo: true);
+
+        mute.Click += (_, _) =>
+        {
+            if (InteractivePlayer is { } active) NativePlaybackSource.Attempt(() =>
+            {
+                playerAudio.ToggleMute();
+                ApplyPlayerAudio(active);
+            });
+            UpdatePlayerOverlay();
+        };
+        volume.ValueChanged += (_, args) =>
+        {
+            if (!updatingTransport && InteractivePlayer is { } active) NativePlaybackSource.Attempt(() =>
+            {
+                playerAudio.SetVolume(args.NewValue / 100);
+                ApplyPlayerAudio(active);
+            });
+        };
+    }
+
+    private void ResetVolumeVisibility()
+    {
+        volumeHovered = volumeOpenedByTouch = false;
+        volumePointer = null;
+        C<Slider>("PlayerVolume").Visibility = Visibility.Collapsed;
+    }
+
     private void TrackPlayerMouse(Grid stage, PointerRoutedEventArgs args)
     {
         if (args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
@@ -859,7 +947,8 @@ internal sealed partial class MainWindow : Window
         if (closed) return;
         var overlay = C<Grid>("PlayerOverlay");
         if (overlay.Visibility != Visibility.Visible) return;
-        bool interacting = playerMenuOpen || playerProgressOpen || playerDownloadOpen || downloadPicking || seekPointer is not null;
+        bool interacting = playerMenuOpen || playerProgressOpen || playerDownloadOpen || downloadPicking || seekPointer is not null ||
+            volumeHovered || volumePointer is not null;
         if (!interacting && root.XamlRoot is { } xamlRoot &&
             FocusManager.GetFocusedElement(xamlRoot) is Control { FocusState: FocusState.Keyboard } focused)
         {
@@ -876,7 +965,11 @@ internal sealed partial class MainWindow : Window
         overlay.Opacity = show ? 1 : 0;
         // A faded control must not intercept a click meant for the video surface.
         overlay.IsHitTestVisible = show;
-        if (!show) HideSeekPreview();
+        if (!show)
+        {
+            HideSeekPreview();
+            ResetVolumeVisibility();
+        }
     }
 
     private void TogglePlayerPlayback(bool showFeedback = false)
@@ -1130,6 +1223,7 @@ internal sealed partial class MainWindow : Window
         if (!ready)
         {
             SetPlaybackDisplayRequest(false);
+            ResetVolumeVisibility();
             CancelScrub();
             UpdateChapterTrack();
             watchProgress.BreakSegment();
