@@ -562,6 +562,23 @@ internal static class WiringTests
             (string?)shelfCards.Attribute("ScrollViewer.VerticalScrollMode") == "Disabled" && shelfCards.Descendants().Any(e =>
                 e.Name.LocalName == "ItemsWrapGrid" && (string?)e.Attribute("Orientation") == "Vertical" && (string?)e.Attribute("MaximumRowsOrColumns") == "1"),
             "each Home shelf renders shared native cards in a single horizontal scroll row");
+        var homeLayout = Path.Combine(app, "HomeShelfLayout.cs");
+        StateTests.Verify(File.Exists(homeLayout) && File.ReadAllText(homeLayout).Contains("feed.ItemsPanelRoot is ItemsWrapGrid panel") &&
+            libraryCode.Contains("HomeShelfLayout.Apply(feed, shelf.Videos, libraryTextSettings.TextScaleFactor)") &&
+            libraryCode.IndexOf("HomeShelfLayout.Apply(feed, shelf.Videos, libraryTextSettings.TextScaleFactor)", StringComparison.Ordinal) <
+                libraryCode.IndexOf("feed.ItemsSource = shelf.Videos", StringComparison.Ordinal) &&
+            libraryCode.Contains("HomeShelfLayout.ApplyItemHeight(feed)") &&
+            libraryCode.Contains("shelfCaptionHeight: HomeShelfLayout.CaptionHeight(feed)") &&
+            libraryCode.Contains("new GridLength(shelfCaptionHeight ?? HomeShelfLayout.FullCaptionHeight)"),
+            "Home measures the entire shelf before binding cards and shortens the viewport, item slots and captions together without changing other feeds");
+        var homeLayoutCode = File.ReadAllText(homeLayout);
+        StateTests.Verify(libraryCode.Contains("libraryTextSettings.TextScaleFactorChanged += OnLibraryTextScaleChanged") &&
+            libraryCode.Contains("libraryTextSettings.TextScaleFactorChanged -= OnLibraryTextScaleChanged") &&
+            libraryCode.Contains("HomeShelfLayout.Apply(feed, shelf.Videos, libraryTextSettings.TextScaleFactor)") &&
+            homeLayoutCode.Contains("panel.Children") && homeLayoutCode.Contains(".RowDefinitions[1].Height") &&
+            homeLayoutCode.Contains("probe.DesiredSize.Width > TitleWidth") && !homeLayoutCode.Contains("probe.IsTextTrimmed") &&
+            !homeLayoutCode.Contains("ItemsSource"),
+            "Windows text size changes resize realized Home captions without rebinding, and title fit uses native measured width before arrangement");
         StateTests.Verify((string?)shelfCards?.Attribute("ScrollViewer.HorizontalScrollBarVisibility") == "Hidden" &&
             libraryCode.Contains("arrows.Bind(feed, () => homeScroller)") && libraryCode.Contains("shelfArrows.SetTitle(shelf?.Title)") &&
             !libraryCode.Contains("ForwardHomeShelfWheel"),

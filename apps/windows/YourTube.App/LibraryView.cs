@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage.Streams;
 using Windows.System;
+using Windows.UI.ViewManagement;
 using YourTube.Core;
 
 namespace YourTube.App;
@@ -21,6 +22,8 @@ internal sealed partial class MainWindow
     private readonly HistoryPublicationDates historyPublicationDates = new();
     private readonly Dictionary<SelectorItem, (GridView Feed, CancellationTokenSource Request)> libraryImages = new();
     private readonly ObservableCollection<HomeShelf> homeShelves = new();
+    private readonly HashSet<GridView> loadedHomeFeeds = new();
+    private readonly UISettings libraryTextSettings = new();
     private ScrollViewer? homeScroller;
     private readonly ObservableCollection<HistoryVideo> libraryVideos = new();
     private HistoryVideo? libraryOrigin;
@@ -40,7 +43,17 @@ internal sealed partial class MainWindow
         shelves.ItemsSource = homeShelves;
         shelves.ContainerContentChanging += (_, args) => RenderHomeShelf(args);
         WireFeedPaging(shelves, home: true);
+        libraryTextSettings.TextScaleFactorChanged += OnLibraryTextScaleChanged;
+        Closed += (_, _) => libraryTextSettings.TextScaleFactorChanged -= OnLibraryTextScaleChanged;
     }
+
+    private void OnLibraryTextScaleChanged(UISettings sender, object args) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (closed) return;
+        var scale = libraryTextSettings.TextScaleFactor;
+        foreach (var feed in loadedHomeFeeds)
+            if (feed.Tag is HomeShelf shelf) HomeShelfLayout.Apply(feed, shelf.Videos, scale);
+    });
 
     private void WireFeedPaging(ListViewBase feed, bool home)
     {
@@ -239,6 +252,13 @@ internal sealed partial class MainWindow
             };
             AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
             var arrows = new HorizontalShelf(heading);
+            feed.Loaded += (_, _) =>
+            {
+                loadedHomeFeeds.Add(feed);
+                if (feed.Tag is HomeShelf bound) HomeShelfLayout.Apply(feed, bound.Videos, libraryTextSettings.TextScaleFactor);
+                HomeShelfLayout.ApplyItemHeight(feed);
+            };
+            feed.Unloaded += (_, _) => loadedHomeFeeds.Remove(feed);
             arrows.Bind(feed, () => homeScroller);
             headerHost.Content = arrows.Header;
             binding = (heading, arrows);
@@ -252,6 +272,7 @@ internal sealed partial class MainWindow
 
         header.Text = shelf.Title;
         AutomationProperties.SetName(feed, shelf.Title);
+        HomeShelfLayout.Apply(feed, shelf.Videos, libraryTextSettings.TextScaleFactor);
         feed.Tag = shelf;
         feed.ContainerContentChanging += RenderShelfCard;
         feed.ItemClick += OpenHomeVideoAsync;
@@ -272,7 +293,12 @@ internal sealed partial class MainWindow
     }
 
 
-    private void RenderShelfCard(ListViewBase sender, ContainerContentChangingEventArgs args) => RenderLibraryCard((GridView)sender, args, resize: false);
+    private void RenderShelfCard(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        var feed = (GridView)sender;
+        HomeShelfLayout.ApplyItemHeight(feed);
+        RenderLibraryCard(feed, args, resize: false, shelfCaptionHeight: HomeShelfLayout.CaptionHeight(feed));
+    }
 
     private async void OpenHomeVideoAsync(object sender, ItemClickEventArgs args)
     {
@@ -305,7 +331,7 @@ internal sealed partial class MainWindow
         C<Button>("HomeButton").Focus(FocusState.Programmatic);
     }
 
-    private void RenderLibraryCard(GridView feed, ContainerContentChangingEventArgs args, bool resize = true)
+    private void RenderLibraryCard(GridView feed, ContainerContentChangingEventArgs args, bool resize = true, double? shelfCaptionHeight = null)
     {
         var container = args.ItemContainer;
         if (libraryImages.Remove(container, out var previous)) previous.Request.Cancel();
@@ -341,11 +367,7 @@ internal sealed partial class MainWindow
         }
         var cover = new Border { CornerRadius = new CornerRadius(7), Child = art };
         var labels = new StackPanel { Spacing = 2, Margin = new Thickness(3, 6, 3, 0) };
-        labels.Children.Add(new TextBlock
-        {
-            Text = video.Title, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
-            MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis
-        });
+        labels.Children.Add(HomeShelfLayout.CreateTitle(video.Title));
         var metadata = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
         var hasChannel = !string.IsNullOrWhiteSpace(video.Channel);
         var ageLabel = new TextBlock { FontSize = 12, Foreground = muted, Visibility = Visibility.Collapsed };
@@ -363,7 +385,7 @@ internal sealed partial class MainWindow
         metadata.Children.Add(ageLabel);
         labels.Children.Add(metadata);
         host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(64) });
+        host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(shelfCaptionHeight ?? HomeShelfLayout.FullCaptionHeight) });
         host.Children.Add(cover);
         Grid.SetRow(labels, 1);
         host.Children.Add(labels);

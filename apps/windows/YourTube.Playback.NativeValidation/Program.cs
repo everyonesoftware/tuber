@@ -171,6 +171,8 @@ public sealed partial class ProofApplication : Application, Microsoft.UI.Xaml.Ma
                 stage = "slider-visuals";
                 var sliders = await SliderVisualProof.RunAsync(window!, nextStage => stage = nextStage);
                 Write(evidence, "sliders.json", new { sourceSha, sliders });
+                var homeShelves = await HomeShelfVisualProof.RunAsync(window!, nextStage => stage = nextStage);
+                Write(evidence, "home-shelves.json", new { sourceSha, homeShelves });
             }
             success = true;
         }

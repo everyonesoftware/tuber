@@ -5,7 +5,8 @@ import { test } from 'node:test';
 const library = readFileSync(new URL('../apps/windows/YourTube.App/LibraryView.cs', import.meta.url), 'utf8');
 
 test('Home shelves and library cards share the inline publication age and exact-date tooltip', () => {
-  assert.match(library, /RenderShelfCard\([^\n]+=> RenderLibraryCard\(/);
+  const shelfRenderer = library.split('private void RenderShelfCard(')[1].split('private async void OpenHomeVideoAsync(')[0];
+  assert.match(shelfRenderer, /RenderLibraryCard\(feed, args, resize: false,/);
   const renderer = library.split('private void RenderLibraryCard(')[1].split('private async Task LoadLibraryImageAsync(')[0];
   assert.match(renderer, /video\.PublishedAge/);
   assert.match(renderer, /video\.PublishedDate/);
