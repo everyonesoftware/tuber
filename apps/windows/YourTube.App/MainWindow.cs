@@ -1123,7 +1123,10 @@ internal sealed partial class MainWindow : Window
         bool ready = theaterActive && session is { IsOpened: true, HasFailed: false };
         var overlay = C<Grid>("PlayerOverlay");
         overlay.Visibility = ToVisibility(theaterActive);
-        C<StackPanel>("PlayerTransport").Visibility = ToVisibility(ready);
+        var transport = C<StackPanel>("PlayerTransport");
+        // Teardown clears the visuals even when the next video has the same duration and layout.
+        bool transportJustShown = ready && transport.Visibility != Visibility.Visible;
+        transport.Visibility = ToVisibility(ready);
         if (!ready)
         {
             SetPlaybackDisplayRequest(false);
@@ -1182,7 +1185,7 @@ internal sealed partial class MainWindow : Window
                     double position = Math.Clamp(view.Position.TotalSeconds, 0, duration);
                     bool durationChanged = seek.Maximum != Math.Max(duration, 1);
                     seek.Maximum = Math.Max(duration, 1);
-                    if (seekabilityChanged || durationChanged) UpdateChapterTrack();
+                    if (transportJustShown || seekabilityChanged || durationChanged) UpdateChapterTrack();
                     // WinUI's Slider snaps user input to StepFrequency.
                     seek.Value = position;
                     var time = C<TextBlock>("PlayerTime");

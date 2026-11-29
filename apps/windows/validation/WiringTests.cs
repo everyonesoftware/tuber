@@ -224,9 +224,10 @@ internal static class WiringTests
         var startupSample = Regex.Match(code, @"ObserveStartupClock\(!playback\.QualityBusy[^;]*;");
         StateTests.Verify(startupSample.Success && !startupSample.Value.Contains("watchProgress", StringComparison.Ordinal),
             "startup clock observation must not wait indefinitely for the History seek-completion gate");
-        StateTests.Verify(code.Contains("overlay.Visibility = ToVisibility(theaterActive);") &&
-            code.Contains("C<StackPanel>(\"PlayerTransport\").Visibility = ToVisibility(ready);") &&
-            Regex.IsMatch(code, @"playerClock\?\.Stop\(\);\s*UpdatePlayerControlsVisibility\(\);\s*return;"),
+        StateTests.Verify(overlayUpdate.Contains("overlay.Visibility = ToVisibility(theaterActive);") &&
+            overlayUpdate.Contains("var transport = C<StackPanel>(\"PlayerTransport\");") &&
+            overlayUpdate.Contains("transport.Visibility = ToVisibility(ready);") &&
+            Regex.IsMatch(overlayUpdate, @"playerClock\?\.Stop\(\);\s*UpdatePlayerControlsVisibility\(\);\s*return;"),
             "the close action remains available while playback loads or has failed, independently of transport readiness");
         StateTests.Verify(code.Contains("C<Button>(\"PlayerCloseButton\").Click += (_, _) => CloseVideo();") &&
             Regex.IsMatch(code, @"void CloseVideo\(\)\s*\{[^}]*playback\.Back\(\);\s*RestoreLibraryFocus\(origin\);"),
@@ -303,6 +304,10 @@ internal static class WiringTests
         StateTests.Verify(Regex.IsMatch(seekCode, @"var layout = C<StackPanel>\(""PlayerTransport""\)\.Visibility == Visibility\.Visible\s*\? ChapterTrackLayout\.Create") &&
             seekCode.Contains("if (!slider.IsEnabled) HideSeekPreview();") && seekCode.Contains("if (!seek.IsEnabled || width <= 0"),
             "visible transport keeps the custom track during quality changes, but disabled seeking cannot show a hover preview");
+        StateTests.Verify(Regex.IsMatch(overlayUpdate,
+            @"var transport = C<StackPanel>\(""PlayerTransport""\);\s*(?://[^\r\n]*\s*)?bool transportJustShown = ready && transport\.Visibility != Visibility\.Visible;\s*transport\.Visibility = ToVisibility\(ready\);") &&
+            Regex.IsMatch(overlayUpdate, @"seek\.Maximum = Math\.Max\(duration, 1\);\s*if \(transportJustShown \|\| seekabilityChanged \|\| durationChanged\) UpdateChapterTrack\(\);"),
+            "reopening the same video redraws the cleared seek track even when duration, seekability and size are unchanged");
         StateTests.Verify(names.ContainsKey("PlayerSeekThumbnail") && Named("PlayerSeekThumbnail").Ancestors().Contains(Named("PlayerSeekPreview")) &&
             (string?)Named("PlayerSeekThumbnail").Attribute("Visibility") == "Collapsed" &&
             code.Contains("ResetSeekStoryboard(catalog);") && seekCode.Contains("UpdateSeekThumbnail();") &&
