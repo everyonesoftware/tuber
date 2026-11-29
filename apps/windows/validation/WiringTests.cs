@@ -277,6 +277,16 @@ internal static class WiringTests
             (string?)reveal.Attribute("Visibility") == "Collapsed" &&
             (string?)volume.Attribute("IsTabStop") == "False" && mute.ElementsAfterSelf().Contains(slot),
             "a permanently sized, clipped volume slot leaves the transport geometry unchanged and has no closed hover target");
+        var time = Named("PlayerTime");
+        StateTests.Verify(time.Parent == volumeGroup.Parent && (string?)time.Attribute("Grid.Column") == "2" &&
+            (string?)time.Attribute("IsHitTestVisible") == "False" &&
+            (string?)time.Element(ns + "TextBlock.RenderTransform")?.Element(ns + "TranslateTransform")?.Attribute("X") ==
+                "-" + (string?)slot?.Attribute("Width"),
+            "the timing text starts directly after the speaker without becoming part of the volume hover target");
+        StateTests.Verify(code.Contains("slide.Children.Add(CreateMotion(transform));") &&
+            code.Contains("slide.Children.Add(CreateMotion(timeTransform));") &&
+            code.Contains("transform.X = timeTransform.X = target;"),
+            "the timing text follows the slider on the same animation and also follows immediate resets");
         StateTests.Verify(code.Contains("volumeGroup.PointerEntered +=") && code.Contains("volumeGroup.PointerExited +=") &&
             code.Contains("volumeGroup.GotFocus +=") && code.Contains("volumeGroup.LostFocus +=") &&
             code.Contains("bool show = volumeHovered || volumePointer is not null || volumeOpenedByTouch ||") &&

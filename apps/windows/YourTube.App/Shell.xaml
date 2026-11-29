@@ -302,7 +302,9 @@
                     </Border>
                   </Grid>
                 </StackPanel>
-                <TextBlock x:Name="PlayerTime" Grid.Column="2" VerticalAlignment="Center" Text="0:00 / 0:00" Margin="6,0,0,0" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="PlayerTime" Grid.Column="2" VerticalAlignment="Center" Text="0:00 / 0:00" Margin="6,0,0,0" TextTrimming="CharacterEllipsis" IsHitTestVisible="False">
+                  <TextBlock.RenderTransform><TranslateTransform X="-74"/></TextBlock.RenderTransform>
+                </TextBlock>
               </Grid>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
                 <Button x:Name="PlayerDownloadButton" IsEnabled="False" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Download video" AutomationProperties.Name="Download video">

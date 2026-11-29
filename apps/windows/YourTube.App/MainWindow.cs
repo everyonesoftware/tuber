@@ -939,7 +939,8 @@ internal sealed partial class MainWindow : Window
         var reveal = C<Border>("PlayerVolumeReveal");
         var volume = C<Slider>("PlayerVolume");
         var transform = (TranslateTransform)reveal.RenderTransform;
-        // The permanent slot owns layout; only its clipped child slides, and a closing slider cannot take input.
+        var timeTransform = (TranslateTransform)C<TextBlock>("PlayerTime").RenderTransform;
+        // Keep layout fixed and move the timing text with the clipped slider.
         slot.IsHitTestVisible = show;
         volume.IsTabStop = show;
         double from = transform.X;
@@ -949,29 +950,34 @@ internal sealed partial class MainWindow : Window
         previous?.Stop();
         if (immediately || from == target || !volumeMotionSettings.AnimationsEnabled)
         {
-            transform.X = target;
+            transform.X = timeTransform.X = target;
             reveal.Visibility = ToVisibility(show);
             return;
         }
 
-        transform.X = from;
+        transform.X = timeTransform.X = from;
         reveal.Visibility = Visibility.Visible;
-        var motion = new DoubleAnimation
+        DoubleAnimation CreateMotion(TranslateTransform elementTransform)
         {
-            From = from,
-            To = target,
-            Duration = TimeSpan.FromMilliseconds(show ? 170 : 140),
-            EasingFunction = new CubicEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn }
-        };
-        XamlStoryboard.SetTarget(motion, transform);
-        XamlStoryboard.SetTargetProperty(motion, nameof(TranslateTransform.X));
+            var motion = new DoubleAnimation
+            {
+                From = from,
+                To = target,
+                Duration = TimeSpan.FromMilliseconds(show ? 170 : 140),
+                EasingFunction = new CubicEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn }
+            };
+            XamlStoryboard.SetTarget(motion, elementTransform);
+            XamlStoryboard.SetTargetProperty(motion, nameof(TranslateTransform.X));
+            return motion;
+        }
         var slide = new XamlStoryboard();
-        slide.Children.Add(motion);
+        slide.Children.Add(CreateMotion(transform));
+        slide.Children.Add(CreateMotion(timeTransform));
         slide.Completed += (_, _) =>
         {
             if (!ReferenceEquals(volumeSlide, slide)) return;
             volumeSlide = null;
-            transform.X = target;
+            transform.X = timeTransform.X = target;
             slide.Stop();
             reveal.Visibility = ToVisibility(show);
         };
