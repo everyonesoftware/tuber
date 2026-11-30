@@ -70,8 +70,7 @@ internal sealed class VaultTokenStore : ITokenStore, ILoginDirectory
         var target = ForLogin(id);
         if (target.Find(Resource) is null) return;
         lastRemembered = Math.Max(DateTime.UtcNow.Ticks, lastRemembered + 1);
-        var text = string.IsNullOrWhiteSpace(label) ? "Saved account" : label.Trim();
-        if (text.Length > 160) text = text[..(char.IsHighSurrogate(text[159]) ? 159 : 160)];
+        var text = SavedLogin.NormalizeLabel(label);
         var value = lastRemembered.ToString(CultureInfo.InvariantCulture) + ":" + text;
         vault.Add(new PasswordCredential(LoginInfoResource, id, value));
     }

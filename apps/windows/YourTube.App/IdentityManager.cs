@@ -43,6 +43,9 @@ internal sealed partial class MainWindow
 
         void RenderRows(YouTubeAccount? edited = null)
         {
+            CancelPickerAvatars(ref identityManagerAvatars);
+            identityManagerAvatars = new CancellationTokenSource();
+            var avatarToken = identityManagerAvatars.Token;
             rows.Children.Clear();
             var snapshot = current.Identities;
             Button? focus = null;
@@ -67,8 +70,11 @@ internal sealed partial class MainWindow
                     copy.Children.Add(name);
                     copy.Children.Add(secondary);
                     var entry = new Grid { ColumnSpacing = 10 };
+                    entry.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     entry.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     entry.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    entry.Children.Add(BuildPickerAvatar(account.Name, account.AvatarUri, 26, avatarToken));
+                    Grid.SetColumn(copy, 1);
                     entry.Children.Add(copy);
                     var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
                     if (snapshot.CanEdit(account, IdentityEdit.MakeDefault))
@@ -85,7 +91,7 @@ internal sealed partial class MainWindow
                         copy.Children.Add(new TextBlock { Text = "Only visible identity", Foreground = muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
                     if (actions.Children.Count > 0)
                     {
-                        Grid.SetColumn(actions, 1);
+                        Grid.SetColumn(actions, 2);
                         actions.VerticalAlignment = VerticalAlignment.Center;
                         entry.Children.Add(actions);
                     }
@@ -127,6 +133,7 @@ internal sealed partial class MainWindow
         }
         finally
         {
+            CancelPickerAvatars(ref identityManagerAvatars);
             identityManagerDialog = null;
             identityManagerOwner = null;
             if (OwnsDialog()) _ = DispatcherQueue.TryEnqueue(() =>

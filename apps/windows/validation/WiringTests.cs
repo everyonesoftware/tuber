@@ -751,13 +751,17 @@ internal static class WiringTests
             accountSwitcher.Contains("await current.SwitchLoginAsync(login.Id)") && accountSwitcher.Contains("await current.AddLoginAsync()") &&
             accountSwitcher.Contains("await current.SelectAccountAsync(account)") && !accountSwitcher.Contains("current.Busy"),
             "the switcher opens from live saved login and YouTube identity state, without blocking on feed requests");
-        StateTests.Verify(accountSwitcher.Contains("if (showIdentities) rows.Children.Add(BuildIdentityGroup(current, login.Id, identities, selected, canChange))") &&
+        StateTests.Verify(accountSwitcher.Contains("if (showIdentities) rows.Children.Add(BuildIdentityGroup(current, login.Id, identities, selected, canChange, avatarToken))") &&
             accountSwitcher.Contains("bool showIdentities = active && identities.Shown.Count > 1") &&
             accountSwitcher.Contains("Text = \"Manage identities\"") && accountSwitcher.Contains("options.Items.Add(manage)") &&
             accountSwitcher.Contains("await ShowIdentityManagerAsync(current, login)") &&
             Regex.IsMatch(accountSwitcher, @"current\.ActiveLoginId != loginId[^;]*return;\s*AccountSwitcherFlyout\.Hide\(\);\s*if \(!ReferenceEquals\(current\.SelectedAccount, account\)\) await current\.SelectAccountAsync\(account\)"),
             "YouTube identities are grouped only under their active Google login, and stale identity clicks cannot select an identity from another login");
         var identityManager = File.ReadAllText(Path.Combine(app, "IdentityManager.cs"));
+        StateTests.Verify(accountSwitcher.Contains("login.AvatarUri") && accountSwitcher.Contains("account.AvatarUri") &&
+            identityManager.Contains("BuildPickerAvatar(account.Name, account.AvatarUri,") &&
+            accountSwitcher.Contains("libraryThumbnails.LoadAvatarAsync(uri, token)"),
+            "saved logins and every identity row use their own photos through the bounded avatar loader");
         StateTests.Verify(identityManager.Contains("new ContentDialog") && identityManager.Contains("await dialog.ShowAsync();") &&
             identityManager.Contains("CloseButtonText = \"Done\"") && identityManager.Contains("Shown in account picker") &&
             identityManager.Contains("Hidden from account picker") && identityManager.Contains("Only visible identity") &&

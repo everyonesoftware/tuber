@@ -21,6 +21,7 @@ internal static class MultiLoginStateTests
         await HidingSelectedIdentityRetiresPendingFeedAsync();
         await IdentityEditsRequireTheSavedGrantAsync();
         await AddSingleIdentityPreservesLegacyLoginAsync();
+        await SavedLoginPhotosFollowOwnerAndStayInMemoryAsync();
         await RestoresPerLoginChoicesAndMruAsync();
         await SignsOutOnlyTheRequestedLoginAsync();
         await FallbackSkipsUnavailableLoginAsync(missing: true);
@@ -161,6 +162,46 @@ internal static class MultiLoginStateTests
             "the new saved login is labeled with the provider identity");
         VerifyFeed(controller, SecondOwner, SecondVideo);
         Console.WriteLine("PASS: adding a single-identity login preserves the legacy login and opens the new feed.");
+    }
+
+    private static async Task SavedLoginPhotosFollowOwnerAndStayInMemoryAsync()
+    {
+        var fixture = new Fixture();
+        var owner = TestApi.A with { AvatarUri = new Uri("https://lh3.googleusercontent.com/fixture-owner") };
+        var brand = TestApi.B with { AvatarUri = new Uri("https://yt3.ggpht.com/fixture-brand") };
+        var secondOwner = SecondOwner with { Name = new string('N', 159) + "\U0001F3AC", AvatarUri = new Uri("https://lh3.googleusercontent.com/fixture-second") };
+        int enumerations = 0;
+        fixture.Api.AccountsBySession = session =>
+        {
+            enumerations++;
+            return Task.FromResult<IReadOnlyList<YouTubeAccount>>(session == fixture.First ? [brand, owner] : [secondOwner]);
+        };
+        fixture.Api.HomeBySession = (_, _, _, _) => Task.FromResult(Page(SecondVideo));
+        var controller = fixture.CreateController();
+        await controller.InitializeAsync();
+        Uri? Photo(SessionController current, string id) => current.SavedLogins.Single(login => login.Id == id).AvatarUri;
+        Verify(Photo(controller, LegacyId) == owner.AvatarUri, "the login takes the same owner identity's label and photo, not the first brand's");
+        await controller.SelectAccountAsync(brand);
+        Verify(Photo(controller, LegacyId) == owner.AvatarUri, "picking a brand does not change the Google login picture");
+        var second = await fixture.AddSecondAsync(controller);
+        Verify(fixture.Directory.LoadLogins().Single(login => login.Id == second).Label.Length == 159,
+            "the directory fixture truncates a long login label without splitting a surrogate pair");
+        await controller.SwitchLoginAsync(LegacyId);
+        Verify(enumerations == 3 && Photo(controller, LegacyId) == owner.AvatarUri && Photo(controller, second) == secondOwner.AvatarUri,
+            "switching retains distinct login photos without enumerating inactive accounts");
+        Verify(fixture.Directory.LoadLogins().All(login => login.AvatarUri is null), "profile photo URLs are not written to the directory");
+        controller.Close();
+        Verify(controller.SavedLogins.All(login => login.AvatarUri is null), "closing drops the in-memory photos");
+        var reopened = fixture.CreateController();
+        await reopened.InitializeAsync();
+        Verify(Photo(reopened, LegacyId) == owner.AvatarUri && Photo(reopened, second) is null,
+            "startup learns only the restored login's photo");
+        await reopened.SwitchLoginAsync(second);
+        fixture.Directory.FailRemoval = LegacyId;
+        await reopened.SignOutLoginAsync(LegacyId);
+        Verify(Photo(reopened, LegacyId) is null && Photo(reopened, second) == secondOwner.AvatarUri,
+            "pending removal drops only the signed-out login's photo");
+        Console.WriteLine("PASS: login photos follow the label identity, stay scoped to each login and never persist.");
     }
 
     private static async Task RestoresPerLoginChoicesAndMruAsync()
@@ -541,7 +582,7 @@ internal static class MultiLoginStateTests
         public void Remember(string id, string label)
         {
             logins.RemoveAll(login => login.Id == id);
-            logins.Insert(0, new SavedLogin(id, label));
+            logins.Insert(0, new SavedLogin(id, SavedLogin.NormalizeLabel(label)));
         }
 
         internal string? FailRecording;

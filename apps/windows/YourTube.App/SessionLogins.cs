@@ -3,7 +3,16 @@ using YourTube.Core;
 
 namespace YourTube.App;
 
-internal sealed record SavedLogin(string Id, string Label, bool RemovalPending = false);
+internal sealed record SavedLogin(string Id, string Label, bool RemovalPending = false)
+{
+    internal Uri? AvatarUri { get; init; }
+
+    internal static string NormalizeLabel(string label)
+    {
+        var text = string.IsNullOrWhiteSpace(label) ? "Saved account" : label.Trim();
+        return text.Length > 160 ? text[..(char.IsHighSurrogate(text[159]) ? 159 : 160)] : text;
+    }
+}
 
 internal interface ILoginDirectory
 {
@@ -25,7 +34,7 @@ internal sealed partial class SessionController
     private void MarkRemovalPending(string id)
     {
         removalPending.Add(id);
-        SavedLogins = SavedLogins.Select(login => login.Id == id ? login with { RemovalPending = true } : login).ToArray();
+        SavedLogins = SavedLogins.Select(login => login.Id == id ? login with { RemovalPending = true, AvatarUri = null } : login).ToArray();
     }
 
     public async Task AddLoginAsync()
@@ -105,7 +114,8 @@ internal sealed partial class SessionController
         if (loginDirectory is null || ActiveLoginId is not { } id) return;
         var label = account is null ? SavedLogins.FirstOrDefault(login => login.Id == id)?.Label ?? "Saved account" :
             string.IsNullOrWhiteSpace(account.Handle) ? account.Name : $"{account.Name} · {account.Handle}";
-        SavedLogins = new[] { new SavedLogin(id, label) }.Concat(SavedLogins.Where(login => login.Id != id)).ToArray();
+        SavedLogins = new[] { new SavedLogin(id, label) { AvatarUri = account?.AvatarUri } }
+            .Concat(SavedLogins.Where(login => login.Id != id)).ToArray();
         try { loginDirectory.Remember(id, label); }
         catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or COMException) { }
     }

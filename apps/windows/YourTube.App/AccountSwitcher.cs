@@ -16,6 +16,8 @@ internal sealed partial class MainWindow
     private Button AccountLauncher => C<Button>("AccountButton");
     private Flyout AccountSwitcherFlyout => (Flyout)AccountLauncher.Flyout;
     private Func<bool>? accountSwitcherSnapshot;
+    private CancellationTokenSource? accountSwitcherAvatars;
+    private CancellationTokenSource? identityManagerAvatars;
     private ContentDialog? accountSignOutDialog;
     private ContentDialog? identityManagerDialog;
     private Func<bool>? identityManagerOwner;
@@ -34,6 +36,7 @@ internal sealed partial class MainWindow
         };
         flyout.Closed += (_, _) =>
         {
+            CancelPickerAvatars(ref accountSwitcherAvatars);
             accountSwitcherSnapshot = null;
             identityManagerReturnButton = null;
             identityManagerReturnLogin = null;
@@ -49,9 +52,16 @@ internal sealed partial class MainWindow
 
     private void RefreshAccountSwitcher(SessionController current)
     {
-        if (identityManagerOwner?.Invoke() == false) identityManagerDialog?.Hide();
+        if (identityManagerOwner?.Invoke() == false)
+        {
+            CancelPickerAvatars(ref identityManagerAvatars);
+            identityManagerDialog?.Hide();
+        }
         if (!CanUseAccountSwitcher(current) || accountSwitcherSnapshot?.Invoke() == false)
+        {
+            CancelPickerAvatars(ref accountSwitcherAvatars);
             AccountSwitcherFlyout.Hide();
+        }
     }
 
     private void PopulateAccountSwitcher()
@@ -69,6 +79,9 @@ internal sealed partial class MainWindow
             canChange == CanChangeAccount(current) && current.SavedLogins.SequenceEqual(logins);
 
         if (AccountLauncher.XamlRoot is not { } xamlRoot) return;
+        CancelPickerAvatars(ref accountSwitcherAvatars);
+        accountSwitcherAvatars = new CancellationTokenSource();
+        var avatarToken = accountSwitcherAvatars.Token;
         var size = xamlRoot.Size;
         var card = new StackPanel { Width = Math.Clamp(size.Width - 38, 160, 342), Spacing = 4 };
         var heading = new TextBlock { Text = "Accounts", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(9, 4, 0, 3) };
@@ -89,8 +102,8 @@ internal sealed partial class MainWindow
             {
                 bool active = phase == SessionPhase.SignedIn && login.Id == activeLoginId;
                 bool showIdentities = active && identities.Shown.Count > 1;
-                rows.Children.Add(BuildSavedLoginRow(current, login, active, canChange, identities));
-                if (showIdentities) rows.Children.Add(BuildIdentityGroup(current, login.Id, identities, selected, canChange));
+                rows.Children.Add(BuildSavedLoginRow(current, login, active, canChange, identities, avatarToken));
+                if (showIdentities) rows.Children.Add(BuildIdentityGroup(current, login.Id, identities, selected, canChange, avatarToken));
             }
             if (phase == SessionPhase.SignedOut || logins.Length < SessionController.MaxSavedLogins)
                 card.Children.Add(new Border { Height = 1, Background = AccountBrush(0x3c483e), Margin = new Thickness(0, 3, 0, 0) });
@@ -111,14 +124,15 @@ internal sealed partial class MainWindow
         flyout.Content = card;
     }
 
-    private FrameworkElement BuildSavedLoginRow(SessionController current, SavedLogin login, bool active, bool canChange, IdentityPreferences identities)
+    private FrameworkElement BuildSavedLoginRow(SessionController current, SavedLogin login, bool active, bool canChange,
+        IdentityPreferences identities, CancellationToken avatarToken)
     {
         string label = login.Label;
         string detail = login.RemovalPending ? "Sign-out pending" : "Google login";
         var line = new Grid();
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var row = AccountRow(label, detail, active ? "Active" : null, identity: null, 52);
+        var row = AccountRow(label, detail, active ? "Active" : null, login.AvatarUri, 52, avatarToken);
         if (!active)
         {
             AutomationProperties.SetName(row, login.RemovalPending ? $"{label}, {detail}" : $"Switch to {label}, {detail}");
@@ -172,7 +186,7 @@ internal sealed partial class MainWindow
     }
 
     private StackPanel BuildIdentityGroup(SessionController current, string loginId, IdentityPreferences identities,
-        YouTubeAccount? selected, bool canChange)
+        YouTubeAccount? selected, bool canChange, CancellationToken avatarToken)
     {
         var group = new StackPanel { Margin = new Thickness(18, 2, 0, 5), Spacing = 2 };
         var heading = new TextBlock { Text = "YouTube identities", FontSize = 12, Foreground = (Brush)root.Resources["Muted"],
@@ -184,7 +198,7 @@ internal sealed partial class MainWindow
             bool isSelected = ReferenceEquals(account, selected);
             bool isDefault = ReferenceEquals(account, identities.Default);
             var badge = isSelected ? (isDefault ? "Default · Selected" : "Selected") : isDefault ? "Default" : null;
-            var row = AccountRow(account.Name, account.Handle, badge, account, 40);
+            var row = AccountRow(account.Name, account.Handle, badge, account.AvatarUri, 40, avatarToken);
             row.IsEnabled = canChange;
             row.Click += async (_, _) =>
             {
@@ -267,25 +281,57 @@ internal sealed partial class MainWindow
         }
     }
 
-    private Button AccountRow(string label, string? detail, string? badge, YouTubeAccount? identity, double minHeight)
+    private FrameworkElement BuildPickerAvatar(string label, Uri? photoUri, double size, CancellationToken token)
+    {
+        var avatar = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        AutomationProperties.SetAccessibilityView(avatar, AccessibilityView.Raw);
+        var initial = string.IsNullOrWhiteSpace(label) ? "?" : StringInfo.GetNextTextElement(label.Trim()).ToUpperInvariant();
+        avatar.Children.Add(new Ellipse { Fill = (Brush)root.Resources["AccentFillColorDefaultBrush"] });
+        var fallback = new TextBlock { Text = initial, FontSize = 12, FontWeight = FontWeights.Bold, Foreground = AccountBrush(0x202923),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetAccessibilityView(fallback, AccessibilityView.Raw);
+        avatar.Children.Add(fallback);
+        if (photoUri is not null)
+        {
+            var photo = new Ellipse();
+            avatar.Children.Add(photo);
+            _ = LoadPickerAvatarAsync(photo, fallback, photoUri, (int)(size * 4), token);
+        }
+        return avatar;
+    }
+
+    private async Task LoadPickerAvatarAsync(Ellipse photo, TextBlock fallback, Uri uri, int width, CancellationToken token)
+    {
+        try
+        {
+            var bytes = await libraryThumbnails.LoadAvatarAsync(uri, token);
+            if (closed || token.IsCancellationRequested || bytes is null) return;
+            var bitmap = await DecodeImageAsync(bytes, width);
+            if (closed || token.IsCancellationRequested) return;
+            photo.Fill = new ImageBrush { ImageSource = bitmap, Stretch = Stretch.UniformToFill };
+            fallback.Visibility = Visibility.Collapsed;
+        }
+        catch (OperationCanceledException) { }
+        catch (System.Runtime.InteropServices.COMException) { } // Keep the initial if decoding fails.
+    }
+
+    private static void CancelPickerAvatars(ref CancellationTokenSource? owner)
+    {
+        var previous = owner;
+        owner = null;
+        if (previous is null) return;
+        previous.Cancel();
+        previous.Dispose();
+    }
+
+    private Button AccountRow(string label, string? detail, string? badge, Uri? photoUri, double minHeight, CancellationToken avatarToken)
     {
         var visuals = new Grid { ColumnSpacing = 8 };
         visuals.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         visuals.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         visuals.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         double avatarSize = minHeight >= 52 ? 34 : 26;
-        var initial = string.IsNullOrWhiteSpace(label) ? "?" : StringInfo.GetNextTextElement(label.Trim()).ToUpperInvariant();
-        var avatar = new Border { Width = avatarSize, Height = avatarSize, CornerRadius = new CornerRadius(avatarSize / 2),
-            VerticalAlignment = VerticalAlignment.Center, Background = (Brush)root.Resources["AccentFillColorDefaultBrush"],
-            Child = new TextBlock { Text = initial, FontSize = 12, FontWeight = FontWeights.Bold, Foreground = AccountBrush(0x202923),
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-        if (identity is not null && ReferenceEquals(identity, avatarAccount) && C<Ellipse>("AccountAvatar").Fill is ImageBrush photo)
-        {
-            avatar.Background = photo;
-            avatar.Child = null;
-        }
-        AutomationProperties.SetAccessibilityView(avatar, AccessibilityView.Raw);
-        visuals.Children.Add(avatar);
+        visuals.Children.Add(BuildPickerAvatar(label, photoUri, avatarSize, avatarToken));
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
         names.Children.Add(new TextBlock { Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         if (!string.IsNullOrWhiteSpace(detail))

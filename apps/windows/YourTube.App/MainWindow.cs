@@ -231,6 +231,8 @@ internal sealed partial class MainWindow : Window
             search.Dispose();
 
             RenderAccountAvatar(null);
+            CancelPickerAvatars(ref accountSwitcherAvatars);
+            CancelPickerAvatars(ref identityManagerAvatars);
             CancelChannelImages();
             CancelWatchRequest();
             BindWatchSeekSource(null);

@@ -111,8 +111,12 @@ internal sealed partial class SessionController
             {
                 if (!epoch.Commit(op.Id, () =>
                 {
-                    SavedLogins = loginDirectory.LoadLogins().Select(login =>
-                        removalPending.Contains(login.Id) ? login with { RemovalPending = true } : login).ToArray();
+                    var previous = SavedLogins;
+                    SavedLogins = loginDirectory.LoadLogins().Select(login => !CanRestoreLogin(login)
+                        ? login with { RemovalPending = true, AvatarUri = null }
+                        : login with { AvatarUri = previous.FirstOrDefault(saved => saved.Id == login.Id &&
+                            (saved.Label == login.Label || SavedLogin.NormalizeLabel(saved.Label) == login.Label))?.AvatarUri })
+                        .ToArray();
                     var available = SavedLogins.Where(CanRestoreLogin).Select(login => login.Id).ToHashSet(StringComparer.Ordinal);
                     candidates = targets is null
                         ? SavedLogins.Where(CanRestoreLogin).Take(1).Select(login => login.Id).ToArray()
@@ -620,7 +624,12 @@ internal sealed partial class SessionController
     public void Close()
     {
         var op = epoch.Begin();
-        epoch.Commit(op.Id, () => { ClearPrivateState(); Busy = false; });
+        epoch.Commit(op.Id, () =>
+        {
+            ClearPrivateState();
+            SavedLogins = SavedLogins.Select(login => login with { AvatarUri = null }).ToArray();
+            Busy = false;
+        });
         Changed = null;
     }
     public void Cancel()
