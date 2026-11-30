@@ -52,6 +52,8 @@ internal static class WiringTests
         var searchCode = File.ReadAllText(Path.Combine(app, "SearchView.cs"));
         var seekCode = File.ReadAllText(Path.Combine(app, "SeekPreview.cs"));
         var ffmpegCode = File.ReadAllText(Path.Combine(app, "FfmpegSettings.cs"));
+        var accountSwitcherPath = Path.Combine(app, "AccountSwitcher.cs");
+        var accountSwitcher = File.Exists(accountSwitcherPath) ? File.ReadAllText(accountSwitcherPath) : "";
         StateTests.Verify(names.TryGetValue("TheaterPlayer", out var playerType) && playerType == "MediaPlayerElement", "Theater uses a genuine native MediaPlayerElement");
         XElement Named(string name) => xml.Descendants().Single(e => (string?)e.Attribute(x + "Name") == name);
         StateTests.Verify(names.TryGetValue("DownloadsButton", out var downloadsButtonType) && downloadsButtonType == "Button" &&
@@ -602,7 +604,7 @@ internal static class WiringTests
             code.Contains("if (!ReferenceEquals(watchStatusIdentity, watchIdentity))") &&
             code.ReplaceLineEndings("\n").Contains("watchStatusIdentity = watchIdentity;\n            ResetWatchStatus();"),
             "watch status resets on account changes or sign-out, not when the same account opens Settings");
-        foreach (Match lookup in Regex.Matches(code + libraryCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
+        foreach (Match lookup in Regex.Matches(code + libraryCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
             StateTests.Verify(names.TryGetValue(lookup.Groups["name"].Value, out var type) && type == lookup.Groups["type"].Value, "typed native control lookup matches XML: " + lookup.Groups["name"].Value);
         var library = Named("HistoryList");
         StateTests.Verify(Regex.IsMatch(libraryCode, @"var progress = .*BrowseView\.Subscriptions.*video\.PercentWatched") &&
@@ -700,7 +702,7 @@ internal static class WiringTests
         var accountButton = Named("AccountButton");
         StateTests.Verify(accountFooter.Parent == xml.Root && (string?)accountFooter.Attribute("Grid.Row") == "2" &&
             accountButton.Parent == accountFooter && (string?)accountButton.Attribute("HorizontalAlignment") == "Left" &&
-            (string?)accountButton.Descendants().Single(e => e.Name.LocalName == "MenuFlyout").Attribute("Placement") == "TopEdgeAlignedLeft" &&
+            (string?)accountButton.Descendants().SingleOrDefault(e => e.Name.LocalName == "Flyout")?.Attribute("Placement") == "TopEdgeAlignedLeft" &&
             code.Contains("C<Grid>(\"ShellFooter\").Visibility = ToVisibility(!showTheater);") &&
             !fullscreenChange.Contains("ShellFooter") &&
             fullscreenChange.Contains("Grid.SetRow(theater, enabled ? 0 : 1);") &&
@@ -736,7 +738,48 @@ internal static class WiringTests
         StateTests.Verify(!xml.ToString().Contains("WebView"), "no embedded login browser");
         foreach (var button in new[] { "SignInButton", "OpenActivationButton", "CancelButton", "RefreshButton", "FeedRetryButton", "SettingsButton" })
             StateTests.Verify(code.Contains($"C<Button>(\"{button}\").Click +="), "native action wired: " + button);
-        StateTests.Verify(code.Contains("await current.SelectAccountAsync(account)") && code.Contains("current.SignOut()"), "account menu uses the existing identity and sign-out boundaries");
+        StateTests.Verify(Regex.IsMatch(code, @"var vault = new VaultTokenStore\(\);\s*controller = new SessionController\([^;]*, vault, DeviceIdentity\.LoadOrCreate\(\), vault\);"),
+            "Windows configures the real session controller with both the legacy vault and the saved-login directory");
+        var entryPoint = File.ReadAllText(Path.Combine(app, "Program.cs"));
+        var vaultCode = File.ReadAllText(Path.Combine(app, "WindowsServices.cs"));
+        StateTests.Verify(Regex.IsMatch(entryPoint, @"VelopackApp\.Build\(\)\.SetAutoApplyOnStartup\(false\)\.Run\(\);[\s\S]*?using var profileAccess = LoginDiskGuards\.TryAcquire\(DeviceIdentity\.ProfileDirectory\);\s*if \(profileAccess is null\) return;[\s\S]*?Application\.Start\(") &&
+            vaultCode.Contains("public string? Load() => guards.IsRemovalPending(userName) ? null : LoadCredential(Resource)") &&
+            vaultCode.Contains("ForLogin(id).ReadLoginInfo()") && vaultCode.Contains("value[(separator + 1)..], guards.IsRemovalPending(userName)"),
+            "the Windows entry point holds the profile lock across WinUI startup, and the real vault lists pending accounts without restoring them");
+        StateTests.Verify(code.Contains("WireAccountSwitcher();") && accountSwitcher.Contains("flyout.Opening +=") &&
+            accountSwitcher.Contains("current.SavedLogins") && accountSwitcher.Contains("current.ActiveLoginId") &&
+            accountSwitcher.Contains("await current.SwitchLoginAsync(login.Id)") && accountSwitcher.Contains("await current.AddLoginAsync()") &&
+            accountSwitcher.Contains("await current.SelectAccountAsync(account)") && !accountSwitcher.Contains("current.Busy"),
+            "the switcher opens from live saved login and YouTube identity state, without blocking on feed requests");
+        StateTests.Verify(accountSwitcher.Contains("if (showIdentities) rows.Children.Add(BuildIdentityGroup(current, login.Id, accounts, selected, canChange))") &&
+            accountSwitcher.Contains("bool showIdentities = active && accounts.Count > 0 && (accounts.Count > 1 || selected is null)") &&
+            Regex.IsMatch(accountSwitcher, @"current\.ActiveLoginId != loginId[^;]*return;\s*AccountSwitcherFlyout\.Hide\(\);\s*if \(!ReferenceEquals\(current\.SelectedAccount, account\)\) await current\.SelectAccountAsync\(account\)"),
+            "YouTube identities are grouped only under their active Google login, and stale identity clicks cannot select an identity from another login");
+        StateTests.Verify(Regex.IsMatch(accountSwitcher, @"(?s)Children\.Add\(row\).*?Grid\.SetColumn\(more, 1\).*?Children\.Add\(more\)") &&
+            accountSwitcher.Contains("More options for {label}") && accountSwitcher.Contains("Active") &&
+            accountSwitcher.Contains("await ConfirmSignOutLoginAsync(current, login, label)"),
+            "saved login rows separate primary activation from named, target-specific sign-out options");
+        var confirmLogin = Regex.Match(accountSwitcher, @"private async Task ConfirmSignOutLoginAsync\([\s\S]*?\r?\n    \}").Value;
+        StateTests.Verify(confirmLogin.Contains("Title = $\"Sign out of {label}?\"") && confirmLogin.Contains("CloseButtonText = \"Cancel\"") &&
+            confirmLogin.Contains("DefaultButton = ContentDialogButton.Close") && confirmLogin.Contains("linked YouTube identities") &&
+            Regex.IsMatch(confirmLogin, @"await dialog\.ShowAsync\(\) == ContentDialogResult\.Primary\s*&&[^;]*await current\.SignOutLoginAsync\(login\.Id\)"),
+            "the target login and its linked identities are signed out only after explicit confirmation and revalidation");
+        StateTests.Verify(confirmLogin.Contains("var failure = await current.SignOutLoginAsync(login.Id);") &&
+            confirmLogin.Contains("Text = failure") && confirmLogin.Contains("await notice.ShowAsync();"),
+            "sign-out failures use a route-independent dialog, including in Settings and Downloads");
+        StateTests.Verify(code.Contains("CanChangeRoute => controller?.Phase != SessionPhase.Restoring") &&
+            Regex.IsMatch(code, @"private async Task NavigateAsync\(BrowseView view\)\s*\{\s*if \(closed \|\| !CanChangeRoute\) return;") &&
+            Regex.IsMatch(downloadsCode, @"private void ShowDownloads\(\)\s*\{\s*if \([^\n]*!CanChangeRoute[^\n]*\) return;") &&
+            code.Contains("settings.IsEnabled = CanChangeRoute") && downloadsCode.Contains("enabled: CanChangeRoute, active: downloadsVisible") &&
+            code.Contains("(!downloadsVisible || current.Phase == SessionPhase.Restoring)"),
+            "Settings, Back and Downloads cannot change routes during restore, and the shared status remains visible on Downloads");
+        StateTests.Verify(!accountSwitcher.Contains("Clear saved login") && accountSwitcher.Contains("Sign-out pending") &&
+            accountSwitcher.Contains("row.IsEnabled = canChange && !login.RemovalPending") &&
+            confirmLogin.Contains("most recently used remaining login") && confirmLogin.Contains("Retry sign-out"),
+            "pending sign-out is retryable on its own row, cannot switch, and active sign-out explains MRU fallback");
+        StateTests.Verify(code.Contains("Cancel restoring saved login") && !code.Contains("Cancel and clear session") &&
+            (string?)Named("RestoreButton").Attribute("Content") == "Retry saved login" && code.Contains("await controller.InitializeAsync()"),
+            "Cancel stops restoration without implying removal, and the sign-in screen offers explicit saved-login retry");
         StateTests.Verify(Regex.IsMatch(code, @"Content = root;\s*var captionBackground = [^;]+;\s*titleBar = new NativeTitleBar\(this, C<Border>\(""TitleBar""\),") &&
             fullscreenChange.Contains("if (!enabled) titleBar.RefreshInsets();") && code.Contains("titleBar.Dispose();") &&
             !code.Contains("AppWindow.TitleBar.") && !code.Contains("ExtendsContentIntoTitleBar"),

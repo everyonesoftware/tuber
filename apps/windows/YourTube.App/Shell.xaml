@@ -19,6 +19,9 @@
       <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
     </Style>
 
+    <Style x:Key="AccountSwitcherPresenter" TargetType="FlyoutPresenter" BasedOn="{StaticResource DownloadFormatsPresenter}">
+      <Setter Property="Background" Value="#252d27"/><Setter Property="BorderBrush" Value="#4d5b50"/>
+    </Style>
     <Style x:Key="RailLabel" TargetType="TextBlock"><Setter Property="FontFamily" Value="Segoe UI"/></Style>
     <Style x:Key="RailButton" TargetType="Button">
       <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
@@ -481,7 +484,9 @@
         <TextBlock x:Name="AccountLabel" Grid.Column="1" MaxWidth="110" Text="Account" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
         <FontIcon Grid.Column="2" Glyph="&#xE70E;" FontSize="10" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
       </Grid>
-      <Button.Flyout><MenuFlyout Placement="TopEdgeAlignedLeft"/></Button.Flyout>
+      <Button.Flyout>
+        <Flyout Placement="TopEdgeAlignedLeft" FlyoutPresenterStyle="{StaticResource AccountSwitcherPresenter}"/>
+      </Button.Flyout>
     </Button>
     <Border x:Name="ShellStatus" Grid.Column="1" Visibility="Collapsed" Padding="19,8">
       <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

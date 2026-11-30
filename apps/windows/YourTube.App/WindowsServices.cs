@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Windows.Security.Credentials;
 using YourTube.Core;
@@ -19,18 +20,70 @@ internal sealed class CoreApi(YouTubeClient client) : IYouTubeApi
     public Task<HistoryPage> GetHistoryAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken cancellationToken) => client.GetHistoryAsync(session, account, continuation, cancellationToken);
 }
 
-internal sealed class VaultTokenStore : ITokenStore
+internal sealed class VaultTokenStore : ITokenStore, ILoginDirectory
 {
     private const string Resource = "EveryoneSoftware.YourTube.RefreshToken";
     private const string SelectionResource = "EveryoneSoftware.YourTube.AccountSelection";
-    private const string UserName = "device-session";
-    private readonly PasswordVault vault = new();
+    private const string LoginInfoResource = "EveryoneSoftware.YourTube.LoginInfo";
+    private const string LegacyLogin = "device-session";
+    private const string CredentialMutex = @"Local\EveryoneSoftware.YourTube.CredentialLocker";
+    private readonly PasswordVault vault;
+    private readonly string userName;
+    private readonly LoginDiskGuards guards = new(DeviceIdentity.ProfileDirectory);
+    private long lastRemembered;
+
+    public VaultTokenStore() : this(new PasswordVault(), LegacyLogin) { }
+    private VaultTokenStore(PasswordVault vault, string userName) => (this.vault, this.userName) = (vault, userName);
+
+    private static bool IsMissing(COMException error) => error.HResult == unchecked((int)0x80070490);
+    private static bool IsLoginId(string id) => id == LegacyLogin || Guid.TryParseExact(id, "N", out _);
+
+    public ITokenStore Open(string id) => ForLogin(id);
+    private VaultTokenStore ForLogin(string id) => IsLoginId(id)
+        ? new(vault, id) : throw new ArgumentException("Invalid login reference.", nameof(id));
+
+    public IReadOnlyList<SavedLogin> LoadLogins()
+    {
+        IReadOnlyList<PasswordCredential> credentials;
+        try { credentials = vault.FindAllByResource(Resource); }
+        catch (COMException error) when (IsMissing(error)) { return []; }
+
+        return credentials.Select(credential => credential.UserName).Where(IsLoginId).Distinct(StringComparer.Ordinal)
+            .Select(id => ForLogin(id).ReadLoginInfo()).OrderByDescending(info => info.LastUsed)
+            .ThenBy(info => info.Login.Id, StringComparer.Ordinal).Select(info => info.Login).ToArray();
+    }
+
+    private (SavedLogin Login, long LastUsed) ReadLoginInfo()
+    {
+        string? value = null;
+        try { value = LoadCredential(LoginInfoResource); }
+        catch (Exception error) when (error is COMException or UnauthorizedAccessException) { }
+        var separator = value?.IndexOf(':') ?? -1;
+        if (value is not null && separator > 0 && long.TryParse(value.AsSpan(0, separator), NumberStyles.None,
+            CultureInfo.InvariantCulture, out var ticks) && ticks <= DateTime.MaxValue.Ticks && separator < value.Length - 1)
+            return (new(userName, value[(separator + 1)..], guards.IsRemovalPending(userName)), ticks);
+        return (new(userName, userName == LegacyLogin ? "Saved account" : $"Saved account · {userName[..6]}", guards.IsRemovalPending(userName)), 0);
+    }
+
+    public void Remember(string id, string label)
+    {
+        var target = ForLogin(id);
+        if (target.Find(Resource) is null) return;
+        lastRemembered = Math.Max(DateTime.UtcNow.Ticks, lastRemembered + 1);
+        var text = string.IsNullOrWhiteSpace(label) ? "Saved account" : label.Trim();
+        if (text.Length > 160) text = text[..(char.IsHighSurrogate(text[159]) ? 159 : 160)];
+        var value = lastRemembered.ToString(CultureInfo.InvariantCulture) + ":" + text;
+        vault.Add(new PasswordCredential(LoginInfoResource, id, value));
+    }
+
+    public void Remove(string id) => ForLogin(id).Clear();
+
     private PasswordCredential? Find(string resource)
     {
-        try { return vault.Retrieve(resource, UserName); }
-        catch (COMException error) when (error.HResult == unchecked((int)0x80070490)) { return null; }
+        try { return vault.Retrieve(resource, userName); }
+        catch (COMException error) when (IsMissing(error)) { return null; }
     }
-    public string? Load() => LoadCredential(Resource);
+    public string? Load() => guards.IsRemovalPending(userName) ? null : LoadCredential(Resource);
     private string? LoadCredential(string resource)
     {
         var credential = Find(resource);
@@ -43,7 +96,27 @@ internal sealed class VaultTokenStore : ITokenStore
         if (string.IsNullOrWhiteSpace(refreshToken)) throw new InvalidOperationException("Missing refresh token.");
         // PasswordVault replaces the exact resource/user pair. Never remove first:
         // an interrupted replacement must not intentionally discard a good login.
-        vault.Add(new PasswordCredential(Resource, UserName, refreshToken));
+        vault.Add(new PasswordCredential(Resource, userName, refreshToken));
+    }
+
+    public bool Rotate(string expected, string replacement) => WithCredentialLock(() =>
+    {
+        // A second YourTube window may have signed out or rotated this grant.
+        if (!string.Equals(Load(), expected, StringComparison.Ordinal)) return false;
+        if (!string.Equals(expected, replacement, StringComparison.Ordinal)) Save(replacement);
+        return true;
+    });
+
+    private static T WithCredentialLock<T>(Func<T> work)
+    {
+        using var mutex = new Mutex(false, CredentialMutex);
+        try
+        {
+            if (!mutex.WaitOne(TimeSpan.FromSeconds(2))) throw new InvalidOperationException("Credential storage is busy.");
+        }
+        catch (AbandonedMutexException) { }
+        try { return work(); }
+        finally { mutex.ReleaseMutex(); }
     }
     // The optional choice must not block sign-in or switching if its storage is unavailable.
     public string? LoadAccountSelection()
@@ -53,16 +126,28 @@ internal sealed class VaultTokenStore : ITokenStore
     }
     public void SaveAccountSelection(string selection)
     {
-        try { vault.Add(new PasswordCredential(SelectionResource, UserName, selection)); }
+        try { vault.Add(new PasswordCredential(SelectionResource, userName, selection)); }
         catch (Exception error) when (error is COMException or UnauthorizedAccessException or ArgumentException) { }
     }
-    public void Clear()
+    public bool ClearIfMatches(string expected) => WithCredentialLock(() =>
     {
-        // Try to remove the login even if removing the selection needs a retry.
-        try { Remove(SelectionResource); }
-        finally { Remove(Resource); }
+        if (!string.Equals(Load(), expected, StringComparison.Ordinal)) return false;
+        guards.Remove(userName, ClearCredentials);
+        return true;
+    });
+
+    public void Clear() => WithCredentialLock(() => { guards.Remove(userName, ClearCredentials); return true; });
+
+    private void ClearCredentials()
+    {
+        // The directory enumerates credentials, not labels. Orphaned metadata
+        // must never keep a signed-out grant visible or restorable.
+        RemoveCredential(Resource);
+        foreach (var metadata in new[] { SelectionResource, LoginInfoResource })
+            try { RemoveCredential(metadata); }
+            catch (Exception error) when (error is COMException or UnauthorizedAccessException) { }
     }
-    private void Remove(string resource)
+    private void RemoveCredential(string resource)
     {
         var credential = Find(resource);
         if (credential is not null) vault.Remove(credential);
@@ -71,9 +156,10 @@ internal sealed class VaultTokenStore : ITokenStore
 
 internal static class DeviceIdentity
 {
+    public static string ProfileDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EveryoneSoftware", "YourTube");
     public static string LoadOrCreate()
     {
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EveryoneSoftware", "YourTube");
+        var folder = ProfileDirectory;
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, "device-id.txt");
         if (File.Exists(path) && Guid.TryParse(File.ReadAllText(path), out var existing)) return existing.ToString("D");

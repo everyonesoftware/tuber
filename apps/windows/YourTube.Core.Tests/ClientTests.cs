@@ -296,7 +296,8 @@ public sealed class ClientTests
         Assert.All(transport.Requests, r => Assert.Contains("Cobalt/", r.Agent));
     }
     [Theory]
-    [InlineData(400, "invalid_grant", "auth_required")]
+    [InlineData(400, "invalid_grant", "refresh_grant_rejected")]
+    [InlineData(403, "invalid_grant", "auth_required")]
     [InlineData(400, "access_denied", "auth_required")]
     [InlineData(400, "expired_token", "auth_required")]
     [InlineData(400, "invalid_client", "bootstrap_failed")]

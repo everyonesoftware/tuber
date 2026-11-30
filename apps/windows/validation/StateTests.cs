@@ -93,6 +93,7 @@ internal static class StateTests
         await WatchRecordAsync();
         await RememberAccountAsync();
         await RememberedAccountIsBoundToLoginAsync();
+        await MultiLoginStateTests.Run();
     }
 
     private static async Task RememberedAccountIsBoundToLoginAsync()
@@ -282,16 +283,20 @@ internal sealed class TestApi : IYouTubeApi
     public Func<Task<YouTubeSession>> Refresh = () => Task.FromResult(Fresh);
     public Task<DeviceAuthorization> BeginSignInAsync(string id, CancellationToken token) => Task.FromResult(new DeviceAuthorization("fixture-user-code", new Uri("https://www.google.com/device"), DateTimeOffset.UtcNow.AddMinutes(5), 5, "fixture-device-code"));
     public Func<Task<YouTubeSession>> Complete = () => Task.FromResult(Fresh);
-    public Task<YouTubeSession> CompleteSignInAsync(DeviceAuthorization auth, CancellationToken token) => Complete();
-    public Task<YouTubeSession> RefreshSessionAsync(string refresh, CancellationToken token) { RefreshCalls++; return Refresh(); }
+    public Func<CancellationToken, Task<YouTubeSession>>? CompleteWithCancellation;
+    public Task<YouTubeSession> CompleteSignInAsync(DeviceAuthorization auth, CancellationToken token) => CompleteWithCancellation?.Invoke(token) ?? Complete();
+    public Func<string, Task<YouTubeSession>>? RefreshByToken;
+    public Task<YouTubeSession> RefreshSessionAsync(string refresh, CancellationToken token) { RefreshCalls++; return RefreshByToken?.Invoke(refresh) ?? Refresh(); }
     public Func<Task<IReadOnlyList<YouTubeAccount>>> Accounts = () => Task.FromResult<IReadOnlyList<YouTubeAccount>>([A, B]);
-    public Task<IReadOnlyList<YouTubeAccount>> GetAccountsAsync(YouTubeSession session, CancellationToken token) => Accounts();
+    public Func<YouTubeSession, Task<IReadOnlyList<YouTubeAccount>>>? AccountsBySession;
+    public Task<IReadOnlyList<YouTubeAccount>> GetAccountsAsync(YouTubeSession session, CancellationToken token) => AccountsBySession?.Invoke(session) ?? Accounts();
     public Func<YouTubeAccount, string?, Task<SubscriptionsPage>> Subscriptions = (_, _) => Task.FromResult(new SubscriptionsPage([], [], null, null));
     public Task<SubscriptionsPage> GetSubscriptionsAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => Subscriptions(account, continuation);
     public Func<YouTubeAccount, SubscribedChannel, string?, Task<SubscriptionsPage>> SubscriptionChannel = (_, _, _) => throw new InvalidOperationException("Unexpected channel request");
     public Task<SubscriptionsPage> GetSubscriptionChannelAsync(YouTubeSession session, YouTubeAccount account, SubscribedChannel channel, string? continuation, CancellationToken token) => SubscriptionChannel(account, channel, continuation);
     public Func<YouTubeAccount, string?, Task<HomePage>> Home = (_, _) => Task.FromResult(new HomePage([], null, null));
-    public Task<HomePage> GetHomeAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => Home(account, continuation);
+    public Func<YouTubeSession, YouTubeAccount, string?, CancellationToken, Task<HomePage>>? HomeBySession;
+    public Task<HomePage> GetHomeAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => HomeBySession?.Invoke(session, account, continuation, token) ?? Home(account, continuation);
     public Func<YouTubeAccount, string?, Task<HistoryPage>> History = (_, _) => Task.FromResult(new HistoryPage([], null, null));
     public Task<HistoryPage> GetHistoryAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => History(account, continuation);
 }

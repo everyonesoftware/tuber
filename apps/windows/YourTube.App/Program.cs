@@ -12,6 +12,9 @@ internal static class Program
     {
         // Lifecycle hooks must run before UI or credentials open. Installing is explicit.
         VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
+        // A second window must not retain access to a login the first signs out.
+        using var profileAccess = LoginDiskGuards.TryAcquire(DeviceIdentity.ProfileDirectory);
+        if (profileAccess is null) return;
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(callback =>
         {

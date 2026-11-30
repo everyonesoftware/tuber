@@ -50,7 +50,7 @@ internal sealed partial class MainWindow
 
     private void ShowDownloads()
     {
-        if (closed || drainingWindowWatch || downloadsVisible) return;
+        if (closed || drainingWindowWatch || downloadsVisible || !CanChangeRoute) return;
         ++downloadsVisit;
         downloadsVisible = true;
         settingsVisible = settingsReturnToDownloads = false;
@@ -62,7 +62,7 @@ internal sealed partial class MainWindow
 
     private void RenderDownloadsRoute()
     {
-        SetLibraryDestination(C<Button>("DownloadsButton"), "Downloads", enabled: true, active: downloadsVisible);
+        SetLibraryDestination(C<Button>("DownloadsButton"), "Downloads", enabled: CanChangeRoute, active: downloadsVisible);
         C<ScrollViewer>("DownloadsPanel").Visibility = ToVisibility(downloadsVisible);
         if (downloadsVisible) RenderDownloads();
     }

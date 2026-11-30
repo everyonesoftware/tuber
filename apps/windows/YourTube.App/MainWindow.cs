@@ -187,9 +187,7 @@ internal sealed partial class MainWindow : Window
             if (!closed && !settingsVisible && !downloadsVisible && playback.Selected is null && controller is { View: BrowseView.Home, AppendFailed: true } current)
                 await current.LoadHistoryAsync(append: true);
         };
-        var accountMenu = (MenuFlyout)C<Button>("AccountButton").Flyout;
-        accountMenu.Opening += (_, _) => PopulateAccountMenu(accountMenu);
-        accountMenu.Closed += (_, _) => accountMenu.Items.Clear();
+        WireAccountSwitcher();
         C<ListView>("ChannelsList").ContainerContentChanging += (_, args) => RenderChannelRow(args);
         C<ListView>("ChannelsList").SelectionChanged += async (sender, _) =>
         {
@@ -296,7 +294,11 @@ internal sealed partial class MainWindow : Window
         if (closed) return;
         try
         {
-            controller ??= new SessionController(new CoreApi(new YouTubeClient(http)), new VaultTokenStore(), DeviceIdentity.LoadOrCreate());
+            if (controller is null)
+            {
+                var vault = new VaultTokenStore();
+                controller = new SessionController(new CoreApi(new YouTubeClient(http)), vault, DeviceIdentity.LoadOrCreate(), vault);
+            }
             controller.Changed -= OnStateChanged;
             controller.Changed += OnStateChanged;
             await controller.InitializeAsync();
@@ -321,9 +323,11 @@ internal sealed partial class MainWindow : Window
         else DispatcherQueue.TryEnqueue(ShowState);
     }
 
+    private bool CanChangeRoute => controller?.Phase != SessionPhase.Restoring;
+
     private async Task NavigateAsync(BrowseView view)
     {
-        if (closed) return;
+        if (closed || !CanChangeRoute) return;
         if (view != BrowseView.Settings && !settingsVisible && !downloadsVisible && controller?.Phase != SessionPhase.SignedIn) return;
         browserNotice = null;
         settingsReturnToDownloads = view == BrowseView.Settings && downloadsVisible;
@@ -342,41 +346,11 @@ internal sealed partial class MainWindow : Window
         C<TextBlock>("SettingsButtonLabel").Text = label;
         C<Ellipse>("SettingsUpdateDot").Visibility = ToVisibility(showDot);
         string accessibleName = showDot ? "Settings, update available" : "Settings";
-        AutomationProperties.SetName(C<Button>("SettingsButton"), settingsVisible ? label : accessibleName);
+        var settings = C<Button>("SettingsButton");
+        settings.IsEnabled = CanChangeRoute;
+        AutomationProperties.SetName(settings, settingsVisible ? label : accessibleName);
     }
 
-    private void PopulateAccountMenu(MenuFlyout menu)
-    {
-        menu.Items.Clear();
-        if (closed || controller is not { } current) return;
-        if (current.Phase == SessionPhase.SignedIn)
-        {
-            foreach (var account in current.Accounts)
-            {
-                var selected = Equals(account, current.SelectedAccount);
-                var item = new MenuFlyoutItem { Text = string.IsNullOrWhiteSpace(account.Handle) ? account.Name : $"{account.Name} · {account.Handle}", IsEnabled = !settingsVisible };
-                if (selected) item.Icon = new FontIcon { Glyph = "\uE73E" };
-                AutomationProperties.SetName(item, selected ? $"{item.Text}, selected" : item.Text);
-                item.Click += async (_, _) =>
-                {
-                    if (closed || settingsVisible || !ReferenceEquals(controller, current) || current.Phase != SessionPhase.SignedIn ||
-                        !current.Accounts.Any(candidate => ReferenceEquals(candidate, account)) || Equals(current.SelectedAccount, account)) return;
-                    playback.Back();
-                    await current.SelectAccountAsync(account);
-                };
-                menu.Items.Add(item);
-            }
-            if (menu.Items.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
-        }
-        var signOut = new MenuFlyoutItem { Text = current.Phase == SessionPhase.SignedIn ? "Sign out" : "Clear saved login" };
-        signOut.Click += (_, _) =>
-        {
-            if (closed || !ReferenceEquals(controller, current) || current.Phase is not (SessionPhase.SignedIn or SessionPhase.SignedOut)) return;
-            playback.Back();
-            current.SignOut();
-        };
-        menu.Items.Add(signOut);
-    }
 
     private void RenderStatus()
     {
@@ -389,12 +363,15 @@ internal sealed partial class MainWindow : Window
         C<ProgressRing>("FeedBusyRing").IsActive = browsing && busy;
         C<ProgressRing>("FeedBusyRing").Visibility = ToVisibility(browsing && busy);
         C<Button>("FeedCancelButton").Visibility = ToVisibility(browsing && busy && !current.Appending);
-        var shared = !fullscreen && !browsing && !downloadsVisible && (browserNotice is not null || (show && current.Phase != SessionPhase.SignedIn));
+        var shared = !fullscreen && !browsing && (!downloadsVisible || current.Phase == SessionPhase.Restoring) &&
+            (browserNotice is not null || (show && current.Phase != SessionPhase.SignedIn));
         C<Border>("ShellStatus").Visibility = ToVisibility(shared);
         C<TextBlock>("StatusText").Text = shared ? browserNotice ?? current.Status : "";
         C<ProgressRing>("BusyRing").IsActive = shared && busy;
         C<ProgressRing>("BusyRing").Visibility = ToVisibility(shared && busy);
-        C<Button>("CancelButton").Visibility = ToVisibility(shared && busy);
+        var cancel = C<Button>("CancelButton");
+        cancel.Visibility = ToVisibility(shared && busy);
+        AutomationProperties.SetName(cancel, current.Phase == SessionPhase.Authorizing ? "Cancel sign-in" : "Cancel restoring saved login");
     }
 
     private void Render()
@@ -411,7 +388,7 @@ internal sealed partial class MainWindow : Window
         C<ScrollViewer>("SettingsPanel").Visibility = ToVisibility(settingsVisible);
         RenderSettingsButton();
         RenderDownloadsRoute();
-        SetLibraryDestination(C<Button>("HomeButton"), "Home", downloadsVisible || controller?.Phase == SessionPhase.SignedIn,
+        SetLibraryDestination(C<Button>("HomeButton"), "Home", CanChangeRoute && (downloadsVisible || controller?.Phase == SessionPhase.SignedIn),
             !settingsVisible && !downloadsVisible && controller is { Phase: SessionPhase.SignedIn, View: BrowseView.Home });
         if (controller is null)
         {
@@ -452,9 +429,9 @@ internal sealed partial class MainWindow : Window
             C<TextBlock>("AccountLabel").Text = label;
             C<TextBlock>("AccountInitial").Text = string.IsNullOrWhiteSpace(accountName) ? "?" : System.Globalization.StringInfo.GetNextTextElement(accountName.Trim()).ToUpperInvariant();
             RenderAccountAvatar(signedIn ? controller.SelectedAccount : null);
-            AutomationProperties.SetName(accountButton, $"YouTube account: {label}");
+            AutomationProperties.SetName(accountButton, signedIn && controller.SelectedAccount is not null ? $"Accounts, {label} active" : "Accounts");
             accountButton.Visibility = ToVisibility(signedIn || controller.Phase == SessionPhase.SignedOut);
-            if (accountButton.Visibility == Visibility.Collapsed) accountButton.Flyout.Hide();
+            RefreshAccountSwitcher(controller);
             var authorization = controller.Authorization;
             C<TextBlock>("DeviceCode").Text = authorization?.UserCode ?? "";
             C<TextBlock>("ExpiryText").Text = authorization is null ? "" : $"Code expires at {authorization.ExpiresAt.ToLocalTime():t}.";

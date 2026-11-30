@@ -1,5 +1,11 @@
 using YourTube.App;
 
+if (args is ["--probe-profile-lock", var profile])
+{
+    using var access = LoginDiskGuards.TryAcquire(profile);
+    return access is null ? 3 : 0;
+}
+
 var epoch = new RequestEpoch();
 var stale = epoch.Begin();
 var current = epoch.Begin();
@@ -28,6 +34,7 @@ Check(audio.Volume == .3 && audio.IsMuted, "muting keeps gain and persists acros
 audio.SetVolume(.15);
 Check(audio.Volume == .15 && !audio.IsMuted, "raising volume unmutes at the requested gain");
 await PlaybackStateTests.Run();
+LoginDiskGuardsTests.Run();
 await StateTests.Run();
 await FailureTests.Run();
 await SubscriptionStateTests.Run();
@@ -48,6 +55,7 @@ ChapterTrackTests.Run();
 WatchProgressTests.Run();
 WiringTests.Run(args.Length > 0 ? args[0] : Directory.GetCurrentDirectory());
 if (args.Length > 1) PeTests.Run(args[1], args.Length > 2 ? args[2] : "0.1.1");
+return 0;
 
 static void Check(bool condition, string message)
 {

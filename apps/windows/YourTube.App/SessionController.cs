@@ -8,9 +8,16 @@ internal interface ITokenStore
 {
     string? Load();
     void Save(string refreshToken);
+    bool Rotate(string expected, string replacement) { Save(replacement); return true; }
     string? LoadAccountSelection();
     void SaveAccountSelection(string selection);
     void Clear();
+    bool ClearIfMatches(string expected)
+    {
+        if (Load() != expected) return false;
+        Clear();
+        return true;
+    }
 }
 
 internal interface IYouTubeApi
@@ -30,8 +37,22 @@ internal interface IYouTubeApi
 
 internal enum SessionPhase { Restoring, SignedOut, Authorizing, SignedIn }
 
-internal sealed class SessionController(IYouTubeApi api, ITokenStore store, string deviceId)
+internal sealed partial class SessionController
 {
+    private readonly IYouTubeApi api;
+    private readonly ITokenStore legacyStore;
+    private ITokenStore store;
+    private readonly string deviceId;
+    private readonly ILoginDirectory? loginDirectory;
+
+    public SessionController(IYouTubeApi api, ITokenStore store, string deviceId, ILoginDirectory? loginDirectory = null)
+    {
+        this.api = api;
+        this.store = legacyStore = store;
+        this.deviceId = deviceId;
+        this.loginDirectory = loginDirectory;
+    }
+
     public SessionPhase Phase { get; private set; } = SessionPhase.Restoring;
     public bool Busy { get; private set; }
     public string Status { get; private set; } = "Restoring your session…";
@@ -59,6 +80,7 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
     public Func<DateTimeOffset> UtcNow { get; set; } = () => DateTimeOffset.UtcNow;
     private readonly RequestEpoch epoch = new();
     private YouTubeSession? session;
+    private string? restoringToken;
     private readonly SemaphoreSlim watchGate = new(1);
     private readonly SemaphoreSlim refreshGate = new(1);
     private readonly HashSet<string> consumedCursors = new(StringComparer.Ordinal);
@@ -66,44 +88,103 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
     private IReadOnlyDictionary<string, int>? subscriptionProgress;
     private (long Epoch, Task<IReadOnlyDictionary<string, int>?> Result)? resumeLookup;
 
-    public async Task InitializeAsync()
+    public Task InitializeAsync() => RestoreAsync(null, BrowseView.Home);
+
+    private async Task RestoreAsync(IReadOnlyList<string>? targets, BrowseView view, bool tryRemaining = false)
     {
         var op = epoch.Begin();
-        epoch.Commit(op.Id, () => { ClearPrivateState(); Busy = true; Phase = SessionPhase.Restoring; Status = "Restoring your session…"; Changed?.Invoke(); });
+        void SetRestoring()
+        {
+            ClearPrivateState(); View = view; Busy = true; Phase = SessionPhase.Restoring; Status = "Restoring your session…";
+        }
+        epoch.Commit(op.Id, () => { SetRestoring(); Changed?.Invoke(); });
         try
         {
-            var restored = await EnsureFreshAsync(op, restore: true);
-            if (restored is null)
+            IReadOnlyList<string?> candidates = [null];
+            if (loginDirectory is not null)
             {
-                epoch.Commit(op.Id, () => { Phase = SessionPhase.SignedOut; Status = "Sign in to load your YouTube feeds."; });
-                return;
-            }
-            restored = await EnsureFreshAsync(op);
-            if (restored is null) return;
-            var accounts = await api.GetAccountsAsync(restored, op.Token);
-            YouTubeAccount? remembered = null;
-            if (!epoch.Commit(op.Id, () =>
-            {
-                var selection = ReadSelection(restored.RefreshToken);
-                if (selection is not null)
+                if (!epoch.Commit(op.Id, () =>
                 {
-                    var matches = accounts.Where(account => AccountSelectionKey(account) == selection).Take(2).ToArray();
-                    if (matches.Length == 1) remembered = matches[0];
+                    SavedLogins = loginDirectory.LoadLogins().Select(login =>
+                        removalPending.Contains(login.Id) ? login with { RemovalPending = true } : login).ToArray();
+                    var available = SavedLogins.Where(CanRestoreLogin).Select(login => login.Id).ToHashSet(StringComparer.Ordinal);
+                    candidates = targets is null
+                        ? SavedLogins.Where(CanRestoreLogin).Take(1).Select(login => login.Id).ToArray()
+                        : targets.Where(available.Contains).ToArray();
+                })) return;
+            }
+
+            foreach (var candidate in candidates)
+            {
+                if (!epoch.Commit(op.Id, () =>
+                {
+                    SetRestoring();
+                    ActiveLoginId = candidate;
+                    store = candidate is null ? legacyStore : loginDirectory!.Open(candidate);
+                })) return;
+                try
+                {
+                    if (await RestoreCandidateAsync(op, view, tryRemaining)) return;
+                    if (!epoch.Commit(op.Id, () =>
+                        SavedLogins = SavedLogins.Where(login => login.Id != candidate).ToArray())) return;
+                    if (!tryRemaining) break;
                 }
-                Accounts = accounts;
-                SelectedAccount = remembered;
-                Phase = SessionPhase.SignedIn;
-                Status = accounts.Count == 0 ? "No accounts returned. Sign out to try another login." : "Choose an account to load Home.";
-            })) return;
-            if (remembered is not null)
-                await FetchHistoryAsync(remembered, append: false, switching: false, restoring: op);
+                catch (YouTubeException error) when (tryRemaining && error.Code == "refresh_grant_rejected")
+                {
+                    // A changed credential or failed removal is not a confirmed rejection of the saved login.
+                    if (!Fail(op.Id, error)) return;
+                }
+            }
+            epoch.Commit(op.Id, () =>
+            {
+                ClearPrivateState();
+                Status = "Sign in to load your YouTube feeds.";
+            });
         }
         catch (Exception error) { Fail(op.Id, error); }
         finally { Finish(op.Id); }
     }
 
-    private void Fail(long id, Exception error)
+    // False means no credential was found. Cancellation invalidates the epoch and retires the whole walk.
+    private async Task<bool> RestoreCandidateAsync((long Id, CancellationToken Token) op, BrowseView view, bool tryRemaining)
     {
+        var restored = await EnsureFreshAsync(op, restore: true);
+        if (restored is null) return false;
+        restored = await EnsureFreshAsync(op);
+        if (restored is null) return true;
+        var accounts = await api.GetAccountsAsync(restored, op.Token);
+        YouTubeAccount? remembered = null;
+        if (!epoch.Commit(op.Id, () =>
+        {
+            var selection = ReadSelection(restored.RefreshToken);
+            if (selection is not null)
+            {
+                var matches = accounts.Where(account => AccountSelectionKey(account) == selection).Take(2).ToArray();
+                if (matches.Length == 1) remembered = matches[0];
+            }
+            Accounts = accounts;
+            SelectedAccount = remembered;
+            RememberLogin(remembered ?? accounts.FirstOrDefault());
+            if (!tryRemaining) Phase = SessionPhase.SignedIn;
+            Status = accounts.Count == 0 ? "No accounts returned. Sign out to try another login." : "Choose an account to load this view.";
+        })) return true;
+        if (remembered is not null && view != BrowseView.Settings)
+        {
+            try { await FetchHistoryAsync(remembered, append: false, switching: false, restoring: op, propagateRestoreFailure: tryRemaining); }
+            catch (YouTubeException error) when (tryRemaining && error.Code is not ("refresh_grant_rejected" or "saved_login_changed"))
+            {
+                // The authorization was validated. A feed-specific failure does
+                // not invalidate the saved login or justify falling through to another.
+                epoch.Commit(op.Id, () => Status = error.Message);
+            }
+        }
+        if (tryRemaining) epoch.Commit(op.Id, () => Phase = SessionPhase.SignedIn);
+        return true;
+    }
+
+    private bool Fail(long id, Exception error)
+    {
+        bool removed = false;
         epoch.Commit(id, () =>
         {
             Authorization = null;
@@ -113,20 +194,40 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
                 Status = "The operation was interrupted. Retry, or sign out to clear the saved login.";
                 return;
             }
-            if (error is YouTubeException { Code: "auth_required" })
+            if (error is YouTubeException { Code: "refresh_grant_rejected" } ||
+                loginDirectory is null && error is YouTubeException { Code: "auth_required" })
             {
+                var expiredLogin = ActiveLoginId;
+                var expiredToken = session?.RefreshToken ?? restoringToken;
                 ClearPrivateState();
-                try { store.Clear(); } catch { Status = "Signed out, but Windows could not remove the saved login. Try Sign out again."; return; }
+                try
+                {
+                    if (loginDirectory is null) store.Clear();
+                    else if (expiredLogin is not null && expiredToken is not null)
+                    {
+                        removed = RemoveExpiredLogin(expiredLogin, expiredToken);
+                        if (!removed)
+                        {
+                            Status = "This saved login changed. Retry saved login to continue.";
+                            return;
+                        }
+                    }
+                }
+                catch (LoginRemovalPendingException) { Status = "This login is signed out. Try Sign out again to finish removing it from Windows."; return; }
+                catch { Status = "The login expired, but Windows could not remove the saved credential. Try Sign out again."; return; }
             }
-            else if (Phase is SessionPhase.Restoring or SessionPhase.Authorizing) ClearPrivateState();
+            else if (Phase is SessionPhase.Restoring or SessionPhase.Authorizing || error is YouTubeException { Code: "saved_login_changed" })
+                ClearPrivateState();
             Status = error is YouTubeException safe ? safe.Message : "This operation could not be completed. Check your connection or Windows credential storage, then retry.";
         });
+        return removed;
     }
 
     private void Finish(long id) => epoch.Commit(id, () => { Busy = false; Appending = false; Changed?.Invoke(); });
     private void ClearPrivateState()
     {
         session = null; Authorization = null; Accounts = []; SelectedAccount = null;
+        ActiveLoginId = null; addingLogin = false; restoringToken = null;
         ClearFeed(); View = BrowseView.Home; Phase = SessionPhase.SignedOut;
     }
     private void ClearFeed()
@@ -146,6 +247,7 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
     }
     public async Task SignInAsync()
     {
+        if (loginDirectory is not null) { await AddLoginAsync(); return; }
         var op = epoch.Begin();
         epoch.Commit(op.Id, () => { ClearPrivateState(); Busy = true; Phase = SessionPhase.Authorizing; Status = "Requesting a device code…"; Changed?.Invoke(); });
         try
@@ -166,7 +268,7 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
     }
     public Task SelectAccountAsync(YouTubeAccount account)
     {
-        if (View == BrowseView.Settings || Phase != SessionPhase.SignedIn || !Accounts.Contains(account)) return Task.CompletedTask;
+        if (View == BrowseView.Settings || Phase != SessionPhase.SignedIn || !Accounts.Any(item => ReferenceEquals(item, account))) return Task.CompletedTask;
         return FetchHistoryAsync(account, append: false, switching: true);
     }
 
@@ -184,13 +286,18 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
         return saved?.StartsWith(prefix, StringComparison.Ordinal) == true ? saved[prefix.Length..] : null;
     }
 
+    private void SaveSelection(YouTubeSession current, YouTubeAccount account) =>
+        store.SaveAccountSelection(SelectionPrefix(current.RefreshToken) + AccountSelectionKey(account));
+
     private void CommitRefresh(string previousToken, YouTubeSession fresh)
     {
         var selection = previousToken != fresh.RefreshToken ? ReadSelection(previousToken) : null;
-        store.Save(fresh.RefreshToken);
+        if (!store.Rotate(previousToken, fresh.RefreshToken))
+            throw new YouTubeException("saved_login_changed", "This saved login changed. Retry saved login to continue.");
         if (selection is not null)
             store.SaveAccountSelection(SelectionPrefix(fresh.RefreshToken) + selection);
         session = fresh;
+        restoringToken = null;
     }
 
     public Task LoadHistoryAsync(bool append = false)
@@ -208,7 +315,8 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
     }
 
     private async Task FetchHistoryAsync(YouTubeAccount account, bool append, bool switching,
-        (long Id, CancellationToken Token)? restoring = null, bool changingSubscription = false, SubscribedChannel? subscriptionChoice = null)
+        (long Id, CancellationToken Token)? restoring = null, bool changingSubscription = false, SubscribedChannel? subscriptionChoice = null,
+        bool propagateRestoreFailure = false)
     {
         var op = restoring ?? epoch.Begin();
         YouTubeSession? captured = null;
@@ -222,8 +330,9 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
             if (switching)
             {
                 if (captured is not null)
-                    store.SaveAccountSelection(SelectionPrefix(captured.RefreshToken) + AccountSelectionKey(account));
+                    SaveSelection(captured, account);
                 SelectedAccount = account;
+                RememberLogin(account);
                 ClearFeed();
             }
             if (changingSubscription)
@@ -306,7 +415,7 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
                 Status = stopped ? "YouTube repeated a history page. Refresh to try again." : page.Message ?? (Videos.Count == 0 ? "No history cards were returned for this account." : "");
             });
         }
-        catch (Exception error)
+        catch (Exception error) when (!propagateRestoreFailure)
         {
             if (append) epoch.Commit(op.Id, () => AppendFailed = true);
             Fail(op.Id, error);
@@ -460,6 +569,7 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
                 op.Token.ThrowIfCancellationRequested();
                 current = session;
                 token = restore ? store.Load() : current?.RefreshToken;
+                if (restore) restoringToken = token;
             })) return null;
             op.Token.ThrowIfCancellationRequested();
             if (!restore && current is not null && current.ExpiresAt > UtcNow().AddSeconds(60)) return current;
@@ -479,6 +589,11 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
 
     public void SignOut()
     {
+        if (loginDirectory is not null)
+        {
+            if ((ActiveLoginId ?? removalPending.FirstOrDefault()) is { } login) _ = SignOutLoginAsync(login);
+            return;
+        }
         var op = epoch.Begin();
         epoch.Commit(op.Id, () =>
         {
@@ -494,5 +609,20 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
         epoch.Commit(op.Id, () => { ClearPrivateState(); Busy = false; });
         Changed = null;
     }
-    public void Cancel() => SignOut();
+    public void Cancel()
+    {
+        if (loginDirectory is null) { SignOut(); return; }
+        var op = epoch.Begin();
+        epoch.Commit(op.Id, () =>
+        {
+            var canceledAdd = addingLogin;
+            if (Phase == SessionPhase.Restoring) ClearPrivateState();
+            else if (addingLogin) Phase = session is null ? SessionPhase.SignedOut : SessionPhase.SignedIn;
+            addingLogin = false; Authorization = null; Busy = false; Appending = false;
+            Status = canceledAdd && Phase == SessionPhase.SignedIn
+                ? SelectedAccount is null ? "Choose an account to load this view." : ""
+                : "Canceled.";
+            Changed?.Invoke();
+        });
+    }
 }

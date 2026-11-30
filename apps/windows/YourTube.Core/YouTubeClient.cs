@@ -72,7 +72,7 @@ public sealed partial class YouTubeClient
         if (version.Length > 0) clientVersion = version;
         visitorData = Match(html, "\"visitorData\":\"([^\"]+)\"");
     }
-    private async Task<JsonElement> PostAsync(string path, object payload, CancellationToken ct, bool polling = false, YouTubeSession? session = null, string? pageId = null, bool tvFallback = false)
+    private async Task<JsonElement> PostAsync(string path, object payload, CancellationToken ct, bool polling = false, YouTubeSession? session = null, string? pageId = null, bool tvFallback = false, bool refreshing = false)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://www.youtube.com/" + path) { Content = JsonContent.Create(payload) };
         var useFallback = path == "youtubei/v1/player" && tvFallback;
@@ -96,6 +96,8 @@ public sealed partial class YouTubeClient
             if (polling && error.ValueKind == JsonValueKind.String && error.GetString() is "authorization_pending" or "slow_down") return document.RootElement.Clone();
             if (error.ValueKind == JsonValueKind.String)
             {
+                if (refreshing && response.StatusCode == System.Net.HttpStatusCode.BadRequest && error.GetString() == "invalid_grant")
+                    throw new YouTubeException("refresh_grant_rejected", "This saved YouTube login has expired. Sign in again.");
                 if (error.GetString() is "invalid_grant" or "access_denied" or "expired_token" or "invalid_token" or "authorization_required") throw AuthRequired();
                 if (error.GetString() == "invalid_client") throw BootstrapFailed();
             }
@@ -145,7 +147,7 @@ public sealed partial class YouTubeClient
     {
         if (string.IsNullOrWhiteSpace(refreshToken)) throw InvalidArgument();
         await BootstrapAsync(cancellationToken);
-        var json = await PostAsync("o/oauth2/token", new { refresh_token = refreshToken, client_id = clientId, client_secret = clientSecret, grant_type = "refresh_token" }, cancellationToken);
+        var json = await PostAsync("o/oauth2/token", new { refresh_token = refreshToken, client_id = clientId, client_secret = clientSecret, grant_type = "refresh_token" }, cancellationToken, refreshing: true);
         return Session(json, refreshToken);
     }, cancellationToken);
     private YouTubeSession Session(JsonElement json, string? previousRefresh = null)
