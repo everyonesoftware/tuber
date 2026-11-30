@@ -70,9 +70,10 @@ internal sealed partial class SessionController
                 ClearFeed();
                 session = signedIn;
                 Accounts = accounts;
+                Identities = IdentityPreferences.FromSaved(accounts, null);
                 SelectedAccount = selected;
-                if (selected is not null) SaveSelection(signedIn, selected);
-                RememberLogin(selected ?? accounts[0]);
+                if (selected is not null) SeedIdentityDefault(signedIn, selected);
+                RememberLogin(LoginLabelIdentity(accounts));
                 Authorization = null; addingLogin = false; Phase = SessionPhase.SignedIn;
                 Status = selected is null ? "Choose an account to load this view." : "";
             })) return;
@@ -95,6 +96,9 @@ internal sealed partial class SessionController
             id == ActiveLoginId || !SavedLogins.Any(login => login.Id == id && CanRestoreLogin(login))) return Task.CompletedTask;
         return RestoreAsync([id], View);
     }
+
+    private static YouTubeAccount? LoginLabelIdentity(IReadOnlyList<YouTubeAccount> accounts) =>
+        accounts.FirstOrDefault(account => account.PageId is null) ?? accounts.FirstOrDefault();
 
     private void RememberLogin(YouTubeAccount? account)
     {

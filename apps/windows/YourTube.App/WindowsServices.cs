@@ -129,6 +129,13 @@ internal sealed class VaultTokenStore : ITokenStore, ILoginDirectory
         try { vault.Add(new PasswordCredential(SelectionResource, userName, selection)); }
         catch (Exception error) when (error is COMException or UnauthorizedAccessException or ArgumentException) { }
     }
+    public bool TrySaveAccountSelection(string expected, string selection) => WithCredentialLock(() =>
+    {
+        if (!string.Equals(Load(), expected, StringComparison.Ordinal)) return false;
+        vault.Add(new PasswordCredential(SelectionResource, userName, selection));
+        return true;
+    });
+
     public bool ClearIfMatches(string expected) => WithCredentialLock(() =>
     {
         if (!string.Equals(Load(), expected, StringComparison.Ordinal)) return false;

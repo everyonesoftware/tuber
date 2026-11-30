@@ -6,6 +6,12 @@ if (args is ["--probe-profile-lock", var profile])
     return access is null ? 3 : 0;
 }
 
+if (args is ["--wiring-only"])
+{
+    WiringTests.Run(Directory.GetCurrentDirectory());
+    return 0;
+}
+
 var epoch = new RequestEpoch();
 var stale = epoch.Begin();
 var current = epoch.Begin();

@@ -17,14 +17,26 @@ internal sealed partial class MainWindow
     private Flyout AccountSwitcherFlyout => (Flyout)AccountLauncher.Flyout;
     private Func<bool>? accountSwitcherSnapshot;
     private ContentDialog? accountSignOutDialog;
+    private ContentDialog? identityManagerDialog;
+    private Func<bool>? identityManagerOwner;
+    private Button? identityManagerReturnButton;
+    private string? identityManagerReturnLogin;
 
     private void WireAccountSwitcher()
     {
         var flyout = AccountSwitcherFlyout;
         flyout.Opening += (_, _) => PopulateAccountSwitcher();
+        flyout.Opened += (_, _) =>
+        {
+            identityManagerReturnButton?.Focus(FocusState.Programmatic);
+            identityManagerReturnButton = null;
+            identityManagerReturnLogin = null;
+        };
         flyout.Closed += (_, _) =>
         {
             accountSwitcherSnapshot = null;
+            identityManagerReturnButton = null;
+            identityManagerReturnLogin = null;
             flyout.Content = null;
         };
     }
@@ -37,22 +49,23 @@ internal sealed partial class MainWindow
 
     private void RefreshAccountSwitcher(SessionController current)
     {
+        if (identityManagerOwner?.Invoke() == false) identityManagerDialog?.Hide();
         if (!CanUseAccountSwitcher(current) || accountSwitcherSnapshot?.Invoke() == false)
             AccountSwitcherFlyout.Hide();
     }
 
     private void PopulateAccountSwitcher()
     {
-        if (controller is not { } current || !CanUseAccountSwitcher(current)) return;
+        if (controller is not { } current || !CanUseAccountSwitcher(current) || identityManagerDialog is not null) return;
         var flyout = AccountSwitcherFlyout;
         var logins = current.SavedLogins.ToArray();
         var activeLoginId = current.ActiveLoginId;
-        var accounts = current.Accounts;
+        var identities = current.Identities;
         var selected = current.SelectedAccount;
         var phase = current.Phase;
         var canChange = CanChangeAccount(current);
         accountSwitcherSnapshot = () => current.Phase == phase && current.ActiveLoginId == activeLoginId &&
-            ReferenceEquals(current.Accounts, accounts) && ReferenceEquals(current.SelectedAccount, selected) &&
+            ReferenceEquals(current.Identities, identities) && ReferenceEquals(current.SelectedAccount, selected) &&
             canChange == CanChangeAccount(current) && current.SavedLogins.SequenceEqual(logins);
 
         if (AccountLauncher.XamlRoot is not { } xamlRoot) return;
@@ -75,10 +88,9 @@ internal sealed partial class MainWindow
             foreach (var login in logins)
             {
                 bool active = phase == SessionPhase.SignedIn && login.Id == activeLoginId;
-                bool showIdentities = active && accounts.Count > 0 && (accounts.Count > 1 || selected is null);
-                rows.Children.Add(BuildSavedLoginRow(current, login, active, canChange,
-                    active && !showIdentities ? selected : null));
-                if (showIdentities) rows.Children.Add(BuildIdentityGroup(current, login.Id, accounts, selected, canChange));
+                bool showIdentities = active && identities.Shown.Count > 1;
+                rows.Children.Add(BuildSavedLoginRow(current, login, active, canChange, identities));
+                if (showIdentities) rows.Children.Add(BuildIdentityGroup(current, login.Id, identities, selected, canChange));
             }
             if (phase == SessionPhase.SignedOut || logins.Length < SessionController.MaxSavedLogins)
                 card.Children.Add(new Border { Height = 1, Background = AccountBrush(0x3c483e), Margin = new Thickness(0, 3, 0, 0) });
@@ -90,7 +102,7 @@ internal sealed partial class MainWindow
             add.IsEnabled = canChange;
             add.Click += async (_, _) =>
             {
-                if (!CanChangeAccount(current)) return;
+                if (!CanChangeAccount(current) || identityManagerDialog is not null) return;
                 flyout.Hide();
                 await current.AddLoginAsync();
             };
@@ -99,14 +111,14 @@ internal sealed partial class MainWindow
         flyout.Content = card;
     }
 
-    private FrameworkElement BuildSavedLoginRow(SessionController current, SavedLogin login, bool active, bool canChange, YouTubeAccount? identity)
+    private FrameworkElement BuildSavedLoginRow(SessionController current, SavedLogin login, bool active, bool canChange, IdentityPreferences identities)
     {
         string label = login.Label;
-        string detail = login.RemovalPending ? "Sign-out pending" : string.IsNullOrWhiteSpace(identity?.Handle) ? "Google login" : identity.Handle;
+        string detail = login.RemovalPending ? "Sign-out pending" : "Google login";
         var line = new Grid();
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var row = AccountRow(identity?.Name ?? label, detail, active ? "Active" : null, identity, 52);
+        var row = AccountRow(label, detail, active ? "Active" : null, identity: null, 52);
         if (!active)
         {
             AutomationProperties.SetName(row, login.RemovalPending ? $"{label}, {detail}" : $"Switch to {label}, {detail}");
@@ -114,7 +126,7 @@ internal sealed partial class MainWindow
         }
         row.Click += async (_, _) =>
         {
-            if (login.RemovalPending || !CanChangeAccount(current) || !ContainsLogin(current, login)) return;
+            if (login.RemovalPending || !CanChangeAccount(current) || identityManagerDialog is not null || !ContainsLogin(current, login)) return;
             AccountSwitcherFlyout.Hide();
             if (current.ActiveLoginId != login.Id) await current.SwitchLoginAsync(login.Id);
         };
@@ -123,6 +135,17 @@ internal sealed partial class MainWindow
         var signOut = new MenuFlyoutItem { Text = login.RemovalPending ? "Retry sign-out" : "Sign out" };
         AutomationProperties.SetName(signOut, login.RemovalPending ? $"Retry sign-out for {label}" : $"Sign out of {label}");
         var options = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        if (active && identities.Shown.Count > 0)
+        {
+            var manage = new MenuFlyoutItem { Text = "Manage identities", IsEnabled = canChange };
+            manage.Click += async (_, _) =>
+            {
+                if (!ReferenceEquals(current.Identities, identities)) return;
+                options.Hide();
+                await ShowIdentityManagerAsync(current, login);
+            };
+            options.Items.Add(manage);
+        }
         options.Items.Add(signOut);
         var more = FlatAccountButton(AccountIcon("\uE712"));
         more.Width = 32;
@@ -133,6 +156,7 @@ internal sealed partial class MainWindow
         more.Flyout = options;
         AutomationProperties.SetName(more, $"More options for {label}");
         ToolTipService.SetToolTip(more, $"More options for {label}");
+        if (login.Id == identityManagerReturnLogin) identityManagerReturnButton = more;
         signOut.Click += async (_, _) =>
         {
             options.Hide();
@@ -147,7 +171,7 @@ internal sealed partial class MainWindow
         };
     }
 
-    private StackPanel BuildIdentityGroup(SessionController current, string loginId, IReadOnlyList<YouTubeAccount> accounts,
+    private StackPanel BuildIdentityGroup(SessionController current, string loginId, IdentityPreferences identities,
         YouTubeAccount? selected, bool canChange)
     {
         var group = new StackPanel { Margin = new Thickness(18, 2, 0, 5), Spacing = 2 };
@@ -155,14 +179,17 @@ internal sealed partial class MainWindow
             Margin = new Thickness(8, 0, 0, 0) };
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
         group.Children.Add(heading);
-        foreach (var account in accounts)
+        foreach (var account in identities.Shown)
         {
-            var row = AccountRow(account.Name, account.Handle, ReferenceEquals(account, selected) ? "Selected" : null, account, 40);
+            bool isSelected = ReferenceEquals(account, selected);
+            bool isDefault = ReferenceEquals(account, identities.Default);
+            var badge = isSelected ? (isDefault ? "Default · Selected" : "Selected") : isDefault ? "Default" : null;
+            var row = AccountRow(account.Name, account.Handle, badge, account, 40);
             row.IsEnabled = canChange;
             row.Click += async (_, _) =>
             {
-                if (!CanChangeAccount(current) || current.Phase != SessionPhase.SignedIn || current.ActiveLoginId != loginId ||
-                    !current.Accounts.Any(candidate => ReferenceEquals(candidate, account))) return;
+                if (!CanChangeAccount(current) || identityManagerDialog is not null || current.Phase != SessionPhase.SignedIn || current.ActiveLoginId != loginId ||
+                    !ReferenceEquals(current.Identities, identities) || !IdentityPreferences.Contains(current.Identities.Shown, account)) return;
                 AccountSwitcherFlyout.Hide();
                 if (!ReferenceEquals(current.SelectedAccount, account)) await current.SelectAccountAsync(account);
             };
@@ -176,7 +203,7 @@ internal sealed partial class MainWindow
 
     private async Task ConfirmSignOutLoginAsync(SessionController current, SavedLogin login, string label)
     {
-        if (accountSignOutDialog is not null || !CanUseAccountSwitcher(current) || !ContainsLogin(current, login)) return;
+        if (accountSignOutDialog is not null || identityManagerDialog is not null || !CanUseAccountSwitcher(current) || !ContainsLogin(current, login)) return;
         var phase = current.Phase;
         var activeLoginId = current.ActiveLoginId;
         string localScope = "This signs out this Google login and its linked YouTube identities from YourTube on this device.";

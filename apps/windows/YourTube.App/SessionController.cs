@@ -11,6 +11,12 @@ internal interface ITokenStore
     bool Rotate(string expected, string replacement) { Save(replacement); return true; }
     string? LoadAccountSelection();
     void SaveAccountSelection(string selection);
+    bool TrySaveAccountSelection(string expected, string selection)
+    {
+        if (Load() != expected) return false;
+        SaveAccountSelection(selection);
+        return true;
+    }
     void Clear();
     bool ClearIfMatches(string expected)
     {
@@ -159,12 +165,17 @@ internal sealed partial class SessionController
             var selection = ReadSelection(restored.RefreshToken);
             if (selection is not null)
             {
-                var matches = accounts.Where(account => AccountSelectionKey(account) == selection).Take(2).ToArray();
+                var matches = accounts.Where(account => IdentityPreferences.Key(account) == selection).Take(2).ToArray();
                 if (matches.Length == 1) remembered = matches[0];
             }
             Accounts = accounts;
+            if (ActiveLoginId is not null)
+            {
+                Identities = IdentityPreferences.FromSaved(accounts, selection);
+                remembered = Identities.Default;
+            }
             SelectedAccount = remembered;
-            RememberLogin(remembered ?? accounts.FirstOrDefault());
+            RememberLogin(LoginLabelIdentity(accounts));
             if (!tryRemaining) Phase = SessionPhase.SignedIn;
             Status = accounts.Count == 0 ? "No accounts returned. Sign out to try another login." : "Choose an account to load this view.";
         })) return true;
@@ -226,7 +237,7 @@ internal sealed partial class SessionController
     private void Finish(long id) => epoch.Commit(id, () => { Busy = false; Appending = false; Changed?.Invoke(); });
     private void ClearPrivateState()
     {
-        session = null; Authorization = null; Accounts = []; SelectedAccount = null;
+        session = null; Authorization = null; Accounts = []; SelectedAccount = null; Identities = IdentityPreferences.Empty;
         ActiveLoginId = null; addingLogin = false; restoringToken = null;
         ClearFeed(); View = BrowseView.Home; Phase = SessionPhase.SignedOut;
     }
@@ -268,12 +279,10 @@ internal sealed partial class SessionController
     }
     public Task SelectAccountAsync(YouTubeAccount account)
     {
-        if (View == BrowseView.Settings || Phase != SessionPhase.SignedIn || !Accounts.Any(item => ReferenceEquals(item, account))) return Task.CompletedTask;
+        var selectable = ActiveLoginId is null ? Accounts : Identities.Shown;
+        if (View == BrowseView.Settings || Phase != SessionPhase.SignedIn || !selectable.Any(item => ReferenceEquals(item, account))) return Task.CompletedTask;
         return FetchHistoryAsync(account, append: false, switching: true);
     }
-
-    private static string AccountSelectionKey(YouTubeAccount account) =>
-        account.PageId is null ? "owner" : "page:" + account.PageId;
 
     // Qualify even the default owner by the login that supplied the account list.
     private static string SelectionPrefix(string refreshToken) =>
@@ -287,7 +296,7 @@ internal sealed partial class SessionController
     }
 
     private void SaveSelection(YouTubeSession current, YouTubeAccount account) =>
-        store.SaveAccountSelection(SelectionPrefix(current.RefreshToken) + AccountSelectionKey(account));
+        store.SaveAccountSelection(SelectionPrefix(current.RefreshToken) + IdentityPreferences.Key(account));
 
     private void CommitRefresh(string previousToken, YouTubeSession fresh)
     {
@@ -295,7 +304,10 @@ internal sealed partial class SessionController
         if (!store.Rotate(previousToken, fresh.RefreshToken))
             throw new YouTubeException("saved_login_changed", "This saved login changed. Retry saved login to continue.");
         if (selection is not null)
-            store.SaveAccountSelection(SelectionPrefix(fresh.RefreshToken) + selection);
+        {
+            try { store.TrySaveAccountSelection(fresh.RefreshToken, SelectionPrefix(fresh.RefreshToken) + selection); }
+            catch (Exception error) when (IsIdentityStorageFailure(error)) { }
+        }
         session = fresh;
         restoringToken = null;
     }
@@ -330,9 +342,11 @@ internal sealed partial class SessionController
             if (switching)
             {
                 if (captured is not null)
-                    SaveSelection(captured, account);
+                {
+                    if (ActiveLoginId is null) SaveSelection(captured, account);
+                    else SeedIdentityDefault(captured, account);
+                }
                 SelectedAccount = account;
-                RememberLogin(account);
                 ClearFeed();
             }
             if (changingSubscription)

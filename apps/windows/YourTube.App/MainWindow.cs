@@ -1520,6 +1520,7 @@ internal sealed partial class MainWindow : Window
         if (allowWindowClose) return;
         playerFlyoutsClosing = true;
         HidePlayerFlyouts();
+        identityManagerDialog?.Hide();
         C<Button>("PlayerSpeedButton").IsEnabled = false;
         C<Button>("PlayerQualityButton").IsEnabled = false;
         C<Button>("PlayerCaptionsButton").IsEnabled = false;

@@ -16,6 +16,10 @@ internal static class MultiLoginStateTests
 
     public static async Task Run()
     {
+        await TransientIdentityDoesNotReplaceDefaultAsync();
+        await ManagesVisibilityAndDefaultAcrossRestartsAsync();
+        await HidingSelectedIdentityRetiresPendingFeedAsync();
+        await IdentityEditsRequireTheSavedGrantAsync();
         await AddSingleIdentityPreservesLegacyLoginAsync();
         await RestoresPerLoginChoicesAndMruAsync();
         await SignsOutOnlyTheRequestedLoginAsync();
@@ -28,6 +32,116 @@ internal static class MultiLoginStateTests
         await PendingLoginCannotRestoreAsync();
         await CancelDoesNotSaveLateAuthorizationAsync();
         await SwitchRejectsLateFeedAsync();
+    }
+
+    private static async Task TransientIdentityDoesNotReplaceDefaultAsync()
+    {
+        var fixture = new Fixture();
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(fixture.First.RefreshToken)));
+        fixture.Legacy.AccountSelection = $"{fingerprint}:page:{TestApi.B.PageId}";
+        var controller = fixture.CreateController();
+        await controller.InitializeAsync();
+        VerifyFeed(controller, TestApi.B, FirstVideo);
+        var defaultChoice = fixture.Legacy.AccountSelection;
+        await controller.SelectAccountAsync(TestApi.A);
+        Verify(ReferenceEquals(controller.SelectedAccount, TestApi.A), "the picker can select a nondefault identity");
+        Verify(fixture.Legacy.AccountSelection == defaultChoice, "a transient identity selection must not replace the saved default");
+        var other = await fixture.AddSecondAsync(controller);
+        await controller.SwitchLoginAsync(LegacyId);
+        VerifyFeed(controller, TestApi.B, FirstVideo);
+        await controller.SwitchLoginAsync(other);
+        VerifyFeed(controller, SecondOwner, SecondVideo);
+    }
+
+    private static async Task ManagesVisibilityAndDefaultAcrossRestartsAsync()
+    {
+        var fixture = new Fixture();
+        var controller = await fixture.RestoreLegacyAsync();
+        var old = controller.Identities;
+        Verify(ReferenceEquals(old.Default, TestApi.B) && old.Shown.Count == 2, "first identity choice seeds the default");
+        var feed = controller.Videos;
+        await controller.EditIdentityAsync(LegacyId, old, TestApi.A, IdentityEdit.MakeDefault);
+        Verify(ReferenceEquals(controller.Identities.Default, TestApi.A) && ReferenceEquals(controller.SelectedAccount, TestApi.B) &&
+            ReferenceEquals(controller.Videos, feed), "Make default changes a preference, not the current identity or feed");
+        await controller.EditIdentityAsync(LegacyId, old, TestApi.B, IdentityEdit.Hide);
+        Verify(controller.Identities.Shown.Count == 2, "an edit from an obsolete modal snapshot cannot mutate newer settings");
+        await controller.EditIdentityAsync(LegacyId, controller.Identities, TestApi.B, IdentityEdit.Hide);
+        VerifyFeed(controller, TestApi.A, FirstVideo);
+        var sole = controller.Identities;
+        Verify(sole.Shown.SequenceEqual([TestApi.A]) && sole.Hidden.SequenceEqual([TestApi.B]), "hiding selected routes to the default and leaves one shown identity");
+        var requests = fixture.HomeRequests;
+        await controller.EditIdentityAsync(LegacyId, sole, TestApi.A, IdentityEdit.Hide);
+        await controller.SelectAccountAsync(TestApi.B);
+        Verify(ReferenceEquals(controller.Identities, sole) && fixture.HomeRequests == requests, "last visible cannot be hidden and hidden identities cannot be selected");
+        controller.Close();
+
+        var regularRefresh = fixture.Api.RefreshByToken!;
+        var rotated = new YouTubeSession(fixture.First.AccessToken, "fixture-rotated-refresh", fixture.First.ExpiresAt);
+        fixture.Api.RefreshByToken = token => token == fixture.First.RefreshToken || token == rotated.RefreshToken
+            ? Task.FromResult(rotated) : regularRefresh(token);
+        var reopened = fixture.CreateController();
+        await reopened.InitializeAsync();
+        VerifyFeed(reopened, TestApi.A, FirstVideo);
+        Verify(fixture.Legacy.Load() == rotated.RefreshToken && reopened.Identities.Hidden.SequenceEqual([TestApi.B]),
+            "a matching credential rotation carries hidden identities and default across restart");
+        await reopened.EditIdentityAsync(LegacyId, reopened.Identities, TestApi.B, IdentityEdit.Show);
+        Verify(reopened.Identities.Hidden.Count == 0 && reopened.Identities.Shown.SequenceEqual([TestApi.A, TestApi.B]) &&
+            ReferenceEquals(reopened.Identities.Default, TestApi.A), "restoring an identity does not change the default");
+        var beforeSwitch = reopened.Identities;
+        var second = await fixture.AddSecondAsync(reopened);
+        await reopened.EditIdentityAsync(LegacyId, beforeSwitch, TestApi.B, IdentityEdit.Hide);
+        VerifyFeed(reopened, SecondOwner, SecondVideo);
+        await reopened.SwitchLoginAsync(LegacyId);
+        await reopened.EditIdentityAsync(LegacyId, beforeSwitch, TestApi.B, IdentityEdit.Hide);
+        Verify(reopened.Identities.Shown.Count == 2, "a dialog cannot edit another login or even the original login after a round trip");
+        VerifyFeed(reopened, TestApi.A, FirstVideo);
+        await reopened.SignOutLoginAsync(LegacyId);
+        Verify(reopened.ActiveLoginId == second && fixture.Legacy.AccountSelection is null && reopened.Identities.Hidden.Count == 0,
+            "sign-out removes the departing login's stored and in-memory preferences without affecting the fallback login");
+        Console.WriteLine("PASS: identity preferences survive rotation and restart; hide, restore, stale and sign-out guards hold.");
+    }
+
+    private static async Task HidingSelectedIdentityRetiresPendingFeedAsync()
+    {
+        var fixture = new Fixture();
+        var controller = await fixture.RestoreLegacyAsync();
+        var thirdIdentity = new YouTubeAccount("Other fixture identity", null, "third-fixture-page");
+        var accounts = fixture.Api.AccountsBySession!;
+        fixture.Api.AccountsBySession = session => session.AccessToken == fixture.First.AccessToken
+            ? Task.FromResult<IReadOnlyList<YouTubeAccount>>([TestApi.A, TestApi.B, thirdIdentity]) : accounts(session);
+        await controller.InitializeAsync();
+        var entered = NewGate<CancellationToken>();
+        var late = NewGate<HomePage>();
+        var regularHome = fixture.Api.HomeBySession!;
+        fixture.Api.HomeBySession = (session, account, cursor, token) =>
+        {
+            if (!ReferenceEquals(account, TestApi.B) || cursor is null) return regularHome(session, account, cursor, token);
+            entered.SetResult(token);
+            return late.Task;
+        };
+        var pending = controller.LoadHistoryAsync(append: true);
+        var token = await entered.Task.WaitAsync(GateTimeout);
+        await controller.EditIdentityAsync(LegacyId, controller.Identities, TestApi.B, IdentityEdit.Hide).WaitAsync(GateTimeout);
+        Verify(token.IsCancellationRequested && !pending.IsCompleted && ReferenceEquals(controller.Identities.Default, TestApi.A) &&
+            controller.Identities.Shown.SequenceEqual([TestApi.A, thirdIdentity]), "hiding selected and default elects the first remaining identity and retires its old request");
+        VerifyFeed(controller, TestApi.A, FirstVideo);
+        late.SetResult(Page(ThirdVideo, "late"));
+        await pending.WaitAsync(GateTimeout);
+        VerifyFeed(controller, TestApi.A, FirstVideo);
+    }
+
+    private static async Task IdentityEditsRequireTheSavedGrantAsync()
+    {
+        var fixture = new Fixture();
+        var controller = await fixture.RestoreLegacyAsync();
+        var before = controller.Identities;
+        var oldPreference = fixture.Legacy.AccountSelection;
+        fixture.Legacy.Value = fixture.Second.RefreshToken;
+        var failure = await controller.EditIdentityAsync(LegacyId, before, TestApi.B, IdentityEdit.Hide);
+        Verify(failure is not null && ReferenceEquals(controller.Identities, before) && fixture.Legacy.AccountSelection == oldPreference,
+            "failed compare-and-write keeps the active state and cannot overwrite preferences for a replaced grant");
+        VerifyFeed(controller, TestApi.B, FirstVideo);
     }
 
     private static async Task AddSingleIdentityPreservesLegacyLoginAsync()
@@ -354,7 +468,7 @@ internal static class MultiLoginStateTests
                 HomeRequests++;
                 var videoId = (session.AccessToken, account) switch
                 {
-                    var (access, identity) when access == First.AccessToken && identity == TestApi.B => FirstVideo,
+                    var (access, identity) when access == First.AccessToken && (identity == TestApi.A || identity == TestApi.B) => FirstVideo,
                     var (access, identity) when access == Second.AccessToken && identity == SecondOwner => SecondVideo,
                     var (access, identity) when access == Third.AccessToken && identity == ThirdBrand => ThirdVideo,
                     _ => throw new InvalidOperationException("Account was paired with the wrong fixture session"),
