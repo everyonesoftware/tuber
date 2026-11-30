@@ -34,6 +34,164 @@ public sealed class PublicVideoSearchTests
     }
 
     [Theory]
+    [InlineData(" https://www.youtube.com/watch?v=aaaaaaaaaa1&list=PL123&t=45s ")]
+    [InlineData("https://m.youtube.com/watch?feature=share&v=aaaaaaaaaa1#t=10")]
+    [InlineData("https://youtu.be/aaaaaaaaaa1?si=sharing-marker")]
+    [InlineData("https://www.youtube.com/shorts/aaaaaaaaaa1")]
+    [InlineData("https://www.youtube.com/live/aaaaaaaaaa1")]
+    [InlineData("https://www.youtube.com/embed/aaaaaaaaaa1")]
+    [InlineData("youtu.be/aaaaaaaaaa1")]
+    [InlineData("http://youtube.com/watch?v=aaaaaaaaaa1")]
+    public async Task LooksUpTheExactVideoWithoutSendingThePastedUrl(string url)
+    {
+        using var handler = new Fixture((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("https://www.youtube.com/watch?v=aaaaaaaaaa1", request.RequestUri!.AbsoluteUri);
+            Assert.False(request.Headers.Contains("Authorization"));
+            Assert.False(request.Headers.Contains("Cookie"));
+            return Task.FromResult(WatchPage("aaaaaaaaaa1"));
+        });
+        using var http = PublicVideoSearch.CreateClient(handler);
+        var results = await new PublicVideoSearch(http).SearchAsync(url);
+        Assert.Equal(new PublicVideoSearchResult("aaaaaaaaaa1", "Exact title", "Exact channel", "1:02:03"), Assert.Single(results));
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Fact]
+    public async Task AcceptsLinksLongerThanTheKeywordLimit()
+    {
+        using var handler = new Fixture((request, _) =>
+        {
+            Assert.Equal("https://www.youtube.com/watch?v=aaaaaaaaaa1", request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(WatchPage("aaaaaaaaaa1"));
+        });
+        using var http = PublicVideoSearch.CreateClient(handler);
+        var url = "https://www.youtube.com/watch?ignored=" + new string('a', 300) + "&v=aaaaaaaaaa1";
+        Assert.Equal("aaaaaaaaaa1", Assert.Single(await new PublicVideoSearch(http).SearchAsync(url)).VideoId);
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(302, "<html>redirect</html>")]
+    [InlineData(200, "<script>var ytInitialPlayerResponse = {\"playabilityStatus\":{\"status\":\"ERROR\"}};</script>")]
+    public async Task UnavailableVideoDoesNotFallBackToKeywordSearch(int status, string body)
+    {
+        using var handler = new Fixture((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)
+            {
+                Headers = { Location = new Uri("https://example.invalid/") },
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "text/html"),
+            });
+        });
+        using var http = PublicVideoSearch.CreateClient(handler);
+        var error = await Assert.ThrowsAsync<PlaybackException>(() =>
+            new PublicVideoSearch(http).SearchAsync("https://youtu.be/aaaaaaaaaa1"));
+        Assert.Equal("search_unavailable", error.Code);
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("https://www.youtube.com.evil.invalid/watch?v=aaaaaaaaaa1")]
+    [InlineData("https://www.youtube.com@evil.invalid/watch?v=aaaaaaaaaa1")]
+    [InlineData("https://name@www.youtube.com/watch?v=aaaaaaaaaa1")]
+    [InlineData("https://www.youtube.com:8443/watch?v=aaaaaaaaaa1")]
+    [InlineData("https://www.youtube.com/watch?v=aaaaaaaaaa1&v=bbbbbbbbbb2")]
+    [InlineData("https://www.youtube.com/watch?v=aaaaaaaaaa1&%76=bbbbbbbbbb2")]
+    [InlineData("https://www.youtube.com/watch?v=éaaaaaaaaa1")]
+    [InlineData("https://www.youtube.com/playlist?list=PL123")]
+    [InlineData("https://youtu.be/aaaaaaaaaa1/extra")]
+    public async Task RejectsUnsupportedLinksBeforeSendingAnything(string url)
+    {
+        using var handler = new Fixture((_, _) => Task.FromResult(Ok(Page())));
+        using var http = PublicVideoSearch.CreateClient(handler);
+        var error = await Assert.ThrowsAsync<PlaybackException>(() => new PublicVideoSearch(http).SearchAsync(url));
+        Assert.Equal("search_invalid_url", error.Code);
+        Assert.Equal(0, handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("//www.youtube.com/playlist?list=PL123")]
+    [InlineData("//youtu.be/aaaaaaaaaa1")]
+    [InlineData("example.invalid/watch?v=aaaaaaaaaa1")]
+    [InlineData("media.example.invalid:8443/path")]
+    [InlineData("www.example.invalid")]
+    [InlineData("example.invalid?private=marker")]
+    [InlineData("[2001:db8::1]/private?marker=fixture")]
+    [InlineData("build@intranet.example/private?marker=fixture")]
+    [InlineData("build:fixture@intranet.example/private?marker=fixture")]
+    [InlineData("sms:+15550100101?body=private-marker")]
+    [InlineData("tel:+15550100101")]
+    [InlineData("magnet:?xt=urn:btih:fixture")]
+    [InlineData("blob:https://example.invalid/private-marker")]
+    [InlineData("https: //example.invalid/private?marker=fixture")]
+    [InlineData("file: ///C:/Users/fixture/private.txt")]
+    [InlineData("data: text/plain,private-marker")]
+    [InlineData("vnd.youtube:aaaaaaaaaa1")]
+    [InlineData("youtube://watch?v=aaaaaaaaaa1")]
+    [InlineData("https:/www.youtube.com/watch?v=aaaaaaaaaa1")]
+    public async Task UnsupportedUrlLikeInputNeverReachesTheTransport(string url)
+    {
+        using var handler = new Fixture((_, _) => Task.FromResult(Ok(Page())));
+        using var http = PublicVideoSearch.CreateClient(handler);
+        var error = await Record.ExceptionAsync(() => new PublicVideoSearch(http).SearchAsync(url));
+        Assert.Equal(0, handler.Requests);
+        Assert.Equal("search_invalid_url", Assert.IsType<PlaybackException>(error).Code);
+    }
+
+    [Theory]
+    [InlineData("https://www.youtube.com/watch??v=aaaaaaaaaa1")]
+    [InlineData("https://www.youtube.com/watch??feature=share&v=aaaaaaaaaa1")]
+    public async Task RepeatedWatchQueryDelimiterNeverReachesTheTransport(string url)
+    {
+        using var handler = new Fixture((_, _) => Task.FromResult(WatchPage("aaaaaaaaaa1")));
+        using var http = PublicVideoSearch.CreateClient(handler);
+        var error = await Record.ExceptionAsync(() => new PublicVideoSearch(http).SearchAsync(url));
+        Assert.Equal(0, handler.Requests);
+        Assert.Equal("search_invalid_url", Assert.IsType<PlaybackException>(error).Code);
+    }
+
+    [Theory]
+    [InlineData("node.js tutorial")]
+    [InlineData("foo/bar")]
+    [InlineData("node.js")]
+    [InlineData("tutorial: C# basics")]
+    [InlineData("re:Invent keynote")]
+    [InlineData("re:Invent")]
+    [InlineData("data: visualization")]
+    [InlineData("file: permissions tutorial")]
+    public async Task PunctuatedKeywordsStillUsePublicSearch(string query)
+    {
+        using var handler = new Fixture(async (request, token) =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Assert.Equal(query, body.RootElement.GetProperty("query").GetString());
+            return Ok(Page());
+        });
+        using var http = PublicVideoSearch.CreateClient(handler);
+        Assert.Empty(await new PublicVideoSearch(http).SearchAsync(query));
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Fact]
+    public async Task NeverShowsMetadataFromADifferentVideo()
+    {
+        using var handler = new Fixture((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            return Task.FromResult(WatchPage("bbbbbbbbbb2"));
+        });
+        using var http = PublicVideoSearch.CreateClient(handler);
+        var error = await Assert.ThrowsAsync<PlaybackException>(() =>
+            new PublicVideoSearch(http).SearchAsync("https://youtu.be/aaaaaaaaaa1"));
+        Assert.Equal("search_invalid_response", error.Code);
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Theory]
     [InlineData("https://www.youtube.com/watch?v=aaaaaaaaaa1")]
     [InlineData("ébbbbbbbbb2")]
     public async Task DoesNotNormalizeNoncanonicalProviderVideoIds(string id)
@@ -122,8 +280,10 @@ public sealed class PublicVideoSearchTests
         Assert.Equal("search_invalid_response", error.Code);
     }
 
-    [Fact]
-    public async Task PreservesCallerCancellationWhileWaitingForAResponse()
+    [Theory]
+    [InlineData("test")]
+    [InlineData("https://youtu.be/aaaaaaaaaa1")]
+    public async Task PreservesCallerCancellationWhileWaitingForAResponse(string query)
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var handler = new Fixture(async (_, token) =>
@@ -134,7 +294,7 @@ public sealed class PublicVideoSearchTests
         });
         using var http = PublicVideoSearch.CreateClient(handler);
         using var canceled = new CancellationTokenSource();
-        var pending = new PublicVideoSearch(http).SearchAsync("test", canceled.Token);
+        var pending = new PublicVideoSearch(http).SearchAsync(query, canceled.Token);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         canceled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
@@ -171,6 +331,13 @@ public sealed class PublicVideoSearchTests
         {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"fixture-cursor"}}}}
         ]}}}}}
         """.Replace("ITEMS", string.Join(',', items), StringComparison.Ordinal);
+
+    private static HttpResponseMessage WatchPage(string id) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent($$$"""
+            <html><script>var ytInitialPlayerResponse = {"videoDetails":{"videoId":"{{{id}}}","title":"Exact title","author":"Exact channel","lengthSeconds":"3723"}}; var other = {};</script></html>
+            """, System.Text.Encoding.UTF8, "text/html"),
+    };
 
     private static HttpResponseMessage Ok(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
 

@@ -70,8 +70,10 @@ internal sealed partial class MainWindow
         {
             BrowseView.Subscriptions => "Search subscriptions",
             BrowseView.History => "Search history",
-            _ => "Search YouTube"
+            _ => "Search YouTube or paste a video link"
         };
+        var maxLength = controller?.View == BrowseView.Home ? PublicVideoSearch.MaxInputLength : 160;
+        if (box.MaxLength != maxLength) box.MaxLength = maxLength;
         if (box.PlaceholderText != label) { box.PlaceholderText = label; AutomationProperties.SetName(box, label); }
         C<Grid>("BrowseSearch").Visibility = ToVisibility(controller?.SelectedAccount is not null);
         box.IsEnabled = controller is { CanPlayFeed: true, SelectedAccount: not null };

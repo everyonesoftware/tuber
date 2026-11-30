@@ -16,6 +16,18 @@ public sealed class PublicVideoSearchLiveProof(ITestOutputHelper output)
         Assert.True(knownVideoFound, "The known public video with title and channel was not returned.");
     }
 
+    [LiveSearchFact]
+    public async Task CredentialFreeVideoLinkReturnsOnlyTheKnownVideo()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var results = await new PublicVideoSearch().SearchAsync("https://youtu.be/jNQXAC9IVRw?t=4", deadline.Token);
+        var result = Assert.Single(results);
+        Assert.Equal("jNQXAC9IVRw", result.VideoId);
+        Assert.False(string.IsNullOrWhiteSpace(result.Title));
+        Assert.False(string.IsNullOrWhiteSpace(result.Channel));
+        output.WriteLine("public_video_link_exact_match=true results=1");
+    }
+
     private sealed class LiveSearchFactAttribute : FactAttribute
     {
         public LiveSearchFactAttribute()
