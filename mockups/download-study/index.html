@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YourTube — Download button study</title>
+<style>
+:root{color-scheme:dark;--bg:#121614;--shell:#1c211f;--panel:#242b26;--line:#3b453d;--text:#edf0e9;--muted:#acb8ae;--sage:#c0d7ae;--ink:#1a271a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 'Segoe UI',system-ui,sans-serif}button{font:inherit;cursor:pointer;color:inherit}button:focus-visible,input:focus-visible+span{outline:2px solid var(--sage);outline-offset:3px}[hidden]{display:none!important}svg{width:18px;height:18px;display:inline-block;vertical-align:middle;flex:none}.symbols{position:absolute;width:0;height:0;overflow:hidden}
+.study{max-width:1190px;padding:30px 26px 28px;margin:auto}.kicker,.eyebrow{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--sage)}.study h1{font-size:clamp(32px,5vw,48px);letter-spacing:-.055em;line-height:1.05;margin:7px 0 9px}.intro p{margin:0;color:var(--muted)}
+.variants{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:23px 0 15px}.variant{background:#1b211d;border:1px solid #303a32;border-radius:8px;padding:10px 14px;text-align:left;font-weight:600;min-height:46px;line-height:1.2}.variant:hover{background:#29322b}.variant[aria-pressed=true]{background:#2a382d;border-color:#70856b;color:#e0eed7}.variant b{color:var(--sage);font:12px ui-monospace,monospace;margin-right:8px}
+.board{display:grid;grid-template-columns:minmax(0,1fr) 213px;gap:22px}.app{background:var(--shell);border:1px solid var(--line);border-radius:11px;min-width:0;box-shadow:0 20px 55px #0003}.titlebar{height:38px;background:#252d28;border-radius:10px 10px 0 0;display:flex;align-items:center;padding:0 14px;gap:8px;font-size:12px}.titlebar svg{width:15px;color:var(--sage)}.win{margin-left:auto;color:var(--muted);letter-spacing:.6em}.watch{padding:13px}.crumb{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;color:var(--muted);font-size:12px}.crumb .eyebrow{font-size:9px}.poster{position:relative;aspect-ratio:2.26;min-height:145px;background:#101511;border-radius:6px;overflow:hidden}.poster img{width:100%;height:100%;object-fit:cover;display:block}.transport{position:absolute;inset:auto 0 0;background:linear-gradient(transparent,#000e);padding:25px 13px 9px;color:white}.seek{height:3px;background:#ffffff6b;margin:0 0 8px}.seek::before{content:'';height:100%;width:23%;display:block;background:var(--sage)}.time{display:flex;gap:10px;align-items:center;font-size:11px}.time svg{width:15px}.time span:last-child{margin-left:auto}
+.meta{margin-top:12px}.meta h2{font-size:clamp(18px,3vw,24px);line-height:1.15;margin:0 0 4px;letter-spacing:-.025em}.meta p{margin:0;color:var(--muted);font-size:12px}.action{min-height:42px;border:1px solid transparent;border-radius:6px;background:var(--sage);color:var(--ink);font-weight:700;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}.action:hover{background:#d3e6c7}.neutral{background:#303a32;color:var(--text);border-color:#465449}.neutral:hover{background:#3a493e}.status{min-height:26px;margin-top:6px;color:var(--sage);font-size:12px;overflow-wrap:anywhere}
+.flyout{position:absolute;bottom:calc(100% + 8px);right:0;width:min(286px,calc(100vw - 54px));background:var(--panel);border:1px solid #536358;border-radius:9px;padding:8px;z-index:2;box-shadow:0 12px 28px #000a}.flyout h3{margin:2px 7px 6px;font-size:14px}.format-group{border:0;padding:0;margin:0;min-width:0}.format-group+.format-group{margin-top:5px;border-top:1px solid var(--line);padding-top:4px}.group-title{margin:3px 7px 2px;color:var(--muted);font-size:11px;font-weight:600}.group-title svg{width:14px;height:14px;margin-right:5px;color:var(--sage)}.format{width:100%;min-height:34px;border:0;background:transparent;border-radius:5px;padding:5px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}.format:hover{background:#36473a}.format strong{font-size:13px}.format small{color:var(--muted);font-size:11px;white-space:nowrap}.format:focus-visible{outline-offset:-2px}
+.notes{min-width:0;border-top:1px solid var(--line);padding-top:13px}.notes h2{font-size:20px;line-height:1.15;margin:8px 0}.notes p{font-size:13px;color:var(--muted);margin:0 0 14px}.notes p strong{color:var(--text)}.notes .tag{color:var(--sage);font-size:11px}.notes hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+ dialog{background:var(--panel);color:var(--text);border:1px solid #536358;border-radius:12px;width:min(430px,calc(100% - 28px));padding:17px;max-height:calc(100% - 24px);box-shadow:0 18px 65px #0008}dialog::backdrop{background:#060b08a8}dialog h2{font-size:22px;margin:0;letter-spacing:-.025em}dialog p{margin:3px 0 11px;color:var(--muted);font-size:13px}dialog .group-title{margin-left:0;float:left;width:100%;margin-bottom:4px}dialog .choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}dialog label{position:relative;display:block;cursor:pointer}dialog label input{position:absolute;inset:7px auto auto 5px;opacity:0;width:1px;height:1px}dialog label span{display:block;padding:7px 9px;border:1px solid var(--line);border-radius:6px;font-size:13px}dialog label small{display:block;color:var(--muted);font-size:11px}dialog label:hover span{background:#344237}dialog label input:checked+span{background:#344638;border-color:var(--sage);color:#e2f3d8}dialog footer{display:flex;justify-content:flex-end;gap:7px;margin-top:15px}
+@media(max-width:800px){.board{grid-template-columns:minmax(0,1fr);gap:14px}.notes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px 18px}.notes h2{margin:0 0 4px}.notes hr{display:none}.notes p{margin:0}}
+@media(max-width:540px){.study{padding:18px 10px}.variants{margin-top:15px}.variant{font-size:12px;padding:7px;min-height:43px}.variant b{margin-right:3px}.watch{padding:9px}.meta{margin-top:9px}.notes{display:block}.notes p{margin-bottom:6px}}
+svg:not(.symbols){fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+dialog legend.group-title{float:none;width:auto}
+.poster{width:100%;min-height:278px}
+.transport{padding:25px 10px 6px}.transport-row{display:flex;align-items:center;justify-content:space-between;gap:4px}.transport .seek{margin-bottom:3px}.control-set{display:flex;align-items:center;gap:3px}.transport-icon{display:grid;place-items:center;width:42px;height:42px;flex:none;border:0;border-radius:5px;background:transparent;color:#fff}.transport-icon svg{width:19px;height:19px}.transport-icon:last-child{margin:0}.transport-icon:hover,.transport-icon[aria-expanded=true]{background:#ffffff26}.transport-icon[aria-expanded=true]{color:var(--sage)}.clock{font-size:11px;white-space:nowrap;margin-left:4px}
+.flyout{right:100px;bottom:59px;width:min(270px,calc(100% - 112px));max-height:calc(100% - 67px);overflow-y:auto;overscroll-behavior:contain}.flyout .format{min-height:32px}.flyout h3{margin-bottom:4px}
+@media(max-width:540px){.poster{min-height:223px;aspect-ratio:1.48}.transport{padding-inline:7px}.transport-icon{width:43px;height:43px}.transport-left .transport-icon{width:27px}.transport-left .transport-icon svg{width:16px}.flyout{right:8px;width:min(268px,calc(100% - 16px));padding:6px}.flyout .format-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:3px}.flyout .group-title{grid-column:1/-1}.flyout .format{display:block;min-height:38px;padding:4px 8px;background:#ffffff06}.flyout .format:hover{background:#36473a}.flyout .format small{display:block}}
+</style>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+<symbol id="volume" viewBox="0 0 24 24"><path d="M4 10h4l5-4v12l-5-4H4zm12-1a4.5 4.5 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M10 3h4l.6 2.5 1.4.8 2.5-.7 2 3.4-1.8 1.9v2.2l1.8 1.9-2 3.4-2.5-.7-1.4.8L14 21h-4l-.6-2.5-1.4-.8-2.5.7-2-3.4 1.8-1.9v-2.2L3.5 9l2-3.4 2.5.7 1.4-.8z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+<symbol id="video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3Z"/></symbol>
+<symbol id="audio" viewBox="0 0 24 24"><path d="M3 11v2m4-5v8m5-12v16m5-12v8m4-5v2"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="m7 4 14 8-14 8Z" fill="currentColor" stroke="none"/></symbol>
+</svg>
+<main class="study">
+  <header class="intro"><div class="kicker">YourTube design study · 02</div><h1>Download from the player</h1><p>Try the download arrow beside Settings, then compare how each design presents the formats.</p></header>
+  <nav class="variants" aria-label="Download concepts">
+    <button class="variant" type="button" data-mode="flyout" aria-pressed="true"><b>01</b> Anchored flyout</button>
+    <button class="variant" type="button" data-mode="dialog" aria-pressed="false"><b>02</b> Format dialog</button>
+  </nav>
+  <div class="board">
+    <section class="app" aria-label="YourTube player mockup">
+      <div class="titlebar"><svg aria-hidden="true"><use href="#play"/></svg>YourTube<span class="win" aria-hidden="true">− □ ×</span></div>
+      <div class="watch">
+        <div class="crumb"><span>‹ &nbsp; Back to videos</span><span class="eyebrow">Sample player</span></div>
+        <div class="poster">
+          <img src="../thumb-0.jpg" alt="Sample video still">
+          <div class="transport" aria-label="Player controls">
+            <div class="seek" aria-hidden="true"></div>
+            <div class="transport-row">
+              <div class="control-set transport-left" aria-hidden="true"><span class="transport-icon"><svg><use href="#play"/></svg></span><span class="transport-icon"><svg><use href="#volume"/></svg></span><span class="clock">4:32 / 19:42</span></div>
+              <div class="control-set">
+                <button id="launcher" class="transport-icon" type="button" aria-label="Download" title="Download" aria-expanded="false" aria-controls="formats"><svg aria-hidden="true"><use href="#download"/></svg></button>
+                <span class="transport-icon" aria-hidden="true"><svg><use href="#gear"/></svg></span><span class="transport-icon" aria-hidden="true"><svg><use href="#fullscreen"/></svg></span>
+              </div>
+            </div>
+          </div>
+          <section id="formats" class="flyout" aria-labelledby="format-heading" hidden>
+              <h3 id="format-heading">Download formats</h3>
+              <div class="format-group"><div class="group-title"><svg aria-hidden="true"><use href="#video"/></svg>Video + audio</div>
+                <button type="button" class="format" data-format="mp4"><strong>MP4</strong><small>1080p</small></button>
+                <button type="button" class="format" data-format="webm"><strong>WebM</strong><small>720p</small></button>
+              </div>
+              <div class="format-group"><div class="group-title"><svg aria-hidden="true"><use href="#audio"/></svg>Audio only</div>
+                <button type="button" class="format" data-format="mp3"><strong>MP3</strong><small>192 kbps</small></button>
+                <button type="button" class="format" data-format="m4a"><strong>M4A</strong><small>128 kbps</small></button>
+              </div>
+          </section>
+        </div>
+        <div class="meta"><h2>The quiet side of Japan</h2><p>Frame by Frame</p></div>
+        <div class="status" role="status" aria-atomic="true"></div>
+      </div>
+    </section>
+    <aside class="notes" aria-label="Design rationale">
+      <div><div class="eyebrow" id="note-tag">Quick choice</div><h2 id="note-heading">Pick a format without leaving the player.</h2><p id="note-body">The list opens above the download icon. Selecting a format starts the download without a separate confirmation.</p></div>
+      <div><hr><p class="tag">What to try</p><p id="note-try">Click the download icon and choose MP3 under Audio only.</p><p>Downloads are simulated.</p></div>
+    </aside>
+  </div>
+  <dialog id="picker" aria-labelledby="picker-title">
+    <form method="dialog">
+      <h2 id="picker-title">Download file</h2><p>The quiet side of Japan · Sample formats</p>
+      <fieldset class="format-group"><legend class="group-title">Video + audio</legend><div class="choices">
+        <label><input type="radio" name="format" value="mp4" checked autofocus><span>MP4<small>1080p</small></span></label>
+        <label><input type="radio" name="format" value="webm"><span>WebM<small>720p</small></span></label>
+      </div></fieldset>
+      <fieldset class="format-group"><legend class="group-title">Audio only</legend><div class="choices">
+        <label><input type="radio" name="format" value="mp3"><span>MP3<small>192 kbps</small></span></label>
+        <label><input type="radio" name="format" value="m4a"><span>M4A<small>128 kbps</small></span></label>
+      </div></fieldset>
+      <footer><button class="action neutral" id="cancel" type="button">Cancel</button><button class="action" id="confirm" type="submit">Download MP4</button></footer>
+    </form>
+  </dialog>
+</main>
+<script>
+const select = selector => document.querySelector(selector);
+const launcher = select('#launcher'), flyout = select('#formats');
+const dialog = select('#picker'), form = dialog.querySelector('form'), status = select('.status');
+const variants = [...document.querySelectorAll('.variant')];
+const labels = {mp4:['MP4','1080p','Video + audio'],webm:['WebM','720p','Video + audio'],mp3:['MP3','192 kbps','Audio only'],m4a:['M4A','128 kbps','Audio only']};
+const notes = {
+  flyout:['Quick choice','Pick a format without leaving the player.','The list opens above the download icon. Selecting a format starts the download without a separate confirmation.','Click the download icon and choose MP3 under Audio only.'],
+  dialog:['Confirm first','Review before downloading.','The same icon opens a centered dialog with the video title and format choices. Nothing starts until you confirm.','Click the download icon, select an audio format, then confirm or cancel.']
+};
+let mode = 'flyout';
+function showFlyout(open, focus = false) {
+  flyout.hidden = !open;
+  if (mode === 'flyout') launcher.setAttribute('aria-expanded', String(open));
+  if (focus) (open ? flyout.querySelector('button') : launcher).focus({ preventScroll: true });
+}
+function setMode(next) {
+  mode = next;
+  if (mode === 'dialog') {
+    launcher.removeAttribute('aria-expanded');
+    launcher.setAttribute('aria-haspopup','dialog'); launcher.setAttribute('aria-controls','picker');
+  } else {
+    launcher.removeAttribute('aria-haspopup'); launcher.setAttribute('aria-controls','formats');
+  }
+  variants.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
+  [select('#note-tag').textContent,select('#note-heading').textContent,select('#note-body').textContent,select('#note-try').textContent] = notes[mode];
+  status.textContent = '';
+  showFlyout(false);
+}
+function simulate(id) {
+  status.textContent = `Simulated download · ${labels[id].join(' · ')}. No file saved.`;
+}
+variants.forEach(button => button.addEventListener('click', () => setMode(button.dataset.mode)));
+launcher.addEventListener('click', () => {
+  if (mode === 'flyout') showFlyout(flyout.hidden, true);
+  if (mode === 'dialog') { form.reset(); updateConfirm(); dialog.showModal(); }
+});
+flyout.addEventListener('click', event => {
+  const chosen = event.target.closest('[data-format]');
+  if (chosen) { showFlyout(false,true); simulate(chosen.dataset.format); }
+});
+document.addEventListener('click', event => {
+  if (!flyout.hidden && !flyout.contains(event.target) && !launcher.contains(event.target)) showFlyout(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !flyout.hidden) { event.preventDefault(); showFlyout(false,true); }
+});
+function updateConfirm() { select('#confirm').textContent = `Download ${labels[form.elements.format.value][0]}`; }
+form.addEventListener('change', updateConfirm);
+form.addEventListener('submit', () => simulate(form.elements.format.value));
+select('#cancel').addEventListener('click', () => dialog.close());
+dialog.addEventListener('close', () => launcher.focus());
+</script>
+</body>
+</html>

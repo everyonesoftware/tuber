@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YourTube — FFmpeg Settings Mockup</title>
+<style>
+:root{color-scheme:dark;--board:#141916;--shell:#1c211f;--card:#252d27;--line:#3c493f;--text:#edf0e9;--muted:#b4c0b5;--sage:#c0d7ae;--ink:#172019;--amber:#f1cd96}
+*{box-sizing:border-box}body{margin:0;background:var(--board);color:var(--text);font:14px/1.45 'Segoe UI',system-ui,sans-serif}h1,h2,p,dl,dd{margin:0}button,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.65}:focus-visible{outline:2px solid var(--sage);outline-offset:3px}[hidden]{display:none!important}svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}.symbols{position:absolute;width:0;height:0}
+.board{max-width:1110px;margin:auto;padding:30px 26px}.study,.row,.actions,.titlebar,.brand,.nav-item,.signal{display:flex;align-items:center;gap:9px}.study,.row{justify-content:space-between;flex-wrap:wrap}.study{margin-bottom:14px;gap:12px 20px}.study strong{display:block;font-size:11px;color:var(--sage);letter-spacing:.14em;text-transform:uppercase}.muted,.study p,.caption{color:var(--muted)}.study p,.caption{font-size:12px}.study label{font-size:12px;color:var(--muted)}.study select,.button,.fixture-select{padding:6px 11px;min-height:34px;border:1px solid #48574b;border-radius:5px;background:#2d3730}.button{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:600;font-size:13px}.button:hover:not(:disabled){background:#394a3d}.button.primary{background:var(--sage);border-color:var(--sage);color:var(--ink)}.button.primary:hover:not(:disabled){background:#d6e6cc}
+.window{background:var(--shell);border:1px solid #48534b;border-radius:10px;overflow:hidden;box-shadow:0 20px 55px #0004}.titlebar{height:41px;padding:0 15px;justify-content:space-between;font-weight:700}.brand-icon{display:grid;place-items:center;width:27px;height:26px;border-radius:6px;background:var(--sage);color:var(--ink)}.win{color:var(--muted);font-weight:400;word-spacing:17px}.workspace{display:grid;grid-template-columns:166px minmax(0,1fr);min-height:530px}.rail{padding:16px 11px;border-right:1px solid #36413a}.nav-item{min-height:36px;padding:0 9px;margin-bottom:4px;color:var(--muted);border-radius:5px;position:relative}.nav-item.selected{color:var(--text);background:#303a33}.nav-item.selected::before{content:'';position:absolute;left:0;width:3px;height:16px;background:var(--sage);border-radius:2px}.settings{padding:21px 27px 28px 19px;display:grid;align-content:start;gap:20px;max-width:814px;min-width:0}h1{font-size:24px;font-weight:600}h2{font-size:18px;font-weight:600}.existing{gap:9px 14px}.fixture-select{font-size:13px;opacity:.85}.playback{display:grid;gap:8px}.playback label{font-size:13px}
+.panel{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:17px;display:grid;gap:16px}.icon{display:grid;place-items:center;width:37px;height:37px;background:#364337;color:var(--sage);border:1px solid #46564a;border-radius:7px;flex:none}.icon svg{width:20px;height:20px}.identity{display:flex;align-items:center;gap:11px}.identity p{font-size:13px}.facts{display:grid;grid-template-columns:minmax(0,1fr) 128px;gap:12px}.facts:has(#installed[hidden]){grid-template-columns:minmax(0,1fr)}dt{color:var(--muted);font-size:12px;margin-bottom:5px}code{font:13px/1.45 Consolas,'Courier New',monospace;overflow-wrap:anywhere}.value{display:block;padding:8px 10px;border:1px solid #3a493e;border-radius:5px;background:#1b221d;min-height:37px}.result{border-top:1px solid var(--line);padding-top:13px;gap:12px}.signal{align-items:flex-start}.signal svg{margin-top:2px;color:var(--sage)}.result[data-tone=attention] .signal svg{color:var(--amber)}.signal p{font-size:12px;margin-top:2px}.actions{flex-wrap:wrap}.progress{display:grid;gap:5px}.progress label{font-size:12px;color:var(--muted)}progress{width:100%;height:8px;accent-color:var(--sage)}.caption{margin-top:12px}
+@media(max-width:660px){.board{padding:16px 12px}.workspace{grid-template-columns:minmax(0,1fr)}.rail{display:flex;flex-wrap:wrap;gap:2px;padding:6px;border-right:0;border-bottom:1px solid #36413a}.nav-item{padding:0 6px;font-size:11px;gap:4px;margin:0}.nav-item svg{width:13px}.settings{padding:16px 13px 22px}.panel{padding:13px}.facts{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true">
+<symbol id="play" viewBox="0 0 24 24"><path d="m8 5 12 7-12 7z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3zM10 20v-7h4v7"/></symbol>
+<symbol id="subs" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M6 5h12M8 2h8m2 12-5-3v6z"/></symbol>
+<symbol id="history" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6m3-4v6l4 2"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M9 3h6l1 3 3 1 2 4-2 2v4l-3 1-1 3H9l-1-3-3-1v-4l-2-2 2-4 3-1z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="tool" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></symbol>
+<symbol id="check-icon" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+<symbol id="notice" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.2"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M20 8a8 8 0 1 0 0 8m0-12v5h-5"/></symbol>
+</svg>
+<div class="board">
+<header class="study"><div><strong>YourTube design study</strong><p>Windows · Settings · Sample data</p></div><div class="actions"><label for="scenario">Preview state</label><select id="scenario"><option value="available">Update available</option><option value="missing">Not configured</option><option value="current">Up to date</option><option value="failed">Check failed</option></select></div></header>
+<section class="window" aria-label="YourTube mockup">
+<header class="titlebar"><span class="brand"><span class="brand-icon"><svg aria-hidden="true"><use href="#play"/></svg></span>YourTube</span><span class="win" aria-hidden="true">− □ ×</span></header>
+<div class="workspace">
+<nav class="rail" aria-label="YourTube navigation"><span class="nav-item"><svg aria-hidden="true"><use href="#home"/></svg>Home</span><span class="nav-item"><svg aria-hidden="true"><use href="#subs"/></svg>Subscriptions</span><span class="nav-item"><svg aria-hidden="true"><use href="#history"/></svg>History</span><span class="nav-item"><svg aria-hidden="true"><use href="#download"/></svg>Downloads</span><span class="nav-item selected" aria-current="page"><svg aria-hidden="true"><use href="#gear"/></svg>Settings</span></nav>
+<main class="settings">
+<h1>Settings</h1>
+<section aria-label="YourTube app updates" class="row existing"><h2>Current Version: 0.1.123</h2><button class="button" disabled>Check for updates</button></section>
+<section class="panel" aria-labelledby="ffmpeg-heading">
+<div class="identity"><span class="icon"><svg aria-hidden="true"><use href="#tool"/></svg></span><div><h2 id="ffmpeg-heading" tabindex="-1">FFmpeg</h2><p class="muted">Portable copy used by YourTube for media exports.</p></div></div>
+<dl class="facts"><div><dt>Executable path</dt><dd><code class="value" id="path">C:\Users\Demo\AppData\Local\YourTube\Tools\FFmpeg\bin\ffmpeg.exe</code></dd></div><div id="installed"><dt>Installed version</dt><dd><code class="value" id="version">8.0.0</code></dd></div></dl>
+<div class="row result" id="result" data-tone="attention">
+<div class="signal" role="status" aria-atomic="true"><svg aria-hidden="true"><use id="status-icon" href="#notice"/></svg><div><strong id="status">Update available</strong><p id="detail" class="muted">Latest compatible build: 8.0.1</p></div></div>
+<div class="actions"><button class="button" id="check" aria-label="Check for FFmpeg updates"><svg aria-hidden="true"><use href="#refresh"/></svg><span>Check for updates</span></button><button class="button primary" id="transfer"><svg aria-hidden="true"><use href="#download"/></svg><span id="transfer-label">Download update</span></button></div>
+</div>
+<div class="progress" id="progress-area" hidden><label for="progress" id="progress-label">Downloading FFmpeg…</label><progress id="progress" value="0" max="100"></progress></div>
+</section>
+<section class="playback" aria-labelledby="playback-heading"><h2 id="playback-heading">Playback</h2><div><label for="quality">Auto startup quality</label><br><select class="fixture-select" id="quality" disabled><option>Auto</option></select></div><p class="muted">Preferred starting quality for Auto. Playback can still adjust to your connection.</p></section>
+</main>
+</div>
+</section>
+<p class="caption">Interactive mockup. Versions and paths are examples. No downloads, release lookups, or settings changes are performed.</p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const samplePath = $('path').textContent;
+const latest = '8.0.1';
+let installedVersion, state, pending, generation = 0;
+const states = {
+  available: ['Update available', `Latest compatible build: ${latest}`],
+  missing: ['Not configured', 'Download a portable copy and set it up for YourTube.'],
+  current: ['Up to date', `Latest compatible build: ${latest}`],
+  failed: ['Couldn’t check for updates', 'Your configured copy is unchanged. Try checking again.'],
+  checking: ['Checking for updates…', 'Looking for a newer compatible build.'],
+  setup: ['Setting up FFmpeg…', 'The path will appear once setup is complete.'],
+  updating: ['Updating FFmpeg…', 'Your configured copy stays in place until the update is ready.']
+};
+function render(message) {
+  const inTransfer = pending === 'transfer';
+  $('path').textContent = installedVersion ? samplePath : 'Not configured';
+  $('installed').hidden = !installedVersion;
+  $('version').textContent = installedVersion || '';
+  $('check').hidden = !installedVersion;
+  $('check').disabled = Boolean(pending);
+  $('transfer').hidden = Boolean(installedVersion) && state !== 'available' && state !== 'updating';
+  $('transfer').disabled = Boolean(pending);
+  $('transfer-label').textContent = installedVersion ? 'Download update' : 'Download and configure';
+  $('progress-area').hidden = !inTransfer;
+  $('result').dataset.tone = ['available', 'failed', 'missing'].includes(state) ? 'attention' : 'neutral';
+  $('status-icon').setAttribute('href', {current:'#check-icon', checking:'#refresh', setup:'#download', updating:'#download'}[state] || '#notice');
+  $('status').textContent = states[state][0];
+  $('detail').textContent = message || states[state][1];
+}
+function preset() {
+  generation++;
+  pending = null;
+  state = $('scenario').value;
+  installedVersion = state === 'missing' ? null : state === 'current' ? latest : '8.0.0';
+  render();
+}
+function focusAfter(button) {
+  if (document.activeElement === document.body) button.focus();
+}
+$('scenario').addEventListener('change', preset);
+$('check').addEventListener('click', () => {
+  if (pending || !installedVersion) return;
+  const token = ++generation;
+  pending = 'check';
+  state = 'checking';
+  render();
+  setTimeout(() => {
+    if (token !== generation) return;
+    pending = null;
+    state = installedVersion === latest ? 'current' : 'available';
+    render();
+    focusAfter($('check'));
+  }, 650);
+});
+$('transfer').addEventListener('click', async () => {
+  if (pending || (state !== 'available' && state !== 'missing')) return;
+  const token = ++generation;
+  const updating = Boolean(installedVersion);
+  pending = 'transfer';
+  state = updating ? 'updating' : 'setup';
+  $('progress').value = 0;
+  $('progress-label').textContent = 'Downloading FFmpeg…';
+  render();
+  for (const value of [28, 61, 100]) {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    if (token !== generation) return;
+    $('progress').value = value;
+  }
+  $('progress-label').textContent = 'Verifying and configuring FFmpeg…';
+  $('progress').removeAttribute('value');
+  await new Promise(resolve => setTimeout(resolve, 480));
+  if (token !== generation) return;
+  installedVersion = latest;
+  pending = null;
+  state = 'current';
+  render(updating ? 'Update complete. YourTube is using the new build.' : 'Setup complete. YourTube is using this portable copy.');
+  focusAfter($('check'));
+});
+preset();
+</script>
+</body>
+</html>
