@@ -11,6 +11,7 @@ internal sealed class WatchProgress
     private bool discontinuity;
     private object? seekSource;
     private int outstandingSeeks;
+    private bool hasAdvanced;
 
     public bool IsSeeking => outstandingSeeks > 0;
 
@@ -29,10 +30,26 @@ internal sealed class WatchProgress
         discontinuity = true;
     }
 
-    public void SourceChanged(object? source)
+    public void SourceChanged(object? source, bool preserveAdvancement = false)
     {
         seekSource = source;
         outstandingSeeks = 0;
+        if (!preserveAdvancement) hasAdvanced = false;
+        BreakSegment();
+    }
+
+    public TimeSpan? SettledPosition(object source, TimeSpan position, TimeSpan duration)
+    {
+        if (!hasAdvanced || IsSeeking || !ReferenceEquals(source, seekSource) || duration <= TimeSpan.Zero ||
+            position < TimeSpan.Zero || position > duration) return null;
+        // A terminal clock observed before the queued Ended event still supersedes a stale partial.
+        return position == duration ? TimeSpan.Zero : position;
+    }
+
+    public void MarkEnded(object source)
+    {
+        if (!ReferenceEquals(source, seekSource)) return;
+        hasAdvanced = false;
         BreakSegment();
     }
 
@@ -49,7 +66,7 @@ internal sealed class WatchProgress
         BreakSegment();
     }
 
-    public TimeSpan? Observe(TimeSpan position, TimeSpan duration, long tick, double rate)
+    public TimeSpan? Observe(TimeSpan position, TimeSpan duration, long tick, double rate, bool collect = true)
     {
         if (IsSeeking) return null;
         if (duration <= TimeSpan.Zero || position < TimeSpan.Zero || position > duration)
@@ -69,6 +86,8 @@ internal sealed class WatchProgress
             return null;
         }
         if (delta == TimeSpan.Zero) return null;
+        hasAdvanced = true;
+        if (!collect) return previous.Position;
         if (!discontinuity && pending.Last is { } tail && tail.Value.End == previous.Position)
             tail.Value = (tail.Value.Start, position);
         else if (pending.Count < MaxPendingRanges)

@@ -40,12 +40,13 @@ internal static class FailureTests
         controller.UtcNow = () => DateTimeOffset.UtcNow.AddHours(2);
         api.Refresh = () => refresh.Task;
         var stale = controller.SelectAccountAsync(TestApi.A);
-        api.Refresh = () => Task.FromResult(TestApi.Fresh);
-        await controller.SelectAccountAsync(TestApi.B);
+        api.Refresh = () => Task.FromResult(new YouTubeSession("fixture-current", "fixture-current-rotation", controller.UtcNow().AddHours(1)));
         var saves = vault.Saves;
+        var latest = controller.SelectAccountAsync(TestApi.B);
+        Verify(!latest.IsCompleted, "account switch waits for the previous refresh transport to drain");
         refresh.SetResult(TestApi.Fresh);
-        await stale;
-        Verify(controller.SelectedAccount == TestApi.B && vault.Saves == saves, "account switch rejects stale refresh storage");
+        await Task.WhenAll(stale, latest).WaitAsync(TimeSpan.FromSeconds(5));
+        Verify(controller.SelectedAccount == TestApi.B && vault.Saves == saves + 1, "account switch persists only the current refresh");
         Console.WriteLine("PASS: delayed polling cancellation, auth revocation, sanitized retryable errors and switch/refresh races.");
     }
 }

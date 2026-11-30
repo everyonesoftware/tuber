@@ -23,12 +23,19 @@ internal static class PlaybackStateTests
         await ReplacementRetiresOwnerBeforeCancellation();
         await ResolverContract();
         await HistoryResume();
+        await LocalResumeAcrossViews();
+        await ExpiredRecentHistoryFallback();
+        await HomeAppendSharesResumeRefresh();
+        await RecentHistoryRefreshTimeout();
+        await RecentHistoryFallback();
+        await SubscriptionPlaybackRetriesFailedPrefetch();
         await StartupTracksOnlyTheCurrentAttempt();
         await QualitySwitchCommitsOnlyWhenPrepared();
         await QualityFailuresPreserveCommittedPlayback();
         await QualityRaces();
         await QualityConfirmationFailure();
         await QualityConfirmationAfterBack();
+        await QualityRetiresBeforeTheaterDrain();
         await QualityDeadline();
         Console.WriteLine("PASS: quality commit, rollback, lifetime transfer and stale completion rejection.");
     }
@@ -65,13 +72,237 @@ internal static class PlaybackStateTests
         {
             player.SetContext(true, account, view, [partial]);
             await player.SelectAsync(partial);
-            StateTests.Verify(player.HistoryResumePosition(duration) is null, $"{view} playback retains its normal start");
+            StateTests.Verify(player.HistoryResumePosition(duration) == TimeSpan.FromSeconds(63), $"{view} uses watch progress supplied with the selected card");
         }
         player.SetContext(true, account, BrowseView.History, [partial]);
         await player.SelectAsync(partial);
         player.SetContext(true, new object(), BrowseView.History, [partial]);
         StateTests.Verify(player.HistoryResumePosition(duration) is null, "account changes retire the prior resume target");
         Console.WriteLine("PASS: History resumes only the current partially watched selection using resolved duration.");
+    }
+
+    private static async Task LocalResumeAcrossViews()
+    {
+        using var player = new PlaybackController<Handle>((_, _) => Task.FromResult(new Handle()));
+        var account = new object();
+        var duration = TimeSpan.FromMinutes(17);
+        var watched = TimeSpan.FromSeconds(160);
+        var staleHistory = A with { PercentWatched = 10 };
+        player.SetContext(true, account, BrowseView.History, [staleHistory]);
+        await player.SelectAsync(staleHistory);
+        var old = player.Active!;
+        player.RememberPosition(old, watched);
+        player.Back();
+        await player.SelectAsync(staleHistory);
+        StateTests.Verify(player.HistoryResumePosition(duration) == watched, "reopening after X prefers the observed 2:40 to the stale card");
+
+        foreach (var view in new[] { BrowseView.Home, BrowseView.Subscriptions })
+        {
+            player.SetContext(true, account, view, [B, A]);
+            await player.SelectAsync(B);
+            StateTests.Verify(player.HistoryResumePosition(duration) is null, "another video does not pick up this position");
+            await player.NextAsync();
+            player.RememberPosition(old, TimeSpan.FromSeconds(20));
+            StateTests.Verify(player.HistoryResumePosition(duration) == watched, $"{view} Up next resumes by video ID and rejects a retired source");
+        }
+        player.RememberPosition(player.Active!, TimeSpan.Zero);
+        player.SetContext(true, account, BrowseView.History, [staleHistory]);
+        await player.SelectAsync(staleHistory);
+        StateTests.Verify(player.HistoryResumePosition(duration) is null, "completion suppresses a stale partial percentage");
+        player.SetContext(true, new object(), BrowseView.History, [staleHistory]);
+        await player.SelectAsync(staleHistory);
+        StateTests.Verify(player.HistoryResumePosition(duration) == TimeSpan.FromSeconds(102), "another identity does not inherit the local completion");
+        Console.WriteLine("PASS: exact session resume survives feed changes and rejects stale sources and identities.");
+    }
+
+    private static async Task ExpiredRecentHistoryFallback()
+    {
+        var initial = TestApi.Fresh;
+        var now = initial.ExpiresAt.AddMinutes(-2);
+        var partial = A with { PercentWatched = 29 };
+        var api = new TestApi
+        {
+            Complete = () => Task.FromResult(initial),
+            Refresh = () => Task.FromResult(new YouTubeSession("fixture-fresh", "fixture-new-rotation", now.AddHours(1)))
+        };
+        var store = new TestStore();
+        var session = new SessionController(api, store, "fixture") { UtcNow = () => now };
+        await session.SignInAsync();
+        await session.SelectAccountAsync(TestApi.A);
+        now = initial.ExpiresAt.AddMinutes(1);
+        var attempts = 0;
+        api.History = (account, cursor) =>
+        {
+            StateTests.Verify(ReferenceEquals(account, TestApi.A) && cursor is null && api.RefreshCalls == 1 &&
+                store.Load() == "fixture-new-rotation", "expired Home resume refreshes under the selected identity before reading History");
+            if (++attempts == 1) throw new YouTubeException("auth_required", "Fixture optional lookup failure");
+            return Task.FromResult(new HistoryPage([partial], null, null));
+        };
+        StateTests.Verify(await session.FindRecentProgressAsync(A.VideoId, default) is null && session.SelectedAccount == TestApi.A,
+            "optional Home History failure neither interrupts playback nor signs out");
+        StateTests.Verify(await session.FindRecentProgressAsync(A.VideoId, default) == 29 && attempts == 2,
+            "a later selection can retry a failed first-page lookup");
+        StateTests.Verify(await session.FindRecentProgressAsync(B.VideoId, default) is null && attempts == 2,
+            "a successfully read page is reused even when it confirms no match");
+        Console.WriteLine("PASS: expired resume refreshes in the current identity, retries a failed lookup and caches a successful miss.");
+    }
+
+    private static async Task HomeAppendSharesResumeRefresh()
+    {
+        var initial = TestApi.Fresh;
+        var now = initial.ExpiresAt.AddMinutes(-2);
+        var heldRefresh = new TaskCompletionSource<YouTubeSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new TestApi
+        {
+            Complete = () => Task.FromResult(initial),
+            Home = (_, cursor) => Task.FromResult(cursor is null
+                ? new HomePage([new HomeShelf("Initial", [A])], "more", null)
+                : new HomePage([new HomeShelf("Append", [B])], null, null)),
+            History = (_, _) => Task.FromResult(new HistoryPage([A with { PercentWatched = 32 }], null, null))
+        };
+        api.Refresh = () => api.RefreshCalls == 1 ? heldRefresh.Task
+            : Task.FromException<YouTubeSession>(new YouTubeException("auth_required", "Fixture rejected reuse of a rotating token"));
+        var store = new TestStore();
+        var session = new SessionController(api, store, "fixture") { UtcNow = () => now };
+        await session.SignInAsync();
+        await session.SelectAccountAsync(TestApi.A);
+        now = initial.ExpiresAt.AddMinutes(1);
+        var append = session.LoadHistoryAsync(append: true);
+        StateTests.Verify(session.Appending && api.RefreshCalls == 1 && !append.IsCompleted,
+            "Home append holds a refresh after the current session expires");
+        var resume = session.FindRecentProgressAsync(A.VideoId, default);
+        var rotated = new YouTubeSession("fixture-appended", "fixture-append-rotation", now.AddHours(1));
+        heldRefresh.SetResult(rotated);
+        await append.WaitAsync(TimeSpan.FromSeconds(5));
+        StateTests.Verify(await resume.WaitAsync(TimeSpan.FromSeconds(5)) == 32 && api.RefreshCalls == 1 &&
+            session.Phase == SessionPhase.SignedIn && ReferenceEquals(session.SelectedAccount, TestApi.A) &&
+            store.Load() == rotated.RefreshToken && session.Videos.SequenceEqual([A, B]),
+            "Home append and resume share one refresh and retain the rotated login and appended feed");
+        Console.WriteLine("PASS: Home append and resume share one held refresh and retain the rotated login.");
+    }
+
+    private static async Task RecentHistoryRefreshTimeout()
+    {
+        var initial = TestApi.Fresh;
+        var now = initial.ExpiresAt.AddMinutes(-2);
+        var heldRefresh = new TaskCompletionSource<YouTubeSession>();
+        var historyCalls = 0;
+        var api = new TestApi
+        {
+            Complete = () => Task.FromResult(initial),
+            Refresh = () => heldRefresh.Task,
+            History = (_, _) =>
+            {
+                historyCalls++;
+                return Task.FromResult(new HistoryPage([A with { PercentWatched = 27 }], null, null));
+            }
+        };
+        var store = new TestStore();
+        var session = new SessionController(api, store, "fixture") { UtcNow = () => now };
+        await session.SignInAsync();
+        await session.SelectAccountAsync(TestApi.A);
+        now = initial.ExpiresAt.AddMinutes(1);
+        using var selection = new CancellationTokenSource();
+        var canceled = session.FindRecentProgressAsync(A.VideoId, selection.Token);
+        var current = session.FindRecentProgressAsync(A.VideoId, default);
+        selection.Cancel();
+        StateTests.Verify(await canceled is null && api.RefreshCalls == 1 && !heldRefresh.Task.IsCompleted,
+            "canceling a selection does not cancel a shared current-identity lookup");
+        StateTests.Verify(await current.WaitAsync(TimeSpan.FromSeconds(5)) is null && historyCalls == 0,
+            "an unresponsive refresh is bounded and never dispatches History using an expired session");
+        var fresh = new YouTubeSession("fixture-success", "fixture-current-rotation", now.AddHours(1));
+        api.Refresh = () =>
+        {
+            StateTests.Verify(store.Load() == initial.RefreshToken, "a timed-out rotation cannot persist before a later refresh");
+            return Task.FromResult(fresh);
+        };
+        var retry = session.FindRecentProgressAsync(A.VideoId, default);
+        StateTests.Verify(!retry.IsCompleted && api.RefreshCalls == 1, "a timed-out refresh must drain before a retry can refresh again");
+        heldRefresh.SetResult(new YouTubeSession("fixture-late", "fixture-retired-rotation", now.AddHours(1)));
+        StateTests.Verify(await retry.WaitAsync(TimeSpan.FromSeconds(5)) == 27 && api.RefreshCalls == 2 && historyCalls == 1,
+            "after the timed-out request drains, a new selection can succeed");
+        StateTests.Verify(store.Load() == fresh.RefreshToken, "a refresh completed after the budget cannot overwrite the current login");
+        Console.WriteLine("PASS: resume refresh is bounded, selection cancellation is isolated, and late rotation cannot persist.");
+    }
+
+    private static async Task RecentHistoryFallback()
+    {
+        var calls = 0;
+        var partial = A with { PercentWatched = 15 };
+        var api = new TestApi
+        {
+            History = (account, cursor) =>
+            {
+                calls++;
+                StateTests.Verify(ReferenceEquals(account, TestApi.A) && cursor is null, "resume only reads the selected identity's first History page");
+                return Task.FromResult(new HistoryPage([partial], "never-fetch-this", null));
+            }
+        };
+        var session = new SessionController(api, new TestStore(), "fixture");
+        await session.SignInAsync();
+        await session.SelectAccountAsync(TestApi.A);
+        using var player = new PlaybackController<Handle>((_, _) => Task.FromResult(new Handle()))
+        {
+            FindRecentProgressAsync = session.FindRecentProgressAsync
+        };
+        player.SetContext(true, TestApi.A, BrowseView.Home, [A, B]);
+        await player.SelectAsync(A);
+        StateTests.Verify(player.HistoryResumePosition(TimeSpan.FromSeconds(1000)) == TimeSpan.FromSeconds(150),
+            "a search or Home card without progress resumes from matching recent History");
+        await player.NextAsync();
+        StateTests.Verify(calls == 1 && player.HistoryResumePosition(TimeSpan.FromSeconds(1000)) is null,
+            "another video reuses the same History lookup and missing progress starts normally");
+        await session.LoadHistoryAsync();
+        var held = new TaskCompletionSource<HistoryPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.History = (_, _) => held.Task;
+        var retired = session.FindRecentProgressAsync(A.VideoId, default);
+        await session.SelectAccountAsync(TestApi.B);
+        held.SetResult(new HistoryPage([partial], null, null));
+        StateTests.Verify(await retired is null, "a stale History lookup cannot return the previous identity's resume position");
+        Console.WriteLine("PASS: missing resume data uses one bounded selected-identity History page and rejects stale results.");
+    }
+
+    private static async Task SubscriptionPlaybackRetriesFailedPrefetch()
+    {
+        foreach (var failed in new[] { true, false })
+        {
+            var channel = new SubscribedChannel("Fixture channel", false);
+            var historyCalls = 0;
+            var api = new TestApi
+            {
+                Subscriptions = (_, _) => Task.FromResult(new SubscriptionsPage([channel], [A], null, null)),
+                SubscriptionChannel = (_, _, _) => Task.FromResult(new SubscriptionsPage([], [A], null, null)),
+                History = (account, cursor) =>
+                {
+                    StateTests.Verify(ReferenceEquals(account, TestApi.A) && cursor is null,
+                        "subscription resume only reads the selected identity's first History page");
+                    if (++historyCalls == 1)
+                    {
+                        if (failed) throw new YouTubeException("service_unavailable", "Fixture History failed");
+                        return Task.FromResult(new HistoryPage([], null, null));
+                    }
+                    return Task.FromResult(new HistoryPage([A with { PercentWatched = 37 }], null, null));
+                }
+            };
+            var session = new SessionController(api, new TestStore(), "fixture");
+            await session.SignInAsync();
+            await session.SelectAccountAsync(TestApi.A);
+            await session.NavigateAsync(BrowseView.Subscriptions);
+            await session.SelectSubscriptionChannelAsync(channel);
+            StateTests.Verify(historyCalls == 1 && ReferenceEquals(session.Videos.Single(), A),
+                "a channel switch does not repeat optional prefetch or turn unknown progress into zero");
+            using var player = new PlaybackController<Handle>((_, _) => Task.FromResult(new Handle()))
+            {
+                FindRecentProgressAsync = session.FindRecentProgressAsync
+            };
+            player.SetContext(true, TestApi.A, BrowseView.Subscriptions, session.Videos);
+            await player.SelectAsync(A);
+            var position = player.HistoryResumePosition(TimeSpan.FromSeconds(100));
+            StateTests.Verify(failed ? position == TimeSpan.FromSeconds(37) && historyCalls == 2
+                : position is null && historyCalls == 1,
+                "explicit subscription playback retries a failed prefetch but reuses a successful empty page");
+        }
+        Console.WriteLine("PASS: explicit subscription playback retries failed prefetch, not a successful empty page.");
     }
 
     private static async Task StartupTracksOnlyTheCurrentAttempt()
@@ -226,6 +457,63 @@ internal static class PlaybackStateTests
         StateTests.Verify(original.Disposed && candidate.Disposed && player.Active is null && player.Selected is null &&
             !player.QualityBusy && player.QualityHeight is null && player.QualityError is null,
             "late confirmation cannot restore playback or publish an error after Back");
+    }
+
+    private static async Task QualityRetiresBeforeTheaterDrain()
+    {
+        foreach (var duringConfirmation in new[] { false, true })
+        {
+            var original = new Handle();
+            var candidate = new Handle();
+            using var player = new PlaybackController<Handle>((_, _) => Task.FromResult(original.Disposed ? new Handle() : original));
+            player.SetContext(true, new object(), BrowseView.History, [A]);
+            await player.SelectAsync(A);
+            var tracker = new WatchProgress();
+            var duration = TimeSpan.FromSeconds(60);
+            var pausedPosition = TimeSpan.FromSeconds(47);
+            tracker.SourceChanged(original);
+            tracker.Observe(TimeSpan.FromSeconds(10), duration, 1000, 1);
+            tracker.Observe(TimeSpan.FromSeconds(11), duration, 2000, 1);
+            tracker.BeginSeek();
+            tracker.CompleteSeek(original);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var preparingToken = default(CancellationToken);
+            var confirmations = 0;
+            var restored = false;
+            var operation = player.ChangeQualityAsync(original, 720, async (_, _, lifetime, _) =>
+            {
+                preparingToken = lifetime;
+                if (!duringConfirmation) await release.Task;
+                return candidate;
+            }, async (old, _, _, accept) =>
+            {
+                confirmations++;
+                await release.Task;
+                try { accept(); }
+                catch (OperationCanceledException) { restored = !old.Disposed; throw; }
+            });
+            var retiredBeforeCancellation = false;
+            using var canceled = preparingToken.Register(() => retiredBeforeCancellation = original.Disposed &&
+                (!duringConfirmation || candidate.Disposed) && player.Active is null && !player.QualityBusy);
+            StateTests.Verify(player.QualityBusy && ReferenceEquals(player.Active, original) && !release.Task.IsCompleted,
+                "a settled paused seek belongs to the old source while handoff is held");
+            if (tracker.SettledPosition(player.Active!, pausedPosition, duration) is { } position)
+                player.RememberPosition(player.Active!, position);
+            player.StopForClose();
+            StateTests.Verify(retiredBeforeCancellation && player.Selected == A && player.Active is null &&
+                !player.QualityBusy && candidate.Disposed == duringConfirmation,
+                "Theater X stops both native owners before cancellation but retains the selection during History drain");
+            release.SetResult();
+            await operation;
+            StateTests.Verify(!restored && candidate.DisposeCount == 1 && confirmations == (duringConfirmation ? 1 : 0) &&
+                player.Active is null && player.Selected == A && player.QualityHeight is null && player.QualityError is null,
+                "late preparation cannot attach and late confirmation cannot commit or restart the retired source during the drain");
+            player.Back();
+            await player.SelectAsync(A);
+            StateTests.Verify(player.HistoryResumePosition(duration) == pausedPosition,
+                "reopening after Theater X resumes the settled paused seek, not the pre-seek clock or candidate");
+        }
+        Console.WriteLine("PASS: Theater close saves a settled paused seek and retires detached and confirming quality candidates before the History drain.");
     }
 
     private static async Task QualityDeadline()
@@ -437,5 +725,10 @@ internal static class PlaybackStateTests
         player.ChangeQualityAsync(owner, height, (old, choice, lifetime, _) => prepare(old, choice, lifetime),
             (old, candidate, _, accept) => { attach(old, candidate); accept(); return Task.CompletedTask; });
 
-    private sealed class Handle : IDisposable { public bool Disposed; public void Dispose() => Disposed = true; }
+    private sealed class Handle : IDisposable
+    {
+        public int DisposeCount { get; private set; }
+        public bool Disposed => DisposeCount != 0;
+        public void Dispose() => DisposeCount++;
+    }
 }

@@ -280,7 +280,7 @@ internal static class WiringTests
             Named("StartupQualityChooser").Parent == Named("WatchHistorySync").Parent,
             "Playback Settings keeps Auto startup quality and history reporting, with no reachability preference");
         StateTests.Verify(Regex.IsMatch(code, @"StartStartupTiming\(\)\s*\{\s*startupAutoHeight = startupQuality;\s*return PlaybackTiming\.StartForStartup\(\);") &&
-            code.Contains("StartStartupTiming);") &&
+            Regex.IsMatch(code, @"StartStartupTiming\)\s*\{\s*FindRecentProgressAsync = \(id, ct\) => controller\?\.FindRecentProgressAsync\(id, ct\)") &&
             code.Contains("CreateAsync(playbackResolver, media, ct, timing, startupAutoHeight)") &&
             Regex.IsMatch(progressCode, @"displayedStartup = timing;\s*discoveryToggle\.IsChecked = false;\s*SetCopyFeedback\(string\.Empty\);"),
             "each new attempt, including Retry, captures its settings and clears the previous disclosure and clipboard feedback");
@@ -300,9 +300,18 @@ internal static class WiringTests
             overlayUpdate.Contains("transport.Visibility = ToVisibility(ready);") &&
             Regex.IsMatch(overlayUpdate, @"playerClock\?\.Stop\(\);\s*UpdatePlayerControlsVisibility\(\);\s*return;"),
             "the close action remains available while playback loads or has failed, independently of transport readiness");
-        StateTests.Verify(code.Contains("C<Button>(\"PlayerCloseButton\").Click += (_, _) => CloseVideo();") &&
-            Regex.IsMatch(code, @"void CloseVideo\(\)\s*\{[^}]*playback\.Back\(\);\s*RestoreLibraryFocus\(origin\);"),
+        StateTests.Verify(code.Contains("C<Button>(\"PlayerCloseButton\").Click += async (_, _) => await CloseVideoAsync();") &&
+            Regex.IsMatch(code, @"Task CloseVideoAsync\(\)[\s\S]*?await FlushWatchProgressAsync\(budget\.Token\);[\s\S]*?playback\.Back\(\);\s*RestoreLibraryFocus\(origin\);"),
             "close returns to the feed and restores focus to the original card");
+        var closeTheater = Regex.Match(code, @"private async Task CloseVideoAsync\(\)[\s\S]*?\r?\n    \}").Value;
+        StateTests.Verify(Regex.IsMatch(closeTheater, @"if \(playback\.Active is \{ IsOpened: true, StartingFromPosition: false, HasFailed: false \} active\)") &&
+            !closeTheater.Contains("InteractivePlayer", StringComparison.Ordinal),
+            "Theater X samples the committed opened player even while quality confirmation disables the transport");
+        StateTests.Verify(Regex.IsMatch(closeTheater,
+            @"MediaPlaybackState\.Paused[\s\S]*?watchProgress\.SettledPosition\(active, view\.Position, view\.NaturalDuration\)[\s\S]*?playback\.RememberPosition\(active, position\);[\s\S]*?closingTheater = true;"),
+            "Theater X captures a settled paused position separately from watched time, before tearing down its source");
+        StateTests.Verify(Regex.IsMatch(closeTheater, @"closingTheater = true;[\s\S]*?playback\.StopForClose\(\);[\s\S]*?await FlushWatchProgressAsync"),
+            "Theater X retires playback and pending quality before awaiting History");
         StateTests.Verify(code.Contains("stage.PointerEntered +=") && code.Contains("UIElement.PointerMovedEvent") &&
             code.Contains("stage.PointerExited +=") && code.Contains("overlay.OpacityTransition") &&
             Regex.IsMatch(code, @"bool show = PlayerControlsVisibility\.ShouldShow\(playerRunning, lastPlayerActivity, Environment\.TickCount64, interacting\);") &&
@@ -559,6 +568,7 @@ internal static class WiringTests
         StateTests.Verify(code.Contains("!C<ToggleSwitch>(\"WatchHistorySync\").IsOn") && services.Contains("=> client.RecordWatchStartAsync("),
             "the switch still controls authenticated watch reporting");
         StateTests.Verify(code.Contains("watchProgress.Observe(") && code.Contains("TryRecordWatchProgressAsync(") &&
+            code.Contains("playback.RememberPosition(active, position);") && code.Contains("collect: report") &&
             services.Contains("=> client.RecordWatchProgressAsync("),
             "advancing native clock reports watch progress through the authenticated account client");
         var userSeek = Regex.Match(code, @"private void SetUserPlaybackPosition\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;
@@ -570,8 +580,10 @@ internal static class WiringTests
             code.Contains("BindWatchSeekSource(source);") && code.Contains("BindWatchSeekSource(null);"),
             "scrub, keyboard seek and replay gate watch samples before setting Position and accept completion only from the current source");
         var closeDrain = Regex.Match(code, @"private async Task FinishWindowCloseAsync\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;
+        var watchDrain = Regex.Match(code, @"private async Task FlushWatchProgressAsync\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;
         StateTests.Verify(code.Contains("new CancellationTokenSource(TimeSpan.FromMilliseconds(1500))") &&
-            Regex.IsMatch(closeDrain, @"pending\.WaitAsync\(budget\.Token\)[\s\S]*?SendPendingWatchProgress\(final: true\)[\s\S]*?remaining\.WaitAsync\(budget\.Token\)") &&
+            closeDrain.Contains("await FlushWatchProgressAsync(budget.Token);") &&
+            Regex.IsMatch(watchDrain, @"start\.WaitAsync\(deadline\)[\s\S]*?pending\.WaitAsync\(deadline\)[\s\S]*?SendPendingWatchProgress\(final: true\)[\s\S]*?remaining\.WaitAsync\(deadline\)") &&
             code.Contains("watchProgress.DrainAsync(final,"),
             "close waits for an in-flight checkpoint and a final multi-range drain under the same 1.5 second budget");
         var closing = Regex.Match(code, @"private void OnWindowClosing\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;

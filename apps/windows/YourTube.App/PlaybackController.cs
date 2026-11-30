@@ -44,10 +44,23 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     private sealed class StreamLoadFailure(string message) : Exception(message);
 
     public HistoryVideo? Selected { get; private set; }
-    public TimeSpan? HistoryResumePosition(TimeSpan duration) =>
-        resumeHistory && view == BrowseView.History && Active is not null && Selected?.PercentWatched is int percent &&
-        percent is > 0 and < 100 && duration > TimeSpan.Zero
+    public Func<string, CancellationToken, Task<int?>>? FindRecentProgressAsync { get; init; }
+    public TimeSpan? HistoryResumePosition(TimeSpan duration)
+    {
+        if (!resumeHistory || duration <= TimeSpan.Zero || Active is null || Selected is not { } video) return null;
+        if (resumePositions.TryGetValue(video.VideoId, out var position))
+            return position > TimeSpan.Zero && position < duration ? position : null;
+        return (video.PercentWatched ?? recentProgress) is int percent && percent is > 0 and < 100
             ? duration * (percent / 100.0) : null;
+    }
+
+    public void RememberPosition(T source, TimeSpan position)
+    {
+        if (!ReferenceEquals(source, Active) || Selected is not { } video || position < TimeSpan.Zero) return;
+        if (!resumePositions.ContainsKey(video.VideoId) && resumePositions.Count >= 256)
+            resumePositions.Remove(resumePositions.Keys.First());
+        resumePositions[video.VideoId] = position;
+    }
     public T? Active { get; private set; }
     public bool Busy { get; private set; }
     public PlaybackTiming? StartupTiming { get; private set; }
@@ -62,14 +75,18 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     private IReadOnlyList<HistoryVideo> feed = [];
     private bool eligible;
     private bool resumeHistory;
+    private int? recentProgress;
+    private readonly Dictionary<string, TimeSpan> resumePositions = new(StringComparer.Ordinal);
     private bool disposed;
     private long generation;
     private CancellationTokenSource? cancellation;
     private CancellationTokenSource? qualityCancellation;
+    private T? qualityCandidate;
 
     public void SetContext(bool eligible, object? account, BrowseView view, IReadOnlyList<HistoryVideo> feed)
     {
         if (disposed) return;
+        if (!ReferenceEquals(this.account, account) || account is null) resumePositions.Clear();
         if (!eligible || !ReferenceEquals(this.account, account) || this.view != view ||
             (!ReferenceEquals(this.feed, feed) && !IsFeedAppend(feed))) Back();
         this.eligible = eligible && account is not null && view != BrowseView.Settings;
@@ -91,7 +108,7 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     {
         if (!CanSelect(video)) return;
         Stop();
-        Selected = video; Busy = true; Error = null; resumeHistory = resume;
+        Selected = video; Busy = true; Error = null; resumeHistory = resume; recentProgress = null;
         var timing = StartupTiming = startTiming();
         cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
@@ -100,9 +117,21 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
         try
         {
             token.ThrowIfCancellationRequested();
-            var resource = await create(video.VideoId, token, timing);
-            if (id != generation || !CanSelect(video)) { resource.Dispose(); return; }
-            Active = resource;
+            // Run the optional selected-account lookup alongside the credential-free resolver.
+            var loading = create(video.VideoId, token, timing);
+            var progress = resume && view != BrowseView.History && video.PercentWatched is null &&
+                !resumePositions.ContainsKey(video.VideoId) ? FindRecentProgressAsync?.Invoke(video.VideoId, token) : null;
+            T? resource = await loading;
+            try
+            {
+                if (id != generation || !CanSelect(video)) return;
+                var percent = progress is null ? null : await progress.WaitAsync(token);
+                if (id != generation || !CanSelect(video)) return;
+                recentProgress = percent;
+                Active = resource;
+                resource = null;
+            }
+            finally { resource?.Dispose(); }
         }
         catch (Exception error)
         {
@@ -139,18 +168,23 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
         qualityCancellation = pending;
         QualityError = null;
         var oldCancellation = cancellation;
-        T? candidate = null;
+        T? prepared = null;
+        bool accepted = false;
         bool OwnsSwitch() => id == generation && ReferenceEquals(qualityCancellation, pending) && ReferenceEquals(Active, expected);
         try
         {
             Changed?.Invoke();
             if (!OwnsSwitch()) return;
             var operation = deadline.Token;
-            candidate = await prepare(expected, height, token, operation);
-            if (ReferenceEquals(candidate, expected)) candidate = null;
+            prepared = await prepare(expected, height, token, operation);
+            if (ReferenceEquals(prepared, expected)) prepared = null;
             if (!OwnsSwitch()) return;
             operation.ThrowIfCancellationRequested();
-            if (candidate is null) throw new InvalidOperationException();
+            if (prepared is null) throw new InvalidOperationException();
+            // Confirmation may attach and start this source before accepting it. Let Stop
+            // retire it synchronously rather than waiting for that continuation to unwind.
+            var candidate = qualityCandidate = prepared;
+            prepared = null;
             await confirm(expected, candidate, operation, () =>
             {
                 if (!OwnsSwitch()) throw new OperationCanceledException();
@@ -161,18 +195,14 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
                 qualityCancellation = null;
                 Active = candidate;
                 QualityHeight = height;
-                candidate = null;
+                qualityCandidate = null;
+                accepted = true;
             });
-            if (candidate is not null) throw new InvalidOperationException();
+            if (!accepted) throw new InvalidOperationException();
         }
         catch (QualityRollbackException)
         {
-            try { candidate?.Dispose(); }
-            finally
-            {
-                candidate = null;
-                if (OwnsSwitch()) Fail(expected);
-            }
+            if (OwnsSwitch()) Fail(expected);
             return;
         }
         catch (Exception)
@@ -182,14 +212,19 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
         }
         finally
         {
-            try { candidate?.Dispose(); }
+            try { prepared?.Dispose(); }
             finally
             {
                 if (OwnsSwitch())
                 {
                     qualityCancellation = null;
-                    try { Cancel(pending); }
-                    finally { if (id == generation && !QualityBusy) Changed?.Invoke(); }
+                    var abandoned = qualityCandidate; qualityCandidate = null;
+                    try { abandoned?.Dispose(); }
+                    finally
+                    {
+                        try { Cancel(pending); }
+                        finally { if (id == generation && !QualityBusy) Changed?.Invoke(); }
+                    }
                 }
             }
         }
@@ -213,7 +248,7 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
         Stop(); Busy = false;
         if (historyResume) resumeHistory = false;
         Error = historyResume
-            ? "Couldn’t resume from History. Retry to start from the beginning, or open YouTube."
+            ? "Couldn’t resume playback. Retry to start from the beginning, or open YouTube."
             : "Playback stopped or its source expired. Retry to request a fresh source, or open YouTube.";
         Changed?.Invoke();
     }
@@ -222,13 +257,18 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
         generation++;
         var pending = cancellation; cancellation = null;
         var switching = qualityCancellation; qualityCancellation = null;
+        var candidate = qualityCandidate; qualityCandidate = null;
         var old = Active; Active = null;
         QualityHeight = null; QualityError = null;
         try { old?.Dispose(); }
         finally
         {
-            try { Cancel(switching); }
-            finally { Cancel(pending); }
+            try { candidate?.Dispose(); }
+            finally
+            {
+                try { Cancel(switching); }
+                finally { Cancel(pending); }
+            }
         }
     }
     private static void Cancel(CancellationTokenSource? source)
@@ -236,6 +276,13 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
         try { source?.Cancel(); }
         finally { source?.Dispose(); }
     }
+    // Keep the selected card (and its History reporting owner) until the close drain ends.
+    public void StopForClose()
+    {
+        Stop(); Busy = false;
+        Changed?.Invoke();
+    }
+
     public void Back()
     {
         var notify = Selected is not null || Active is not null || Busy || Error is not null;
@@ -245,6 +292,6 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; eligible = false; Back(); feed = []; account = null; Changed = null;
+        disposed = true; eligible = false; Back(); feed = []; resumePositions.Clear(); account = null; Changed = null;
     }
 }

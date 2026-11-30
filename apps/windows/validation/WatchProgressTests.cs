@@ -6,6 +6,12 @@ internal static class WatchProgressTests
     {
         SeparateRangesCheckpointInOrder();
         WaitForCurrentSourceSeeks();
+        PausedCloseOnlySavesSettledPlayback();
+        ClosingAtTwoFortyFlushesTheTail();
+        var local = new WatchProgress();
+        local.Observe(At(159), At(1020), 0, 1, collect: false);
+        StateTests.Verify(local.Observe(At(160), At(1020), 1000, 1, collect: false) == At(159) &&
+            local.Take(final: true) is null, "local resume observes clock movement without queuing history writes when disabled");
         DrainWhilePausingAsync().GetAwaiter().GetResult();
         var tracker = new WatchProgress();
         var duration = At(180);
@@ -35,6 +41,45 @@ internal static class WatchProgressTests
         tracker.Reset();
         StateTests.Verify(tracker.Take(final: true) is null, "retiring a playback discards its pending range");
         Console.WriteLine("PASS: watched ranges checkpoint and flush without crossing seeks, handoffs or playback lifetimes.");
+    }
+
+    private static void PausedCloseOnlySavesSettledPlayback()
+    {
+        var tracker = new WatchProgress();
+        var source = new object();
+        var duration = At(180);
+        tracker.SourceChanged(source);
+        tracker.Observe(At(10), duration, 0, 1);
+        StateTests.Verify(tracker.SettledPosition(source, At(10), duration) is null, "startup position without playback is not saved");
+        tracker.Observe(At(11), duration, 1000, 1);
+        tracker.BreakSegment(); // Paused clock is no longer being sampled as watched time.
+        tracker.BeginSeek();
+        tracker.CompleteSeek(new object());
+        StateTests.Verify(tracker.SettledPosition(source, At(90), duration) is null, "a stale callback cannot settle the outstanding seek at X");
+        tracker.CompleteSeek(source);
+        StateTests.Verify(tracker.SettledPosition(source, At(90), duration) == At(90) &&
+            tracker.Take(final: true) == (At(10), At(11)) && tracker.Take(final: true) is null,
+            "paused X saves the settled native clock without crediting the seek gap as watched");
+        StateTests.Verify(tracker.SettledPosition(source, duration, duration) == TimeSpan.Zero,
+            "a terminal clock suppresses a stale partial even if X arrives before the native end callback");
+        tracker.MarkEnded(source);
+        StateTests.Verify(tracker.SettledPosition(source, At(179), duration) is null, "the ended clock cannot overwrite completion with partial progress");
+        tracker.SourceChanged(new object());
+        StateTests.Verify(tracker.SettledPosition(source, At(90), duration) is null, "retired sources cannot supply a close position");
+        Console.WriteLine("PASS: paused close captures only settled partial playback and queues no watched range for a seek.");
+    }
+
+    private static void ClosingAtTwoFortyFlushesTheTail()
+    {
+        var tracker = new WatchProgress();
+        for (int second = 0; second <= 160; second++)
+        {
+            tracker.Observe(At(second), At(1020), second * 1000, 1);
+            if (second > 0 && second % 15 == 0)
+                StateTests.Verify(tracker.Take(final: false) == (At(second - 15), At(second)), "regular checkpoints cover 15 seconds each");
+        }
+        StateTests.Verify(tracker.Take(final: false) is null && tracker.Take(final: true) == (At(150), At(160)) &&
+            tracker.Take(final: true) is null, "closing at 2:40 sends the remaining range through 2:40 once");
     }
 
     private static void SeparateRangesCheckpointInOrder()

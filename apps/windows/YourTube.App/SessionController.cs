@@ -60,8 +60,11 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
     private readonly RequestEpoch epoch = new();
     private YouTubeSession? session;
     private readonly SemaphoreSlim watchGate = new(1);
+    private readonly SemaphoreSlim refreshGate = new(1);
     private readonly HashSet<string> consumedCursors = new(StringComparer.Ordinal);
+    private bool subscriptionProgressAttempted;
     private IReadOnlyDictionary<string, int>? subscriptionProgress;
+    private (long Epoch, Task<IReadOnlyDictionary<string, int>?> Result)? resumeLookup;
 
     public async Task InitializeAsync()
     {
@@ -69,15 +72,13 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
         epoch.Commit(op.Id, () => { ClearPrivateState(); Busy = true; Phase = SessionPhase.Restoring; Status = "Restoring your session…"; Changed?.Invoke(); });
         try
         {
-            var token = store.Load();
-            if (string.IsNullOrEmpty(token))
+            var restored = await EnsureFreshAsync(op, restore: true);
+            if (restored is null)
             {
                 epoch.Commit(op.Id, () => { Phase = SessionPhase.SignedOut; Status = "Sign in to load your YouTube feeds."; });
                 return;
             }
-            var restored = await api.RefreshSessionAsync(token, op.Token);
-            if (!epoch.Commit(op.Id, () => CommitRefresh(token, restored))) return;
-            restored = await EnsureFreshAsync(restored, op);
+            restored = await EnsureFreshAsync(op);
             if (restored is null) return;
             var accounts = await api.GetAccountsAsync(restored, op.Token);
             YouTubeAccount? remembered = null;
@@ -130,7 +131,9 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
     }
     private void ClearFeed()
     {
+        subscriptionProgressAttempted = false;
         subscriptionProgress = null;
+        resumeLookup = null;
         Channels = []; HomeShelves = []; SelectedSubscriptionChannel = null;
         ClearVideoPage();
     }
@@ -153,7 +156,7 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
             if (!epoch.Commit(op.Id, () => { Authorization = authorization; Status = "Enter this code on the activation page. Waiting for your authorization…"; Changed?.Invoke(); })) return;
             var signedIn = await api.CompleteSignInAsync(authorization, op.Token);
             if (!epoch.Commit(op.Id, () => { store.Save(signedIn.RefreshToken); session = signedIn; Authorization = null; })) return;
-            signedIn = await EnsureFreshAsync(signedIn, op);
+            signedIn = await EnsureFreshAsync(op);
             if (signedIn is null) return;
             var accounts = await api.GetAccountsAsync(signedIn, op.Token);
             epoch.Commit(op.Id, () => { Accounts = accounts; Phase = SessionPhase.SignedIn; Status = accounts.Count == 0 ? "No accounts returned. Sign out to try another login." : "Choose an account to load Home."; });
@@ -232,7 +235,11 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
             continuation = append ? Continuation : null;
             if (view == BrowseView.Subscriptions)
             {
-                if (!append && !changingSubscription) subscriptionProgress = null;
+                if (!append && !changingSubscription)
+                {
+                    subscriptionProgressAttempted = false;
+                    subscriptionProgress = null;
+                }
                 progress = subscriptionProgress;
             }
             var label = view switch { BrowseView.Home => "Home videos", BrowseView.Subscriptions => "subscriptions", _ => "history" };
@@ -242,7 +249,7 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
         try
         {
             if (captured is null) return;
-            captured = await EnsureFreshAsync(captured, op);
+            captured = await EnsureFreshAsync(op);
             if (captured is null) return;
             if (view == BrowseView.Home)
             {
@@ -267,9 +274,15 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
                 op.Token.ThrowIfCancellationRequested();
                 if (progress is null && subscriptions.Videos.Any(video => video.PercentWatched is null))
                 {
-                    // Reserve this visit's lookup before awaiting; a channel change may cancel it.
-                    if (!epoch.Commit(op.Id, () => subscriptionProgress = new Dictionary<string, int>())) return;
-                    progress = await ReadSubscriptionProgressAsync(captured, account, op.Token);
+                    // Reserve the visit's prefetch separately from its result. A failed
+                    // or canceled prefetch can be retried only by explicit playback.
+                    bool prefetch = false;
+                    if (!epoch.Commit(op.Id, () =>
+                    {
+                        prefetch = !subscriptionProgressAttempted;
+                        subscriptionProgressAttempted = true;
+                    })) return;
+                    if (prefetch) progress = await ReadRecentProgressAsync(captured, account, op.Token);
                 }
                 epoch.Commit(op.Id, () =>
                 {
@@ -301,23 +314,57 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
         finally { if (restoring is null) Finish(op.Id); }
     }
 
-    private async Task<IReadOnlyDictionary<string, int>> ReadSubscriptionProgressAsync(
-        YouTubeSession captured, YouTubeAccount account, CancellationToken cancellationToken)
+    public async Task<int?> FindRecentProgressAsync(string videoId, CancellationToken cancellationToken)
     {
-        // This optional lookup must not hold the subscription grid behind a full History timeout.
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        budget.CancelAfter(TimeSpan.FromSeconds(2));
-        var progress = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (cancellationToken.IsCancellationRequested || !CanPlayFeed || SelectedAccount is not { } account || session is not { } captured) return null;
+        if (View == BrowseView.Subscriptions && subscriptionProgress is { } progress)
+            return progress.TryGetValue(videoId, out var supplied) ? supplied : null;
+        var op = epoch.Snapshot();
+        // Share in-flight work and successful pages, but allow a later selection to retry failures.
+        var lookup = resumeLookup is { } existing && existing.Epoch == op.Id &&
+            (!existing.Result.IsCompleted || existing.Result is { IsCompletedSuccessfully: true, Result: not null })
+            ? existing.Result : ReadRecentProgressAsync(captured, account, op.Token, refreshEpoch: op.Id);
+        resumeLookup = (op.Id, lookup);
         try
         {
-            budget.Token.ThrowIfCancellationRequested();
-            var history = await api.GetHistoryAsync(captured, account, null, budget.Token).WaitAsync(budget.Token);
+            var recent = await lookup.WaitAsync(cancellationToken);
+            return !cancellationToken.IsCancellationRequested && !op.Token.IsCancellationRequested && ReferenceEquals(account, SelectedAccount) &&
+                recent is not null && recent.TryGetValue(videoId, out var percent)
+                ? percent : null;
+        }
+        catch (OperationCanceledException) { return null; }
+    }
+
+    private async Task<IReadOnlyDictionary<string, int>?> ReadRecentProgressAsync(
+        YouTubeSession captured, YouTubeAccount account, CancellationToken cancellationToken, long? refreshEpoch = null)
+    {
+        // Optional progress must not hold the feed or playback behind a full History timeout.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(TimeSpan.FromSeconds(2));
+        var token = budget.Token;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (refreshEpoch is long id)
+            {
+                // Subscription feeds already obtained a fresh session. A standalone resume
+                // lookup must fit both refresh and History into the same deadline.
+                var fresh = await EnsureFreshAsync((id, token)).WaitAsync(token);
+                token.ThrowIfCancellationRequested();
+                if (fresh is null || !ReferenceEquals(account, SelectedAccount)) return null;
+                captured = fresh;
+            }
+            var history = await api.GetHistoryAsync(captured, account, null, token).WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            var progress = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var video in history.Videos)
                 if (video.PercentWatched is int percent) progress.TryAdd(video.VideoId, percent);
+            return progress;
         }
         catch (YouTubeException) { } // The feed succeeded; missing progress is still unknown.
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
-        return progress;
+        catch (Exception) when (refreshEpoch is not null && !cancellationToken.IsCancellationRequested) { } // Optional refresh can also fail in the vault.
+        return null;
     }
 
     private bool UpdateVideos(IReadOnlyList<HistoryVideo> page, bool append)
@@ -383,9 +430,9 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
             await watchGate.WaitAsync(deadline.Token);
             entered = true;
             deadline.Token.ThrowIfCancellationRequested();
-            if (!IsCurrent() || session is not { } current) return null;
+            if (!IsCurrent() || session is null) return null;
             preparingAccount = true;
-            var fresh = await EnsureFreshAsync(current, (op.Id, deadline.Token));
+            var fresh = await EnsureFreshAsync((op.Id, deadline.Token));
             deadline.Token.ThrowIfCancellationRequested();
             if (fresh is null || !IsCurrent()) return null;
             preparingAccount = false;
@@ -400,12 +447,34 @@ internal sealed class SessionController(IYouTubeApi api, ITokenStore store, stri
         finally { if (entered) watchGate.Release(); }
     }
 
-    private async Task<YouTubeSession?> EnsureFreshAsync(YouTubeSession current, (long Id, CancellationToken Token) op)
+    private async Task<YouTubeSession?> EnsureFreshAsync((long Id, CancellationToken Token) op, bool restore = false)
     {
-        if (current.ExpiresAt > UtcNow().AddSeconds(60)) return current;
-        var fresh = await api.RefreshSessionAsync(current.RefreshToken, op.Token);
-        op.Token.ThrowIfCancellationRequested();
-        return epoch.Commit(op.Id, () => CommitRefresh(current.RefreshToken, fresh)) ? fresh : null;
+        await refreshGate.WaitAsync(op.Token);
+        try
+        {
+            // Read after admission: another operation may already have rotated the token.
+            YouTubeSession? current = null;
+            string? token = null;
+            if (!epoch.Commit(op.Id, () =>
+            {
+                op.Token.ThrowIfCancellationRequested();
+                current = session;
+                token = restore ? store.Load() : current?.RefreshToken;
+            })) return null;
+            op.Token.ThrowIfCancellationRequested();
+            if (!restore && current is not null && current.ExpiresAt > UtcNow().AddSeconds(60)) return current;
+            if (string.IsNullOrEmpty(token)) return null;
+
+            // Keep the gate until the transport actually settles, even if an optional
+            // caller has already stopped waiting on its own deadline.
+            var fresh = await api.RefreshSessionAsync(token, op.Token);
+            return epoch.Commit(op.Id, () =>
+            {
+                op.Token.ThrowIfCancellationRequested();
+                CommitRefresh(token, fresh);
+            }) ? fresh : null;
+        }
+        finally { refreshGate.Release(); }
     }
 
     public void SignOut()

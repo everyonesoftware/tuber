@@ -42,7 +42,10 @@ internal sealed partial class MainWindow : Window
     private HistoryVideo? watchSelection;
     private readonly WatchProgress watchProgress = new();
     private YouTubeClient.WatchRecord? watchRecord;
+    private Task? watchStart;
     private Task? watchProgressWrite;
+    private bool closingTheater;
+    private CancellationToken theaterWatchDeadline;
     private bool drainingWindowWatch;
     private CancellationToken windowWatchDeadline;
     private bool allowWindowClose;
@@ -121,14 +124,17 @@ internal sealed partial class MainWindow : Window
         var theater = C<MediaPlayerElement>("TheaterPlayer");
         playback = new PlaybackController<NativePlaybackSession>((id, ct, timing) => playbackResolver.ResolveAsync(id, ct, timing),
             async (media, ct, timing) => new NativePlaybackSession(await NativePlaybackSource.CreateAsync(playbackResolver, media, ct, timing, startupAutoHeight), theater),
-            StartStartupTiming);
+            StartStartupTiming)
+        {
+            FindRecentProgressAsync = (id, ct) => controller?.FindRecentProgressAsync(id, ct) ?? Task.FromResult<int?>(null)
+        };
         playback.Changed += RenderPlayback;
         WirePlayerOverlay();
         WirePlaybackProgress();
         WirePlaybackDownload();
         WireDownloads();
-        C<Button>("PlayerCloseButton").Click += (_, _) => CloseVideo();
-        C<Button>("PlayerRetryButton").Click += async (_, _) => { SyncPlaybackContext(); await playback.RetryAsync(); };
+        C<Button>("PlayerCloseButton").Click += async (_, _) => await CloseVideoAsync();
+        C<Button>("PlayerRetryButton").Click += async (_, _) => { if (!closingTheater && !playerFlyoutsClosing) { SyncPlaybackContext(); await playback.RetryAsync(); } };
         C<Button>("PlayerOpenYouTubeButton").Click += async (_, _) =>
         {
             SyncPlaybackContext();
@@ -623,16 +629,39 @@ internal sealed partial class MainWindow : Window
 
     private async Task OpenVideoAsync(HistoryVideo video)
     {
+        if (closingTheater || playerFlyoutsClosing) return;
         SyncPlaybackContext();
         if (closed || settingsVisible || downloadsVisible || controller is not { CanPlayFeed: true } ||
             !PlaybackFeed.Any(v => ReferenceEquals(v, video))) return;
         await playback.SelectAsync(video);
     }
 
-    private void CloseVideo()
+    private async Task CloseVideoAsync()
     {
-        if (closed || playback.Selected is null) return;
+        if (closed || closingTheater || playerFlyoutsClosing || playback.Selected is not { } selected) return;
         var origin = libraryOrigin;
+        // Quality preparation disables transport commands, but the old source still owns the position.
+        if (playback.Active is { IsOpened: true, StartingFromPosition: false, HasFailed: false } active)
+            NativePlaybackSource.Attempt(() =>
+            {
+                var view = active.Player.PlaybackSession;
+                if (view.PlaybackState == MediaPlaybackState.Paused)
+                {
+                    if (watchProgress.SettledPosition(active, view.Position, view.NaturalDuration) is { } position)
+                        playback.RememberPosition(active, position);
+                }
+                else if (!playback.QualityBusy) ObserveWatchProgress(view);
+            });
+        using var budget = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
+        closingTheater = true;
+        theaterWatchDeadline = budget.Token;
+        try
+        {
+            playback.StopForClose();
+            await FlushWatchProgressAsync(budget.Token);
+        }
+        finally { theaterWatchDeadline = default; closingTheater = false; }
+        if (closed || playerFlyoutsClosing || !ReferenceEquals(playback.Selected, selected)) return;
         playback.Back();
         RestoreLibraryFocus(origin);
     }
@@ -664,6 +693,13 @@ internal sealed partial class MainWindow : Window
             boundSession = source;
             playback.StartupTiming?.ObserveStartupClock(null);
             BindWatchSeekSource(source);
+            if (source is { } endedSource) endedSource.Ended += () =>
+            {
+                if (closed || !ReferenceEquals(playback.Active, endedSource)) return;
+                watchProgress.MarkEnded(endedSource);
+                playback.RememberPosition(endedSource, TimeSpan.Zero);
+                SendPendingWatchProgress(final: true);
+            };
             playerTapFade?.Stop();
             HidePlayerFlyouts(retireItems: true);
             PlayerDownloadFlyout.Hide();
@@ -758,7 +794,7 @@ internal sealed partial class MainWindow : Window
 
     private async Task StartPlaybackFromHistoryAsync(NativePlaybackSession active, TimeSpan resumePosition)
     {
-        bool OwnsStartup() => !closed && !drainingWindowWatch && ReferenceEquals(playback.Active, active);
+        bool OwnsStartup() => !closed && !closingTheater && !playerFlyoutsClosing && ReferenceEquals(playback.Active, active);
         try
         {
             if (!await active.StartFromPositionAsync(resumePosition, OwnsStartup) && OwnsStartup())
@@ -768,7 +804,7 @@ internal sealed partial class MainWindow : Window
         if (OwnsStartup() && !active.HasFailed) RenderPlayback();
     }
 
-    private NativePlaybackSession? InteractivePlayer => !closed && !playerFlyoutsClosing && !settingsVisible && !playback.QualityBusy &&
+    private NativePlaybackSession? InteractivePlayer => !closed && !playerFlyoutsClosing && !closingTheater && !settingsVisible && !playback.QualityBusy &&
         playback.Active is { IsOpened: true, StartingFromPosition: false, HasFailed: false } active ? active : null;
 
     private void WirePlayerOverlay()
@@ -1256,7 +1292,8 @@ internal sealed partial class MainWindow : Window
     {
         unbindWatchSeek?.Invoke();
         unbindWatchSeek = null;
-        watchProgress.SourceChanged(source);
+        // Only a committed quality handoff brings an already-open native source here.
+        watchProgress.SourceChanged(source, preserveAdvancement: source is { IsOpened: true });
     }
 
     private void SetUserPlaybackPosition(NativePlaybackSession active, MediaPlaybackSession view, TimeSpan target)
@@ -1422,9 +1459,8 @@ internal sealed partial class MainWindow : Window
 
     private void ObserveWatchProgress(MediaPlaybackSession view)
     {
-        if (drainingWindowWatch || !C<ToggleSwitch>("WatchHistorySync").IsOn || playback.Busy || playback.QualityBusy || seekPointer is not null ||
-            watchSelection is not { } video ||
-            controller is not { Busy: false, SelectedAccount: { } account } current)
+        if (closingTheater || drainingWindowWatch || playback.Busy || playback.QualityBusy || seekPointer is not null ||
+            playback.Active is not { StartingFromPosition: false } active)
         {
             watchProgress.BreakSegment();
             return;
@@ -1437,7 +1473,11 @@ internal sealed partial class MainWindow : Window
             return;
         }
         var duration = view.NaturalDuration;
-        if (watchProgress.Observe(view.Position, duration, Environment.TickCount64, view.PlaybackRate) is not { } prior) return;
+        var position = view.Position;
+        var report = C<ToggleSwitch>("WatchHistorySync").IsOn;
+        if (watchProgress.Observe(position, duration, Environment.TickCount64, view.PlaybackRate, collect: report) is not { } prior) return;
+        playback.RememberPosition(active, position);
+        if (!report || watchSelection is not { } video || controller is not { Busy: false, SelectedAccount: { } account } current) return;
         if (watchAttempted)
         {
             SendPendingWatchProgress(final: false);
@@ -1445,7 +1485,7 @@ internal sealed partial class MainWindow : Window
         }
         watchAttempted = true;
         var request = watchRequest = new CancellationTokenSource();
-        _ = SendWatchStartAsync(current, account, video, duration, prior, ++watchStatusGeneration, request.Token);
+        watchStart = SendWatchStartAsync(current, account, video, duration, prior, ++watchStatusGeneration, request.Token);
     }
 
     private void CancelWatchRequest()
@@ -1453,6 +1493,7 @@ internal sealed partial class MainWindow : Window
         var request = watchRequest;
         watchRequest = null;
         watchRecord = null;
+        watchStart = null;
         watchProgressWrite = null;
         watchProgress.Reset();
         request?.Cancel();
@@ -1470,7 +1511,7 @@ internal sealed partial class MainWindow : Window
     {
         if (compareWatchLookups || !C<ToggleSwitch>("WatchHistorySync").IsOn ||
             watchRecord is not { } record || watchRequest is not { } request || controller is not { Busy: false, SelectedAccount: { } account } current ||
-            windowWatchDeadline.IsCancellationRequested || !watchProgress.CanTake(final)) return;
+            windowWatchDeadline.IsCancellationRequested || theaterWatchDeadline.IsCancellationRequested || !watchProgress.CanTake(final)) return;
         if (watchProgressWrite is { IsCompleted: false })
         {
             if (final) watchProgress.FlushAfterCurrentWrite();
@@ -1485,10 +1526,11 @@ internal sealed partial class MainWindow : Window
     private async Task<bool> SendWatchProgressAsync(SessionController current, YouTubeAccount account, YouTubeClient.WatchRecord record,
         (TimeSpan Start, TimeSpan End) range, long generation, CancellationToken token)
     {
-        if (windowWatchDeadline.IsCancellationRequested) return false;
-        using var deadline = drainingWindowWatch ? CancellationTokenSource.CreateLinkedTokenSource(token, windowWatchDeadline) : null;
+        if (windowWatchDeadline.IsCancellationRequested || theaterWatchDeadline.IsCancellationRequested) return false;
+        using var deadline = drainingWindowWatch || closingTheater
+            ? CancellationTokenSource.CreateLinkedTokenSource(token, windowWatchDeadline, theaterWatchDeadline) : null;
         var result = await current.TryRecordWatchProgressAsync(account, record, range.Start, range.End, deadline?.Token ?? token);
-        if (closed || token.IsCancellationRequested || windowWatchDeadline.IsCancellationRequested || generation != watchStatusGeneration ||
+        if (closed || token.IsCancellationRequested || windowWatchDeadline.IsCancellationRequested || theaterWatchDeadline.IsCancellationRequested || generation != watchStatusGeneration ||
             !ReferenceEquals(account, current.SelectedAccount) || result is null) return false;
         C<TextBlock>("WatchHistoryStatus").Text = result == "watch_progress_sent"
             ? "Playback progress sent. Check YouTube History to confirm it was saved."
@@ -1509,6 +1551,7 @@ internal sealed partial class MainWindow : Window
         var transfer = downloadTransfer;
         RetirePlaybackDownload(closing: true);
         if (transfer is not { IsCompleted: false } &&
+            watchStart is not { IsCompleted: false } &&
             (watchRecord is null || (watchProgressWrite is not { IsCompleted: false } && !watchProgress.CanTake(final: true)))) return;
         // Cancel synchronously and finish outside the native Closing callback.
         var budget = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
@@ -1527,14 +1570,8 @@ internal sealed partial class MainWindow : Window
         var exportDrain = DrainClosingExportAsync(transfer);
         try
         {
-            if (watchProgressWrite is { IsCompleted: false } pending) await pending.WaitAsync(budget.Token);
-            if (!closed && watchRecord is not null)
-            {
-                SendPendingWatchProgress(final: true);
-                if (watchProgressWrite is { IsCompleted: false } remaining) await remaining.WaitAsync(budget.Token);
-            }
+            await FlushWatchProgressAsync(budget.Token);
         }
-        catch (OperationCanceledException) { }
         finally
         {
             try
@@ -1547,6 +1584,22 @@ internal sealed partial class MainWindow : Window
                 if (!closed) Close();
             }
         }
+    }
+
+    private async Task FlushWatchProgressAsync(CancellationToken deadline)
+    {
+        var owner = watchRequest;
+        if (owner is null || compareWatchLookups) return;
+        try
+        {
+            if (watchStart is { IsCompleted: false } start) await start.WaitAsync(deadline);
+            if (closed || !ReferenceEquals(owner, watchRequest)) return;
+            if (watchProgressWrite is { IsCompleted: false } pending) await pending.WaitAsync(deadline);
+            if (closed || deadline.IsCancellationRequested || !ReferenceEquals(owner, watchRequest)) return;
+            SendPendingWatchProgress(final: true);
+            if (watchProgressWrite is { IsCompleted: false } remaining) await remaining.WaitAsync(deadline);
+        }
+        catch (OperationCanceledException) { }
     }
 
     private static async Task DrainClosingExportAsync(Task? transfer)
