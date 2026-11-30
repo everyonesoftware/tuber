@@ -358,9 +358,9 @@
               </Canvas>
               <Border x:Name="PlayerSeekHitArea" Background="Transparent" ManipulationMode="None" AutomationProperties.AccessibilityView="Raw"/>
             </Grid>
-            <Grid ColumnSpacing="4">
+            <Grid x:Name="PlayerTransportRow" ColumnSpacing="10">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <Grid ColumnSpacing="4">
+              <Grid x:Name="PlayerLeadingControls" ColumnSpacing="10">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Button x:Name="PlayerPlay" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Play" AutomationProperties.Name="Play"><FontIcon Glyph="&#xE768;" FontSize="18"/></Button>
                 <StackPanel x:Name="PlayerVolumeGroup" Grid.Column="1" Orientation="Horizontal">
@@ -379,7 +379,7 @@
                   <TextBlock.RenderTransform><TranslateTransform X="-78"/></TextBlock.RenderTransform>
                 </TextBlock>
               </Grid>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+              <StackPanel x:Name="PlayerTrailingControls" Grid.Column="1" Orientation="Horizontal" Spacing="10">
                 <Button x:Name="PlayerDownloadButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Download video" AutomationProperties.Name="Download video">
                   <FontIcon Glyph="&#xE896;" FontSize="18"/>
                   <Button.Flyout><Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterStyle="{StaticResource DownloadFormatsPresenter}"/></Button.Flyout>

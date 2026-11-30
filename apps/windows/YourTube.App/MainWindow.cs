@@ -960,6 +960,11 @@ internal sealed partial class MainWindow : Window
     private void ResizePlayerTransport(double stageWidth)
     {
         if (stageWidth <= 0) return;
+        // Give the time label room even when the full-width volume slider is revealed.
+        var spacing = stageWidth < 460 ? 4d : 10d;
+        C<Grid>("PlayerTransportRow").ColumnSpacing = spacing;
+        C<Grid>("PlayerLeadingControls").ColumnSpacing = spacing;
+        C<StackPanel>("PlayerTrailingControls").Spacing = spacing;
         bool compact = stageWidth < 420;
         var slotWidth = compact ? 48d : 78d;
         var slot = C<Grid>("PlayerVolumeSlot");

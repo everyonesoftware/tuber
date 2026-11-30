@@ -103,6 +103,17 @@ internal static class WiringTests
                 button.Elements().Count(child => child.Name.LocalName is "PathIcon" or "Grid") == 1 &&
                 button.Descendants().Any(child => child.Name.LocalName == "MenuFlyout" && (string?)child.Attribute("Placement") == "TopEdgeAlignedRight"))),
             "Speed, Quality and CC are icon-only sibling buttons with their own upward flyouts; no gear remains");
+        var leadingControls = Named("PlayerPlay").Parent!;
+        StateTests.Verify(Named("PlayerVolumeGroup").Parent == leadingControls && leadingControls.Parent == playerRow.Parent &&
+            (double?)leadingControls.Attribute("ColumnSpacing") >= 10 &&
+            (double?)playerRow.Attribute("Spacing") >= 10 &&
+            (double?)playerRow.Parent!.Attribute("ColumnSpacing") >= 10,
+            "both groups in the bottom playback row leave at least 10 DIPs between neighboring buttons and between the groups");
+        StateTests.Verify((string?)playerRow.Parent!.Attribute(x + "Name") == "PlayerTransportRow" &&
+            (string?)leadingControls.Attribute(x + "Name") == "PlayerLeadingControls" &&
+            (string?)playerRow.Attribute(x + "Name") == "PlayerTrailingControls" && Regex.IsMatch(code,
+                @"(?s)private void ResizePlayerTransport\(double stageWidth\).*?var spacing = stageWidth < 460 \? 4d : 10d;\s*C<Grid>\(""PlayerTransportRow""\)\.ColumnSpacing = spacing;\s*C<Grid>\(""PlayerLeadingControls""\)\.ColumnSpacing = spacing;\s*C<StackPanel>\(""PlayerTrailingControls""\)\.Spacing = spacing;.*?if \(slot.Width == slotWidth\) return;"),
+            "narrow stages keep the original spacing and the row updates even when the reserved volume slot stays the same size");
         StateTests.Verify(code.Contains("WirePlayerFlyout(PlayerFlyout(\"PlayerCaptionsButton\"), PopulateCaptionFlyout);") &&
             captionCode.Contains("playbackResolver.GetCaptionTracks(catalog)") && captionCode.Contains("Captions unavailable") &&
             captionCode.Contains("AddChoice(\"Off\", null);") && captionCode.Contains("track.IsAutomatic") &&
