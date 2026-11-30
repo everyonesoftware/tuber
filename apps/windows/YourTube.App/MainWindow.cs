@@ -235,6 +235,7 @@ internal sealed partial class MainWindow : Window
             RetirePlaybackDownload(closing: true);
             playerTapFade?.Stop();
             CancelScrub();
+            RefreshCaptionCatalog(null);
             ResetDescription(null);
             playback.Dispose();
             boundSession = null;
@@ -684,6 +685,7 @@ internal sealed partial class MainWindow : Window
         }
         C<TextBlock>("PlayerTitle").Text = source?.Media.Title ?? selected?.Title ?? "";
         C<TextBlock>("PlayerAuthor").Text = source is null ? selected?.Channel ?? "" : $"{source.Media.Author} · {source.Media.Duration:g}";
+        RefreshCaptionCatalog(showTheater ? source?.Catalog : null);
         if (!ReferenceEquals(source?.Catalog, descriptionCatalog)) ResetDescription(source?.Catalog);
         if (source is { IsOpened: true } && descriptionRequest is null)
             _ = LoadDescriptionAsync(source.Catalog, (descriptionRequest = new()).Token);
@@ -766,6 +768,7 @@ internal sealed partial class MainWindow : Window
         var theater = C<ScrollViewer>("TheaterPanel");
         theater.SizeChanged += (_, args) => ResizePlayerStage(args.NewSize.Width, args.NewSize.Height);
         stage.SizeChanged += (_, _) => HideSeekPreview();
+        C<StackPanel>("PlayerTransport").SizeChanged += (_, _) => UpdateCaptionPlacement();
         C<Button>("PlayerPlay").Click += (_, _) => TogglePlayerPlayback();
         C<Border>("PlayerVideoHitArea").Tapped += (_, args) =>
         {
@@ -1217,7 +1220,9 @@ internal sealed partial class MainWindow : Window
             var dispatcher = DispatcherQueue;
             void SeekCompleted(MediaPlaybackSession sender, object args) => dispatcher.TryEnqueue(() =>
             {
-                if (!closed && ReferenceEquals(playback.Active, active)) watchProgress.CompleteSeek(active);
+                if (closed || !ReferenceEquals(playback.Active, active)) return;
+                watchProgress.CompleteSeek(active);
+                NativePlaybackSource.Attempt(() => UpdateCaptionText(sender.Position));
             });
             view.SeekCompleted += SeekCompleted;
             unbindWatchSeek = () => NativePlaybackSource.Attempt(() => view.SeekCompleted -= SeekCompleted);
@@ -1225,6 +1230,7 @@ internal sealed partial class MainWindow : Window
         // Never infer completion from clock advancement. If events are lost or coalesced,
         // only reporting is suppressed; subsequent native transport commands still go through.
         playback.StartupTiming?.ObserveStartupClock(null);
+        ShowCaptionText(null);
         watchProgress.BeginSeek();
         view.Position = target;
     }
@@ -1286,6 +1292,7 @@ internal sealed partial class MainWindow : Window
         if (!ready)
         {
             SetPlaybackDisplayRequest(false);
+            ShowCaptionText(null);
             ResetVolumeVisibility();
             CancelScrub();
             UpdateChapterTrack();
@@ -1328,6 +1335,7 @@ internal sealed partial class MainWindow : Window
             {
                 var player = session!.Player;
                 var view = player.PlaybackSession;
+                UpdateCaptionText(view.Position);
                 playback.StartupTiming?.ObserveStartupClock(!playback.QualityBusy &&
                     view.PlaybackState == MediaPlaybackState.Playing ? view.Position : null, view.PlaybackRate);
                 ObserveWatchProgress(view);
@@ -1442,6 +1450,7 @@ internal sealed partial class MainWindow : Window
     private void OnWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (allowWindowClose) return;
+        RetireCaptionsForClose();
         if (drainingWindowWatch) { args.Cancel = true; return; }
         var transfer = downloadTransfer;
         RetirePlaybackDownload(closing: true);
@@ -1546,6 +1555,7 @@ internal sealed partial class MainWindow : Window
         var speed = new MenuFlyoutSubItem { Text = "Playback speed · " + RateLabel(active.Player.PlaybackSession.PlaybackRate) };
         flyout.Items.Add(quality);
         flyout.Items.Add(speed);
+        flyout.Items.Add(BuildCaptionMenu(active));
         AddQuality(null);
         foreach (var height in active.Catalog.Qualities.Select(q => q.Height).Distinct().OrderDescending()) AddQuality(height);
         foreach (var rate in new[] { 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2 })

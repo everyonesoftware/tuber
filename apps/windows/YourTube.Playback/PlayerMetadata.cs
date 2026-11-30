@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace YourTube.Playback;
 
-// Only the fields Theater and DASH need. No provider response or media URL is retained.
+// Read only Theater and DASH metadata and optional extras; never retain the raw player response.
 internal sealed class PlayerMetadata(string title, string author, string? description, TimeSpan duration)
 {
     internal string Title { get; } = title;
@@ -11,9 +11,10 @@ internal sealed class PlayerMetadata(string title, string author, string? descri
     internal string? Description { get; } = description;
     internal TimeSpan Duration { get; } = duration;
 
-    internal static PlayerMetadata? Read(byte[] body, string expectedId, out Storyboard? storyboard)
+    internal static PlayerMetadata? Read(byte[] body, string expectedId, out Storyboard? storyboard, out IReadOnlyList<CaptionTrack> captionTracks)
     {
         storyboard = null;
+        captionTracks = [];
         try
         {
             using var document = JsonDocument.Parse(body);
@@ -25,6 +26,7 @@ internal sealed class PlayerMetadata(string title, string author, string? descri
             storyboard = Storyboard.Read(root, expectedId);
             if (id is null || !Object(root, "playabilityStatus", out var playability) || Text(playability, "status") != "OK" ||
                 IsTrue(details, "isLiveContent") || IsTrue(details, "isLive") || IsTrue(details, "isUpcoming")) return null;
+            captionTracks = CaptionProvider.ReadTracks(root, expectedId);
             var title = Text(details, "title");
             var author = Text(details, "author");
             if (title is null || string.IsNullOrWhiteSpace(author) ||

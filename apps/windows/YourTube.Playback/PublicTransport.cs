@@ -16,6 +16,7 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
         internal string Id { get; } = id;
         internal PlayerMetadata? Latest { get; set; }
         internal Storyboard? Storyboard { get; set; }
+        internal IReadOnlyList<CaptionTrack> CaptionTracks { get; set; } = [];
         internal bool MeasuresProgress => timing?.TracksStartup == true;
         internal ProbeWindow? Window { get; private set; }
         internal ReachabilityMeter? Meter { get; } = timing?.TracksStartup == true ? new(timing) : null;
@@ -166,7 +167,7 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
     private sealed class SpeculativeBodyTooLargeException : Exception { }
     private readonly AsyncLocal<DiscoveryCapture?> discoveryCapture = new();
 
-    internal async Task<(T Result, PlayerMetadata? Metadata, Storyboard? Storyboard)> DiscoverAsync<T>(string videoId, PlaybackTiming? timing,
+    internal async Task<(T Result, PlayerMetadata? Metadata, Storyboard? Storyboard, IReadOnlyList<CaptionTrack> CaptionTracks)> DiscoverAsync<T>(string videoId, PlaybackTiming? timing,
         CancellationToken token, Func<ValueTask<T>> discover)
     {
         var previous = discoveryCapture.Value;
@@ -178,7 +179,7 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
             await capture.DrainAsync();
             token.ThrowIfCancellationRequested();
             capture.Finish();
-            return (result, capture.Latest, capture.Storyboard);
+            return (result, capture.Latest, capture.Storyboard, capture.CaptionTracks);
         }
         finally
         {
@@ -188,9 +189,11 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
     }
     internal Task<byte[]?> ReadStoryboardSheetAsync(Storyboard storyboard, int sheet, CancellationToken token) =>
         StoryboardSheet.ReadAsync(inner, storyboard, sheet, token);
+    internal Task<CaptionTimeline?> ReadCaptionAsync(Uri target, CancellationToken token) =>
+        CaptionProvider.ReadAsync(inner, target, token);
 
     internal static bool IsCdn(Uri u) => u.IsAbsoluteUri && u.Scheme == "https" && u.IsDefaultPort && u.UserInfo.Length == 0 && u.Fragment.Length == 0 && u.Host.EndsWith(".googlevideo.com", StringComparison.OrdinalIgnoreCase);
-    private static bool IsYouTube(Uri u) => u.IsAbsoluteUri && u.Scheme == "https" && u.IsDefaultPort && u.UserInfo.Length == 0 && u.Fragment.Length == 0 && u.Host is "www.youtube.com" or "youtube.com";
+    internal static bool IsYouTube(Uri u) => u.IsAbsoluteUri && u.Scheme == "https" && u.IsDefaultPort && u.UserInfo.Length == 0 && u.Fragment.Length == 0 && u.Host is "www.youtube.com" or "youtube.com";
     internal static PlaybackException Unsafe() => new("unsafe_resource", "The playback resource is not permitted.");
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -297,8 +300,9 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
                     {
                         if (capture is not null)
                         {
-                            capture.Latest = PlayerMetadata.Read(original, capture.Id, out var storyboard);
+                            capture.Latest = PlayerMetadata.Read(original, capture.Id, out var storyboard, out var captionTracks);
                             capture.Storyboard = storyboard;
+                            capture.CaptionTracks = captionTracks;
                         }
                         bytes = PlayerStreamFilter.Filter(original, capture?.MeasuresProgress == true, capture is not null,
                             out var candidates, out var probes, out var fallback, out var repeatedFormatEntries);

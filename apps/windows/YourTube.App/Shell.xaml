@@ -263,6 +263,12 @@
             <FontIcon x:Name="PlayerTapIcon" FontSize="30" Foreground="White" AutomationProperties.AccessibilityView="Raw"/>
           </Border>
           <ProgressRing x:Name="PlayerBusyRing" Width="36" Height="36" Visibility="Collapsed" IsHitTestVisible="False"/>
+          <Border x:Name="PlayerCaptionOverlay" Visibility="Collapsed" IsHitTestVisible="False"
+                  HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="760"
+                  Margin="16,0,16,8" Padding="10,4" CornerRadius="4" Background="#E6000000">
+            <TextBlock x:Name="PlayerCaptionText" Foreground="White" FontSize="20" TextAlignment="Center"
+                       TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"/>
+          </Border>
           <Grid x:Name="PlayerOverlay" Visibility="Collapsed" Opacity="0" IsHitTestVisible="False" AutomationProperties.Name="Playback controls">
             <StackPanel x:Name="PlayerTransport" VerticalAlignment="Bottom" Padding="12,8,12,6" Visibility="Collapsed">
             <!-- Share one player thumb visual rather than letting the stock volume thumb scale its center. -->

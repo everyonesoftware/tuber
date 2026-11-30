@@ -55,9 +55,17 @@ public sealed class LibraryFixtureTests
         if (scenario == "malformed_description") streamPlayer = streamPlayer.Replace("Fixture description", "\\uD800", StringComparison.Ordinal);
         if (scenario is "complete" or "invalid_duration")
             streamPlayer = streamPlayer[..^1] + ",\"storyboards\":{\"playerStoryboardSpecRenderer\":{\"spec\":\"https://i.ytimg.com/sb/jNQXAC9IVRw/storyboard3_L$L/$N.jpg?sqp=fixture|80#45#3#2#2#5000#M$M#rs$test\"}}}";
+        if (scenario is "complete" or "invalid_duration")
+            streamPlayer = streamPlayer[..^1] + """
+                ,"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[
+                    {"name":{"simpleText":"English"},"languageCode":"en","baseUrl":"https://www.youtube.com/api/timedtext?v=jNQXAC9IVRw&lang=en&sig=synthetic"},
+                    {"name":{"runs":[{"text":"English"},{"text":" (auto-generated)"}]},"languageCode":"en","kind":"asr","baseUrl":"https://www.youtube.com/api/timedtext?v=jNQXAC9IVRw&lang=en&kind=asr"},
+                    {"name":{"simpleText":"Wrong video"},"languageCode":"en","baseUrl":"https://www.youtube.com/api/timedtext?v=abcdefghijk&lang=en"}
+                ]}}}
+                """;
         var clock = new FixtureClock();
         var timing = PlaybackTiming.StartForStartup();
-        int heads=0, tails=0, redirects=0, decoyRequests=0, watches=0, sheets=0;
+        int heads=0, tails=0, redirects=0, decoyRequests=0, watches=0, sheets=0, captions=0;
         CancellationTokenSource? cancelSheetOnDispatch = null;
         var probeSnapshots = new List<StreamDiscoverySnapshot>();
         var handler = new Handler(r => {
@@ -76,6 +84,17 @@ public sealed class LibraryFixtureTests
             if (u.Host == "www.youtube.com")
             {
                 Assert.Null(r.Headers.Authorization);
+                if (u.AbsolutePath == "/api/timedtext")
+                {
+                    int captionNumber = Interlocked.Increment(ref captions);
+                    Assert.Equal(HttpMethod.Get, r.Method);
+                    Assert.False(r.Headers.Contains("Cookie"));
+                    Assert.Equal(captionNumber == 1 ? "?v=jNQXAC9IVRw&lang=en&sig=synthetic&format=3&fmt=3" :
+                        "?v=jNQXAC9IVRw&lang=en&kind=asr&format=3&fmt=3", u.Query);
+                    return new(HttpStatusCode.OK) { Content = new StringContent("""
+                        <timedtext format="3"><head/><body><p t="100" d="500"><s>Hello &amp; welcome</s><s> back</s></p></body></timedtext>
+                        """) };
+                }
                 if (u.AbsolutePath == "/watch") { Interlocked.Increment(ref watches); if (scenario == "expired_description") clock.Now = DateTimeOffset.MaxValue; return new(HttpStatusCode.OK) { Content = new StringContent("<html><head><meta property=\"og:url\" content=\"https://www.youtube.com/watch?v=jNQXAC9IVRw\"></head><body><div id=\"player\"></div><script>var ytInitialPlayerResponse = " + watchPlayer + ";</script></body></html>") }; }
                 if (u.AbsolutePath == "/sw.js_data") return new(HttpStatusCode.OK) { Content = new StringContent("[[null,null,[[[null,null,null,null,null,null,null,null,null,null,null,null,null,\"fixture-visitor\"]]]]]") };
                 if (u.AbsolutePath == "/youtubei/v1/player")
@@ -157,6 +176,24 @@ public sealed class LibraryFixtureTests
         bool missing = scenario is "missing_description" or "malformed_description" or "expired_description";
         Assert.Equal(missing || scenario == "empty_description" ? "" : "Fixture description", media.Description);
         Assert.Single(media.Qualities); Assert.Equal(2, tails); Assert.Equal(4, redirects); Assert.Equal(includeLength ? 0 : 2, heads);
+        var captionTracks = resolver.GetCaptionTracks(media);
+        Assert.Equal(0, captions);
+        if (scenario is "complete" or "invalid_duration")
+        {
+            Assert.Collection(captionTracks,
+                track => { Assert.Equal("English", track.Name); Assert.Equal("en", track.LanguageCode); Assert.False(track.IsAutomatic); },
+                track => { Assert.Equal("English (auto-generated)", track.Name); Assert.Equal("en", track.LanguageCode); Assert.True(track.IsAutomatic); });
+            var projected = resolver.ForQuality(media, 360);
+            Assert.Same(captionTracks[0], resolver.GetCaptionTracks(projected)[0]);
+            var timeline = await resolver.GetCaptionCuesAsync(projected, captionTracks[0], CancellationToken.None);
+            Assert.NotNull(timeline);
+            Assert.Null(timeline.TextAt(TimeSpan.FromMilliseconds(99)));
+            Assert.Equal("Hello & welcome back", timeline.TextAt(TimeSpan.FromMilliseconds(100)));
+            Assert.Null(timeline.TextAt(TimeSpan.FromMilliseconds(600)));
+            Assert.NotNull(await resolver.GetCaptionCuesAsync(media, captionTracks[1], CancellationToken.None));
+            Assert.Equal(2, captions);
+        }
+        else Assert.Empty(captionTracks);
         var storyboard = await resolver.GetStoryboardAsync(media, CancellationToken.None);
         Assert.Equal(0, sheets);
         if (scenario is "complete" or "invalid_duration")

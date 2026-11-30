@@ -84,6 +84,43 @@ internal static class WiringTests
         var overlay = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerOverlay");
         StateTests.Verify(overlay is not null && player.Parent == overlay.Parent && (string?)player.Attribute("AreTransportControlsEnabled") == "False",
             "one custom native transport overlay shares the video stage instead of a below-video strip");
+        StateTests.Verify(names.TryGetValue("PlayerCaptionOverlay", out var captionOverlayType) && captionOverlayType == "Border" &&
+            Named("PlayerCaptionOverlay").Parent == stage && Named("PlayerCaptionOverlay").ElementsAfterSelf().Contains(overlay) &&
+            (string?)Named("PlayerCaptionOverlay").Attribute("IsHitTestVisible") == "False" &&
+            (string?)Named("PlayerCaptionOverlay").Attribute("Visibility") == "Collapsed" &&
+            names.TryGetValue("PlayerCaptionText", out var captionTextType) && captionTextType == "TextBlock" &&
+            Named("PlayerCaptionText").Parent == Named("PlayerCaptionOverlay"),
+            "captions are initially off, plain text and independent of the fading transport and video tap hit testing");
+        var captionCode = File.ReadAllText(Path.Combine(app, "PlaybackCaptions.cs"));
+        StateTests.Verify(code.Contains("flyout.Items.Add(BuildCaptionMenu(active));") &&
+            captionCode.Contains("playbackResolver.GetCaptionTracks(catalog)") && captionCode.Contains("Captions unavailable") &&
+            captionCode.Contains("AddChoice(\"Off\", null);") && captionCode.Contains("track.IsAutomatic") &&
+            captionCode.Contains("Loading captions…") && captionCode.Contains("Could not load captions"),
+            "the existing player settings flyout offers Off, real language tracks, and caption availability/loading/error feedback without adding transport width");
+        StateTests.Verify(code.Contains("RefreshCaptionCatalog(showTheater ? source?.Catalog : null);") &&
+            code.Contains("RefreshCaptionCatalog(null);") &&
+            Regex.IsMatch(captionCode, @"if \(ReferenceEquals\(captionCatalog, catalog\)\) return;\s*captionCatalog = catalog;\s*ResetCaptionSelection\(\);"),
+            "caption selection and in-flight work reset on catalog change and close, not a same-catalog native quality replacement");
+        StateTests.Verify(Regex.IsMatch(captionCode, @"captionRequest = null;\s*previous\?\.Cancel\(\);") &&
+            Regex.IsMatch(captionCode, @"await playbackResolver\.GetCaptionCuesAsync\(catalog, track, request.Token\)[\s\S]*?!ReferenceEquals\(captionRequest, request\)[\s\S]*?!OwnsCaptionCatalog\(catalog\)[\s\S]*?captionTimeline = timeline;"),
+            "a superseded language, Off, or video replacement cannot render delayed caption data");
+        StateTests.Verify(Regex.IsMatch(code, @"private void OnWindowClosing\([^\r\n]*\)\s*\{\s*if \(allowWindowClose\) return;\s*RetireCaptionsForClose\(\);\s*if \(drainingWindowWatch\)") &&
+            Regex.IsMatch(captionCode, @"void RetireCaptionsForClose\(\)\s*\{\s*captionsClosing = true;\s*RefreshCaptionCatalog\(null\);") &&
+            Regex.IsMatch(captionCode, @"bool OwnsCaptionCatalog\(PlaybackMedia catalog\) => !closed && !captionsClosing") &&
+            captionCode.Contains("|| !OwnsCaptionCatalog(catalog)) return;"),
+            "deferred window close retires pending captions before draining and blocks a new selection during shutdown");
+        StateTests.Verify(overlayUpdate.Contains("UpdateCaptionText(view.Position);") &&
+            Regex.IsMatch(code, @"(?s)view.SeekCompleted \+= SeekCompleted;.*?ShowCaptionText\(null\);\s*watchProgress\.BeginSeek\(\);\s*view\.Position = target;") &&
+            code.Contains("UpdateCaptionText(sender.Position)") && captionCode.Contains("captionTimeline?.TextAt(position)") &&
+            code.Contains("SizeChanged += (_, _) => UpdateCaptionPlacement();") && captionCode.Contains("C<StackPanel>(\"PlayerTransport\").ActualHeight"),
+            "caption lookup samples the actual native clock, clears at seek, and stays above the transport without depending on its opacity");
+        StateTests.Verify(code.Contains("PlayerMenu.Opened += (_, _) => { playerMenuOpen = true; UpdatePlayerControlsVisibility(); };") &&
+            code.Contains("PlayerMenu.Closed += (_, _) => { playerMenuOpen = false; UpdatePlayerControlsVisibility(); };") &&
+            code.Contains("bool interacting = playerMenuOpen ||") &&
+            Regex.IsMatch(code, @"// Escape belongs to the open menu first\.\s*if \(playerMenuOpen \|\|") &&
+            Regex.IsMatch(code, @"private void SetFullscreen\([^\r\n]+\)\s*\{[^}]*PlayerMenu\.Hide\(\);"),
+            "the shared gear menu suppresses auto-hide and fullscreen shortcuts while open and dismisses on presenter transitions");
+        Console.WriteLine("PASS: Theater caption controls, plain-text overlay and playback lifecycle wiring.");
         var close = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerCloseButton");
         var transport = Named("PlayerTransport");
         var progress = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerProgressButton");
@@ -487,7 +524,7 @@ internal static class WiringTests
             code.Contains("SetUserPlaybackPosition(active, view, TimeSpan.FromSeconds(") &&
             Regex.Matches(code, @"\bview\.Position\s*=(?!=)").Count == 1 &&
             Regex.IsMatch(userSeek, @"view\.SeekCompleted \+= SeekCompleted;[\s\S]*?watchProgress\.BeginSeek\(\);\s+view\.Position = target;") &&
-            userSeek.Contains("ReferenceEquals(playback.Active, active)) watchProgress.CompleteSeek(active);") &&
+            Regex.IsMatch(userSeek, @"if \(closed \|\| !ReferenceEquals\(playback\.Active, active\)\) return;\s*watchProgress\.CompleteSeek\(active\);") &&
             code.Contains("BindWatchSeekSource(source);") && code.Contains("BindWatchSeekSource(null);"),
             "scrub, keyboard seek and replay gate watch samples before setting Position and accept completion only from the current source");
         var closeDrain = Regex.Match(code, @"private async Task FinishWindowCloseAsync\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;
@@ -511,7 +548,7 @@ internal static class WiringTests
             code.Contains("if (!ReferenceEquals(watchStatusIdentity, watchIdentity))") &&
             code.ReplaceLineEndings("\n").Contains("watchStatusIdentity = watchIdentity;\n            ResetWatchStatus();"),
             "watch status resets on account changes or sign-out, not when the same account opens Settings");
-        foreach (Match lookup in Regex.Matches(code + libraryCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
+        foreach (Match lookup in Regex.Matches(code + libraryCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
             StateTests.Verify(names.TryGetValue(lookup.Groups["name"].Value, out var type) && type == lookup.Groups["type"].Value, "typed native control lookup matches XML: " + lookup.Groups["name"].Value);
         var library = Named("HistoryList");
         StateTests.Verify(Regex.IsMatch(libraryCode, @"var progress = .*BrowseView\.Subscriptions.*video\.PercentWatched") &&
