@@ -90,7 +90,10 @@ jobs:
       - name: Installed app native smoke and uninstall
         shell: pwsh
         timeout-minutes: 6
-        run: ./scripts/test-windows-native.ps1 -InstallerPath artifacts/windows/releases/YourTubeWindows-win-x64-Setup.exe -EvidenceDirectory artifacts/native-smoke
+        run: |
+          $releases = 'artifacts/windows/releases'
+          $manifest = Get-Content -LiteralPath (Join-Path $releases 'yourtube-windows.json') -Raw | ConvertFrom-Json
+          ./scripts/test-windows-native.ps1 -InstallerPath (Join-Path $releases $manifest.installer.name) -EvidenceDirectory artifacts/native-smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:

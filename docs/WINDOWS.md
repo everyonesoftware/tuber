@@ -13,7 +13,7 @@ dotnet run --project apps/windows/validation/YourTube.App.Validation.csproj -c R
 node --test apps/windows/YourTube.Update.Tests/panel-contracts.test.mjs
 ./scripts/test-windows-playback.ps1 -SourceSha (git rev-parse HEAD)
 ./scripts/build-windows.ps1 -Version 0.1.1 -SourceSha (git rev-parse HEAD)
-./scripts/test-windows-native.ps1 -InstallerPath artifacts/windows/releases/YourTubeWindows-win-x64-Setup.exe -EvidenceDirectory artifacts/native-smoke
+./scripts/test-windows-native.ps1 -InstallerPath artifacts/windows/releases/YourTubeWindows-0.1.1-win-x64-Setup.exe -EvidenceDirectory artifacts/native-smoke
 ```
 
 The packaging script requires clean committed inputs and an empty output directory. It restores pinned Velopack 1.2.161, builds a native self-contained WinUI application, checks native/.NET/PRI payloads, then generates the Setup installer, full nupkg, feed, checksums and exact-source manifest. It refuses Linux packaging. The copied/adapted Music installer smoke requires a disposable interactive account, verifies a responsive visible installed window, retains a screenshot, closes, uninstalls and independently checks cleanup. It never signs in to Google.
@@ -63,7 +63,7 @@ On Home, Subscriptions, and History, the search field sits beside the page headi
 
 One `ci.yml` workflow: validation/selection, one Windows test/build/package/native-smoke job, and serialized publication/table refresh. Only native/transitive-input changes since the most recent verified Windows publication rebuild Windows. Native code is not rebuilt for mockup/docs/control-plane-only changes. Unknown inputs fail closed and select Windows.
 
-Draft release assets are downloaded and byte-checked before publication. Source/version/package/channel identities are enforced. Setup, full nupkg, feed and checksums remain at their original version-specific URLs. The Windows release's Current downloads table is generated from its verified inventory. The README links to Latest and is not rewritten by CI. Release body updates are GET/PATCH and cannot be atomic with simultaneous human edits.
+Draft release assets are downloaded and byte-checked before publication. Source/version/package/channel identities are enforced. New releases link to `YourTubeWindows-<version>-win-x64-Setup.exe` and its SHA-256 sidecar. The unversioned installer and its sidecar remain compatibility aliases for installed clients that validate the old changelog inventory; the feed and full nupkg names are unchanged. Older releases retain their original assets and URLs. The Windows release's Current downloads table is generated from its verified inventory. The README links to Latest and is not rewritten by CI. Release body updates are GET/PATCH and cannot be atomic with simultaneous human edits.
 
 The publisher embeds cumulative Windows changelog data in the existing `yourtube-windows.json` manifest. Verified Windows publications establish the release boundaries; full Git history supplies each intervening commit. The schema-1 `changelog` includes the offered `head` (`version`, `sha`) and ordered `releases` (`version`, `sha`, `count`, `commits`). Here `count` is the Git commit count, not the CI run number in the version. Each commit retains its `sha` and original first-line `subject`; nullable `kind` (`improvement` or `fix`) and `text` supply the user-facing groups. Docs and CI-only commits remain in details. The first verified publication is the baseline and claims no earlier history.
 

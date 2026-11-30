@@ -44,17 +44,25 @@ export function selectsWindows(paths) {
     return true;
   });
 }
-export function validateManifest(manifest) {
+export function validateManifest(manifest, {requireVersionedInstaller = false} = {}) {
   const m = manifest;
   if (m?.schemaVersion !== 1 || m.platform !== 'windows' || m.packageId !== 'YourTubeWindows' || m.channel !== 'win-x64' || !/^0\.1\.[1-9]\d{0,4}$/.test(m.version) || Number(m.version.split('.')[2]) > 65534 || m.tag !== `v${m.version}` || !/^[a-f0-9]{40}$/.test(m.sourceSha)) throw new Error('Invalid Windows publication identity');
   const required = ['YourTubeWindows-win-x64-Setup.exe', `YourTubeWindows-${m.version}-win-x64-full.nupkg`, 'releases.win-x64.json'];
   if (!Array.isArray(m.assets) || m.assets.length !== required.length || !required.every(name => m.assets.filter(a => a.name === name && /^[a-f0-9]{64}$/.test(a.sha256)).length === 1)) throw new Error('Incomplete Windows publication inventory');
+  // Keep the three-entry assets array intact for installed changelog readers.
+  if (requireVersionedInstaller || Object.hasOwn(m, 'installer')) {
+    const alias = m.assets.find(a => a.name === required[0]);
+    if (m.installer?.name !== `YourTubeWindows-${m.version}-win-x64-Setup.exe` || m.installer.sha256 !== alias.sha256) throw new Error('Invalid or missing versioned Windows installer');
+  }
   return m;
+}
+export function releaseAssets(manifest) {
+  return manifest.installer ? [...manifest.assets, manifest.installer] : manifest.assets;
 }
 export function sha256(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 export function verifyPublishedInventory(manifest, release) {
   const prefix=`https://github.com/everyonesoftware/yourtube/releases/download/${manifest.tag}/`;
-  for(const item of manifest.assets) {
+  for(const item of releaseAssets(manifest)) {
     for(const name of [item.name,item.name+'.sha256']) {
       const matching=release.assets.filter(a=>a.name===name);
       if(matching.length!==1 || matching[0].browser_download_url!==prefix+name || matching[0].size<=0) throw new Error('Missing/ambiguous published asset or checksum');

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { manifestName, maxManifestBytes, validateManifest, sha256 } from './release-tools.mjs';
+import { manifestName, maxManifestBytes, releaseAssets, validateManifest, sha256 } from './release-tools.mjs';
 import { discoverAndroidDownload, gh, repository, resolveTagSource, windowsPublications } from './publication.mjs';
 import { renderTable } from './download-table.mjs';
 import { buildChangelog } from './release-changelog.mjs';
@@ -10,7 +10,7 @@ const dir=process.argv[2];
 if(!dir || process.argv.length!==3) throw new Error('Usage: node scripts/publish-release.mjs RELEASE_DIRECTORY');
 const original=readFileSync(join(dir,manifestName));
 if(original.length>maxManifestBytes) throw new Error('Windows manifest exceeds 1 MiB');
-const manifest=validateManifest(JSON.parse(original));
+const manifest=validateManifest(JSON.parse(original), {requireVersionedInstaller:true});
 const checkout=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 if(manifest.sourceSha!==process.env.GITHUB_SHA || manifest.sourceSha!==checkout) throw new Error('Package source is not this workflow commit');
 if(Object.hasOwn(manifest,'changelog')) throw new Error('Expected an original Windows packaging manifest');
@@ -18,7 +18,7 @@ const workspace=mkdtempSync(join(tmpdir(),'yourtube-publish-'));
 try {
  const staged=join(workspace,manifestName);
  const files=[staged];
- for(const {name,sha256:digest} of manifest.assets) {
+ for(const {name,sha256:digest} of releaseAssets(manifest)) {
   const binary=join(workspace,name), checksum=binary+'.sha256';
   copyFileSync(join(dir,name),binary);
   copyFileSync(join(dir,name+'.sha256'),checksum);

@@ -1,6 +1,7 @@
 export function renderTable(manifest) {
  const base=`https://github.com/everyonesoftware/yourtube/releases/download/${manifest.tag}`;
- return `| Platform | Version | Download | Status |\n| --- | --- | --- | --- |\n| Windows x64 | ${manifest.version} | [Installer](${base}/YourTubeWindows-win-x64-Setup.exe) · [SHA-256](${base}/YourTubeWindows-win-x64-Setup.exe.sha256) | Proof of concept; authenticated account acceptance pending |`;
+ const installer=manifest.installer?.name ?? 'YourTubeWindows-win-x64-Setup.exe';
+ return `| Platform | Version | Download | Status |\n| --- | --- | --- | --- |\n| Windows x64 | ${manifest.version} | [Installer](${base}/${installer}) · [SHA-256](${base}/${installer}.sha256) | Proof of concept; authenticated account acceptance pending |`;
 }
 export function replaceTable(text, table) {
  const start='<!-- current-downloads:start -->', end='<!-- current-downloads:end -->';

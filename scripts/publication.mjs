@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { manifestName, maxManifestBytes, sha256, validateManifest, verifyPublishedInventory } from './release-tools.mjs';
+import { manifestName, maxManifestBytes, releaseAssets, sha256, validateManifest, verifyPublishedInventory } from './release-tools.mjs';
 
 export const repository = 'everyonesoftware/yourtube';
 export function gh(...args) { return execFileSync('gh', args, {encoding:'utf8',maxBuffer:10*1024*1024}); }
@@ -48,7 +48,7 @@ function verifyRelease(release) {
   if(resolveTagSource(manifest.tag)!==manifest.sourceSha) throw new Error('Release source not verified');
   verifyPublishedInventory(manifest,release);
   gh('release','download',release.tag_name,'--repo',repository,'--pattern','*.sha256','--dir',dir);
-  for(const item of manifest.assets) if(readFileSync(join(dir,item.name+'.sha256'),'utf8').trim()!==`${item.sha256}  ${item.name}`) throw new Error('Published checksum content mismatch');
+  for(const item of releaseAssets(manifest)) if(readFileSync(join(dir,item.name+'.sha256'),'utf8').trim()!==`${item.sha256}  ${item.name}`) throw new Error('Published checksum content mismatch');
   return {manifest,release};
  } finally { rmSync(dir,{recursive:true,force:true}); }
 }

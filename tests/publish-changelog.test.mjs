@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +44,7 @@ else if(a[0]==='release' && a[1]==='create') {
 } else if(a[0]!=='release' || a[1]!=='edit') missing('Unexpected gh '+JSON.stringify(a));
 `;
 
-function setup(t,{large=false,tamper=false,invalidOlder=false,first=false,existing=false,android=false,badAndroidChecksum=false}={}) {
+function setup(t,{large=false,tamper=false,invalidOlder=false,first=false,existing=false,android=false,badAndroidChecksum=false,legacyCandidate=false,badInstallerVersion=false}={}) {
  const root=mkdtempSync(join(tmpdir(),'yourtube-publish-fixture-'));
  t.after(()=>rmSync(root,{recursive:true,force:true}));
  const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
@@ -57,7 +57,7 @@ function setup(t,{large=false,tamper=false,invalidOlder=false,first=false,existi
  const sources={'v0.1.2':commit('Baseline'),'v0.1.6':commit('fix: First Windows correction')};
  const head=commit(large?'fix: '+'é'.repeat(300000):'feat: Add settings');
  const dir=join(root,'artifacts','release'), history=join(root,'history'), upload=join(root,'upload');
- function packageAt(version,sourceSha,folder) {
+ function packageAt(version,sourceSha,folder,installerVersion) {
   mkdirSync(folder,{recursive:true});
   const tag='v'+version;
   const assets=['YourTubeWindows-win-x64-Setup.exe',`YourTubeWindows-${version}-win-x64-full.nupkg`,'releases.win-x64.json'].map(name=>{
@@ -68,14 +68,21 @@ function setup(t,{large=false,tamper=false,invalidOlder=false,first=false,existi
    return {name,sha256:digest};
   });
   const manifest={schemaVersion:1,platform:'windows',packageId:'YourTubeWindows',channel:'win-x64',version,tag,sourceSha,assets};
+  if(installerVersion) {
+   const {name:alias,sha256:digest}=assets[0];
+   const name=`YourTubeWindows-${installerVersion}-win-x64-Setup.exe`;
+   writeFileSync(join(folder,name),readFileSync(join(folder,alias)));
+   writeFileSync(join(folder,name+'.sha256'),`${digest}  ${name}\r\n`);
+   manifest.installer={name,sha256:digest};
+  }
   writeFileSync(join(folder,manifestName),JSON.stringify(manifest,null,2));
   return manifest;
  }
- const manifest=packageAt('0.1.20',head,dir);
+ const manifest=packageAt('0.1.20',head,dir,legacyCandidate?null:badInstallerVersion?'0.1.19':'0.1.20');
  const prior=Object.entries(sources).map(([tag,sha],index)=>{
   const folder=join(history,tag);
-  const m=packageAt(tag.slice(1),sha,folder);
-  const assets=[manifestName,...m.assets.flatMap(a=>[a.name,a.name+'.sha256'])].map(name=>{
+  const m=packageAt(tag.slice(1),sha,folder,index===0?null:tag.slice(1));
+  const assets=[manifestName,...[...m.assets,...(m.installer?[m.installer]:[])].flatMap(a=>[a.name,a.name+'.sha256'])].map(name=>{
    const data=readFileSync(join(folder,name));
    return {name,size:data.length,digest:`sha256:${sha256(data)}`,state:'uploaded',browser_download_url:`https://github.com/${repo}/releases/download/${tag}/${name}`};
   });
@@ -97,7 +104,7 @@ function setup(t,{large=false,tamper=false,invalidOlder=false,first=false,existi
  }
  writeFileSync(fixture,JSON.stringify({manifest,prior:first?[]:prior,sources,history,upload,log,tamper,existing,tag:join(root,'tag'),pageOne}));
  const run=()=>spawnSync(process.execPath,[publisher,'artifacts/release'],{cwd:root,encoding:'utf8',env:{...process.env,GITHUB_SHA:head,PATH:root+delimiter+process.env.PATH,FIXTURE:fixture}});
- const calls=()=>readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+ const calls=()=>existsSync(log)?readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line)):[];
  return {manifest,dir,upload,run,calls};
 }
 
@@ -114,18 +121,45 @@ test('publisher uploads cumulative verified history in only the staged manifest'
  assert.deepEqual(changelog.releases.map(r=>[r.version,r.count,r.commits.map(c=>c.text)]),[['0.1.2',1,[]],['0.1.6',2,['First Windows correction']],['0.1.20',3,['Add settings']]]);
  assert.deepEqual(changelog.head,{version:manifest.version,sha:manifest.sourceSha});
  assert.deepEqual(readFileSync(join(dir,manifestName)),input);
- for(const {name} of manifest.assets) for(const file of [name,name+'.sha256']) assert.deepEqual(readFileSync(join(upload,file)),readFileSync(join(dir,file)));
+ for(const {name} of [...manifest.assets,manifest.installer]) for(const file of [name,name+'.sha256']) assert.deepEqual(readFileSync(join(upload,file)),readFileSync(join(dir,file)));
  const log=calls();
  const draft=log.find(a=>a[1]==='create');
  const notes=draft[draft.indexOf('--notes')+1];
  assert.match(notes,/## Improvements\n- Add settings/);
  assert.match(notes,/<!-- current-downloads:start -->/);
+ const installerUrl=`https://github.com/${repo}/releases/download/v0.1.20/YourTubeWindows-0.1.20-win-x64-Setup.exe`;
+ assert.ok(notes.includes(`[Installer](${installerUrl})`));
+ assert.ok(notes.includes(`[SHA-256](${installerUrl}.sha256)`));
  assert.match(notes,new RegExp(`- ${manifest.sourceSha.slice(0,7)} feat: Add settings`));
  assert.doesNotMatch(notes,/First Windows correction|Subscribed channels/);
  const older=log.findIndex(a=>a.includes('v0.1.2') && a[1]==='download');
  assert.ok(older>=0 && older<log.findIndex(a=>a[1]==='create'));
  assert.ok(log.some(a=>a[1].endsWith('/git/tags/'+'f'.repeat(40))));
  assert.ok(log.some(a=>a[1]==='edit'));
+});
+
+test('the publisher rejects new candidates without the exact versioned installer before invoking GitHub',posix,t=>{
+ for(const options of [{legacyCandidate:true},{badInstallerVersion:true}]) {
+  const {run,calls}=setup(t,options);
+  const result=run();
+  assert.notEqual(result.status,0);
+  assert.match(result.stderr,/Invalid or missing versioned Windows installer/);
+  assert.deepEqual(calls(),[]);
+ }
+});
+
+test('local installer bytes must match the verified compatibility alias before invoking GitHub',posix,t=>{
+ const {manifest,dir,run,calls}=setup(t);
+ const name=manifest.installer.name, bytes=Buffer.from('different installer');
+ writeFileSync(join(dir,name),bytes);
+ writeFileSync(join(dir,name+'.sha256'),`${sha256(bytes)}  ${name}\n`);
+ // Even a matching checksum sidecar cannot bless different installer bytes.
+ manifest.installer.sha256=sha256(bytes);
+ writeFileSync(join(dir,manifestName),JSON.stringify(manifest));
+ const result=run();
+ assert.notEqual(result.status,0);
+ assert.match(result.stderr,/Invalid or missing versioned Windows installer/);
+ assert.deepEqual(calls(),[]);
 });
 
 test('a Windows release promoted after Android retains verified Android download links',posix,t=>{

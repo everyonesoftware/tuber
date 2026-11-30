@@ -20,6 +20,24 @@ function Assert-Feed([string]$Path, [string]$ExpectedVersion) {
     if ($asset.PackageId -cne 'YourTubeWindows' -or $asset.Version -cne $ExpectedVersion -or $asset.Type -cne 'Full' -or $asset.FileName -cne "YourTubeWindows-$ExpectedVersion-win-x64-full.nupkg") { throw 'Unexpected Windows package identity' }
 }
 
+function Write-ReleaseInventory([string]$Releases, [string]$Version, [string]$SourceSha) {
+    $legacySetup = 'YourTubeWindows-win-x64-Setup.exe'
+    $assets = foreach ($name in @($legacySetup,"YourTubeWindows-$Version-win-x64-full.nupkg",'releases.win-x64.json')) {
+        $path = Join-Path $Releases $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing packaged asset: $name" }
+        $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
+        "$digest  $name" | Set-Content -LiteralPath "$path.sha256" -Encoding utf8NoBOM
+        @{name=$name;sha256=$digest}
+    }
+    # Keep the original name and inventory shape for installed changelog readers.
+    $setup = "YourTubeWindows-$Version-win-x64-Setup.exe"
+    $setupPath = Join-Path $Releases $setup
+    [IO.File]::Copy((Join-Path $Releases $legacySetup), $setupPath)
+    $setupDigest = $assets[0].sha256
+    "$setupDigest  $setup" | Set-Content -LiteralPath "$setupPath.sha256" -Encoding utf8NoBOM
+    @{schemaVersion=1;platform='windows';packageId='YourTubeWindows';channel='win-x64';version=$Version;tag="v$Version";sourceSha=$SourceSha;assets=$assets;installer=@{name=$setup;sha256=$setupDigest}} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Releases 'yourtube-windows.json') -Encoding utf8NoBOM
+}
+
 if (-not $IsWindows) { throw 'A distributable requires a real native Windows build; Linux compilation is not packaging.' }
 if ([int]$Version.Split('.')[2] -gt 65534) { throw 'Version exceeds assembly component limit' }
 $repo = Split-Path -Parent $PSScriptRoot
@@ -42,13 +60,5 @@ try {
     dotnet tool run vpk -- pack --packId YourTubeWindows --packVersion $Version --packDir $publish --mainExe YourTube.exe --packTitle YourTube --packAuthors 'Dan Schulte' --channel win-x64 --runtime win-x64 --delta None --outputDir $releases
     if ($LASTEXITCODE -ne 0) { throw 'Velopack packaging failed' }
     Assert-Feed (Join-Path $releases 'releases.win-x64.json') $Version
-    $assets = @()
-    foreach ($name in @('YourTubeWindows-win-x64-Setup.exe',"YourTubeWindows-$Version-win-x64-full.nupkg",'releases.win-x64.json')) {
-        $path = Join-Path $releases $name
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing packaged asset: $name" }
-        $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
-        $assets += @{name=$name;sha256=$digest}
-        "$digest  $name" | Set-Content -LiteralPath "$path.sha256" -Encoding utf8NoBOM
-    }
-    @{schemaVersion=1;platform='windows';packageId='YourTubeWindows';channel='win-x64';version=$Version;tag="v$Version";sourceSha=$SourceSha;assets=$assets} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $releases 'yourtube-windows.json') -Encoding utf8NoBOM
+    Write-ReleaseInventory $releases $Version $SourceSha
 } finally { Pop-Location }

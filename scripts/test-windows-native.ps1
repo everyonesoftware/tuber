@@ -16,7 +16,7 @@ Setup --silent suppresses first launch; launch the installed current\YourTube.ex
 Uninstall returns success even when some removals fail; independently verify removal.
 A scheduled self-delete can leave Update.exe briefly; poll, never manually delete to pass.
 .EXAMPLE
-pwsh -File scripts/test-windows-installer.ps1 -InstallerPath dist/windows-build/releases/YourTubeWindows-win-x64-Setup.exe -EvidenceDirectory dist/windows-installer-smoke
+pwsh -File scripts/test-windows-native.ps1 -InstallerPath artifacts/windows/releases/YourTubeWindows-0.1.1-win-x64-Setup.exe -EvidenceDirectory artifacts/native-smoke
 #>
 [CmdletBinding()]
 param(

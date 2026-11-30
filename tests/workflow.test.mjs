@@ -36,6 +36,8 @@ test('installer smoke gates release upload independently of live YouTube',()=>{
  const smoke=windows.indexOf('scripts/test-windows-native.ps1');
  const upload=windows.indexOf('name: windows-release');
  assert.ok(packaging>=0&&packaging<smoke&&smoke<upload);
+ assert.match(windows,/Get-Content -LiteralPath \(Join-Path \$releases 'yourtube-windows\.json'\) -Raw \| ConvertFrom-Json/);
+ assert.match(windows,/test-windows-native\.ps1 -InstallerPath \(Join-Path \$releases \$manifest\.installer\.name\)/);
  assert.doesNotMatch(windows.slice(windows.lastIndexOf('      - name:',smoke),smoke),/continue-on-error|\bif:/);
  assert.doesNotMatch(yaml,/test-windows-playback\.ps1|verify-owner-playback\.mjs|HOSTED_PLAYBACK_OUTCOME/);
  assert.match(windows,/uses: actions\/checkout@v4\s+with:\s+fetch-depth: 0/);

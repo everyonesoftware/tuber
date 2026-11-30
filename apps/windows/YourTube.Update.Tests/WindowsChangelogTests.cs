@@ -67,10 +67,12 @@ public sealed class WindowsChangelogTests
         Assert.Equal(UpdatePhase.Ready, flow.State.Phase);
     }
 
-    [Fact]
-    public async Task Real_manager_propagates_complete_skipped_range_without_history_requests()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Real_manager_propagates_complete_skipped_range_without_history_requests(bool versionedInstaller)
     {
-        using var fixture = new Fixture();
+        using var fixture = new Fixture { VersionedInstaller = versionedInstaller };
         var backend = fixture.Backend();
         Assert.Equal(new Version(0, 1, 20), await backend.CheckAsync());
         var notes = Assert.IsType<WindowsChangelog>(await backend.LoadChangelogAsync(default));
@@ -200,6 +202,7 @@ public sealed class WindowsChangelogTests
         internal const string Middle = "3333333333333333333333333333333333333333";
         internal const string Head = "4444444444444444444444444444444444444444";
         private const string Setup = "YourTubeWindows-win-x64-Setup.exe";
+        private const string VersionedSetup = "YourTubeWindows-0.1.20-win-x64-Setup.exe";
         private const string Package = "YourTubeWindows-0.1.20-win-x64-full.nupkg";
         private const string Feed = "releases.win-x64.json";
         private const string Notes = "yourtube-windows.json";
@@ -211,6 +214,7 @@ public sealed class WindowsChangelogTests
         private readonly string directory = Directory.CreateTempSubdirectory("yourtube-update-tests-").FullName;
         internal readonly List<string> Requests = [];
         internal string? Fault;
+        internal bool VersionedInstaller;
         internal Task? HoldManifest;
         private HttpClient? http;
 
@@ -244,6 +248,7 @@ public sealed class WindowsChangelogTests
                     }
                 }
             })!.AsObject();
+            if (VersionedInstaller) manifest["installer"] = JsonSerializer.SerializeToNode(new { name = VersionedSetup, sha256 = SetupHash });
             var log = manifest["changelog"]!;
             var releases = log["releases"]!;
             var commit = releases[1]!["commits"]![0]!;
@@ -306,6 +311,11 @@ public sealed class WindowsChangelogTests
             Asset(Package, Fault == "wrong-package-size" ? 99 : 100, PackageHash);
             Asset(Feed, FeedBytes.Length, Fault == "bad-feed-digest" ? SetupHash : Hash(FeedBytes));
             Asset(Setup + ".sha256", 100);
+            if (VersionedInstaller)
+            {
+                Asset(VersionedSetup, 200, SetupHash);
+                Asset(VersionedSetup + ".sha256", 100);
+            }
             if (Fault != "missing-checksum") Asset(Package + ".sha256", 100);
             Asset(Feed + ".sha256", 100);
             if (Fault != "no-manifest") Asset(Notes, bytes.Length + (Fault == "wrong-manifest-size" ? 1 : 0), Fault switch { "no-manifest-digest" => null, "bad-manifest-digest" => SetupHash, _ => Hash(bytes) }, Fault == "wrong-manifest-origin" ? "https://example.test/" : null);

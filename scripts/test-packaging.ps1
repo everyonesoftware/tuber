@@ -35,6 +35,20 @@ try {
  Assert-Feed $feed '0.1.1'
  $rejected=$false; try {Assert-Feed $feed '0.1.2'}catch{$rejected=$true}
  if(-not $rejected){throw 'Wrong package version accepted'}
+ $legacySetup='YourTubeWindows-win-x64-Setup.exe'
+ $setup='YourTubeWindows-0.1.27-win-x64-Setup.exe'
+ foreach($name in @($legacySetup,'YourTubeWindows-0.1.27-win-x64-full.nupkg','releases.win-x64.json')) {
+  [IO.File]::WriteAllText((Join-Path $root $name),"fixture $name")
+ }
+ Write-ReleaseInventory $root '0.1.27' ('a'*40)
+ $manifest=Get-Content -LiteralPath (Join-Path $root 'yourtube-windows.json') -Raw | ConvertFrom-Json
+ $digest=(Get-FileHash -LiteralPath (Join-Path $root $legacySetup) -Algorithm SHA256).Hash.ToLowerInvariant()
+ if($manifest.version -cne '0.1.27' -or $manifest.installer.name -cne $setup -or $manifest.installer.sha256 -cne $digest) {throw 'Versioned installer manifest entry incorrect'}
+ if($manifest.assets.Count -ne 3 -or $legacySetup -cnotin $manifest.assets.name) {throw 'Legacy changelog inventory changed'}
+ if((Get-FileHash -LiteralPath (Join-Path $root $setup) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest) {throw 'Installer alias bytes differ'}
+ foreach($name in @($legacySetup,$setup)) {
+  if((Get-Content -LiteralPath (Join-Path $root "$name.sha256") -Raw).Trim() -cne "$digest  $name") {throw "Wrong installer checksum: $name"}
+ }
  'Packaging validators passed accepted and rejected fixtures.'
 }finally{Remove-Item $root -Recurse -Force}
 foreach($file in @('build-windows.ps1','test-windows-native.ps1','test-windows-playback.ps1')){
