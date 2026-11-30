@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using YourTube.Playback;
 
@@ -42,23 +43,32 @@ internal sealed partial class MainWindow
         captionTrack = null;
         captionTimeline = null;
         captionErrorUntil = 0;
+        UpdateCaptionButton();
         ShowCaptionText(null);
     }
 
-    private MenuFlyoutItemBase BuildCaptionMenu(NativePlaybackSession active)
+    private void UpdateCaptionButton()
+    {
+        if (closed) return;
+        C<Border>("PlayerCaptionsIndicator").Visibility = ToVisibility(captionTimeline is not null);
+        AutomationProperties.SetItemStatus(C<Button>("PlayerCaptionsButton"), captionTrack is null ? "Off" :
+            captionRequest is not null ? "Loading" : captionTimeline is null ? "Could not load" : "On");
+    }
+
+    private void PopulateCaptionFlyout(MenuFlyout flyout, NativePlaybackSession active)
     {
         var catalog = active.Catalog;
-        if (captionsClosing) return new MenuFlyoutItem { Text = "Captions unavailable", IsEnabled = false };
+        if (!OwnsCaptionCatalog(catalog)) return;
         var tracks = playbackResolver.GetCaptionTracks(catalog);
-        if (tracks.Count == 0 && captionTrack is null)
-            return new MenuFlyoutItem { Text = "Captions unavailable", IsEnabled = false };
-
-        var state = captionTrack is null ? "Off" : captionRequest is not null ? "Loading…" :
-            captionTimeline is null ? "Could not load" : CaptionLabel(captionTrack);
-        var menu = new MenuFlyoutSubItem { Text = "Captions · " + state };
+        if (tracks.Count == 0)
+        {
+            flyout.Items.Add(new MenuFlyoutItem { Text = "Captions unavailable", IsEnabled = false });
+            return;
+        }
+        if (captionTrack is not null && captionRequest is null && captionTimeline is null)
+            flyout.Items.Add(new MenuFlyoutItem { Text = CaptionErrorText, IsEnabled = false });
         AddChoice("Off", null);
         foreach (var track in tracks) AddChoice(CaptionLabel(track), track);
-        return menu;
 
         void AddChoice(string label, CaptionTrack? track)
         {
@@ -72,7 +82,7 @@ internal sealed partial class MainWindow
                 else if (!ReferenceEquals(captionTrack, track) || (captionRequest is null && captionTimeline is null))
                     await LoadCaptionsAsync(catalog, track);
             };
-            menu.Items.Add(item);
+            flyout.Items.Add(item);
         }
     }
 
@@ -89,6 +99,7 @@ internal sealed partial class MainWindow
         captionTrack = track;
         using var request = new CancellationTokenSource();
         captionRequest = request;
+        UpdateCaptionButton();
         ShowCaptionText(CaptionLoadingText);
 
         CaptionTimeline? timeline = null;
@@ -100,6 +111,7 @@ internal sealed partial class MainWindow
         captionRequest = null;
         if (!OwnsCaptionCatalog(catalog)) return;
         captionTimeline = timeline;
+        UpdateCaptionButton();
         if (captionTimeline is null)
         {
             captionErrorUntil = Environment.TickCount64 + 4_000;

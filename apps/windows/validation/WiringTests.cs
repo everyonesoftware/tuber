@@ -92,11 +92,31 @@ internal static class WiringTests
             Named("PlayerCaptionText").Parent == Named("PlayerCaptionOverlay"),
             "captions are initially off, plain text and independent of the fading transport and video tap hit testing");
         var captionCode = File.ReadAllText(Path.Combine(app, "PlaybackCaptions.cs"));
-        StateTests.Verify(code.Contains("flyout.Items.Add(BuildCaptionMenu(active));") &&
+        var directMenus = new[] { ("PlayerSpeedButton", "Playback speed"), ("PlayerQualityButton", "Video quality"), ("PlayerCaptionsButton", "Subtitles / CC") };
+        var playerRow = Named("PlayerFullscreen").Parent!;
+        StateTests.Verify(!names.ContainsKey("PlayerSettingsGear") &&
+            playerRow.Elements().Select(e => (string?)e.Attribute(x + "Name")).SequenceEqual(
+                new[] { "PlayerDownloadButton", "PlayerSpeedButton", "PlayerQualityButton", "PlayerCaptionsButton", "PlayerFullscreen" }) &&
+            directMenus.All(entry => playerRow.Elements().Any(button => (string?)button.Attribute(x + "Name") == entry.Item1 &&
+                button.Name.LocalName == "Button" && (string?)button.Attribute("AutomationProperties.Name") == entry.Item2 &&
+                (string?)button.Attribute("ToolTipService.ToolTip") == entry.Item2 && button.Attribute("Content") is null &&
+                button.Elements().Count(child => child.Name.LocalName is "PathIcon" or "Grid") == 1 &&
+                button.Descendants().Any(child => child.Name.LocalName == "MenuFlyout" && (string?)child.Attribute("Placement") == "TopEdgeAlignedRight"))),
+            "Speed, Quality and CC are icon-only sibling buttons with their own upward flyouts; no gear remains");
+        StateTests.Verify(code.Contains("WirePlayerFlyout(PlayerFlyout(\"PlayerCaptionsButton\"), PopulateCaptionFlyout);") &&
             captionCode.Contains("playbackResolver.GetCaptionTracks(catalog)") && captionCode.Contains("Captions unavailable") &&
             captionCode.Contains("AddChoice(\"Off\", null);") && captionCode.Contains("track.IsAutomatic") &&
             captionCode.Contains("Loading captions…") && captionCode.Contains("Could not load captions"),
-            "the existing player settings flyout offers Off, real language tracks, and caption availability/loading/error feedback without adding transport width");
+            "the direct CC flyout offers Off, real language tracks and caption availability/loading/error feedback");
+        StateTests.Verify(directMenus.All(entry => Named(entry.Item1).Descendants().Any(e => e.Name.LocalName == "PathIcon" &&
+                (string?)e.Attribute("Width") == "18" && (string?)e.Attribute("Height") == "18" &&
+                Regex.Matches((string)e.Attribute("Data")!, @"\d+(?:\.\d+)?").All(n => double.Parse(n.Value, System.Globalization.CultureInfo.InvariantCulture) <= 18))) &&
+            code.Contains("ResizePlayerTransport(args.NewSize.Width);") && code.Contains("var slotWidth = compact ? 48d : 78d;") &&
+            code.Contains("((RectangleGeometry)slot.Clip).Rect = new Windows.Foundation.Rect(0, 0, slotWidth, slot.Height);") &&
+            code.Contains("transform.X = timeTransform.X = volumeRevealed ? 0 : -slotWidth;") &&
+            Regex.IsMatch(code, @"private void OnWindowClosing\([^\r\n]+\)\s*\{\s*if \(allowWindowClose\) return;\s*playerFlyoutsClosing = true;\s*HidePlayerFlyouts\(\);") &&
+            code.Contains("InteractivePlayer => !closed && !playerFlyoutsClosing"),
+            "direct icons fit their slots, compact transport reflows the reserved volume slot, and startup of window close retires the flyouts");
         StateTests.Verify(code.Contains("RefreshCaptionCatalog(showTheater ? source?.Catalog : null);") &&
             code.Contains("RefreshCaptionCatalog(null);") &&
             Regex.IsMatch(captionCode, @"if \(ReferenceEquals\(captionCatalog, catalog\)\) return;\s*captionCatalog = catalog;\s*ResetCaptionSelection\(\);"),
@@ -104,7 +124,7 @@ internal static class WiringTests
         StateTests.Verify(Regex.IsMatch(captionCode, @"captionRequest = null;\s*previous\?\.Cancel\(\);") &&
             Regex.IsMatch(captionCode, @"await playbackResolver\.GetCaptionCuesAsync\(catalog, track, request.Token\)[\s\S]*?!ReferenceEquals\(captionRequest, request\)[\s\S]*?!OwnsCaptionCatalog\(catalog\)[\s\S]*?captionTimeline = timeline;"),
             "a superseded language, Off, or video replacement cannot render delayed caption data");
-        StateTests.Verify(Regex.IsMatch(code, @"private void OnWindowClosing\([^\r\n]*\)\s*\{\s*if \(allowWindowClose\) return;\s*RetireCaptionsForClose\(\);\s*if \(drainingWindowWatch\)") &&
+        StateTests.Verify(Regex.IsMatch(code, @"private void OnWindowClosing\([^\r\n]*\)\s*\{\s*if \(allowWindowClose\) return;[\s\S]*?RetireCaptionsForClose\(\);\s*if \(drainingWindowWatch\)") &&
             Regex.IsMatch(captionCode, @"void RetireCaptionsForClose\(\)\s*\{\s*captionsClosing = true;\s*RefreshCaptionCatalog\(null\);") &&
             Regex.IsMatch(captionCode, @"bool OwnsCaptionCatalog\(PlaybackMedia catalog\) => !closed && !captionsClosing") &&
             captionCode.Contains("|| !OwnsCaptionCatalog(catalog)) return;"),
@@ -114,12 +134,15 @@ internal static class WiringTests
             code.Contains("UpdateCaptionText(sender.Position)") && captionCode.Contains("captionTimeline?.TextAt(position)") &&
             code.Contains("SizeChanged += (_, _) => UpdateCaptionPlacement();") && captionCode.Contains("C<StackPanel>(\"PlayerTransport\").ActualHeight"),
             "caption lookup samples the actual native clock, clears at seek, and stays above the transport without depending on its opacity");
-        StateTests.Verify(code.Contains("PlayerMenu.Opened += (_, _) => { playerMenuOpen = true; UpdatePlayerControlsVisibility(); };") &&
-            code.Contains("PlayerMenu.Closed += (_, _) => { playerMenuOpen = false; UpdatePlayerControlsVisibility(); };") &&
-            code.Contains("bool interacting = playerMenuOpen ||") &&
-            Regex.IsMatch(code, @"// Escape belongs to the open menu first\.\s*if \(playerMenuOpen \|\|") &&
-            Regex.IsMatch(code, @"private void SetFullscreen\([^\r\n]+\)\s*\{[^}]*PlayerMenu\.Hide\(\);"),
-            "the shared gear menu suppresses auto-hide and fullscreen shortcuts while open and dismisses on presenter transitions");
+        StateTests.Verify(code.Contains("WirePlayerFlyout(PlayerFlyout(\"PlayerSpeedButton\"), PopulateSpeedFlyout);") &&
+            code.Contains("WirePlayerFlyout(PlayerFlyout(\"PlayerQualityButton\"), PopulateQualityFlyout);") &&
+            code.Contains("openPlayerFlyouts.Add(flyout);") && code.Contains("openPlayerFlyouts.Remove(flyout);") &&
+            code.Contains("bool interacting = openPlayerFlyouts.Count > 0 ||") &&
+            Regex.IsMatch(code, @"// Escape belongs to the open menu first\.\s*if \(openPlayerFlyouts.Count > 0 \|\|") &&
+            Regex.IsMatch(code, @"private void SetFullscreen\([^\r\n]+\)\s*\{[^}]*HidePlayerFlyouts\(\);") &&
+            Regex.IsMatch(code, @"boundSession = source;[\s\S]*?HidePlayerFlyouts\(retireItems: true\);") &&
+            code.Contains("if (retireItems) flyout.Items.Clear();"),
+            "all direct flyouts suppress auto-hide and fullscreen shortcuts, and dismiss on source or presenter changes");
         Console.WriteLine("PASS: Theater caption controls, plain-text overlay and playback lifecycle wiring.");
         var close = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerCloseButton");
         var transport = Named("PlayerTransport");
@@ -138,11 +161,11 @@ internal static class WiringTests
         var download = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerDownloadButton");
         var chevron = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerDownloadOptionsButton");
         StateTests.Verify(download?.Name.LocalName == "Button" && download.Ancestors().Contains(transport) &&
-            chevron is null && download.ElementsAfterSelf().FirstOrDefault() == Named("PlayerSettingsGear") &&
+            chevron is null && download.ElementsAfterSelf().FirstOrDefault() == Named("PlayerSpeedButton") &&
             (string?)download.Attribute("AutomationProperties.Name") == "Download video" &&
             download.Descendants(ns + "Flyout").Any(e => (string?)e.Attribute("Placement") == "TopEdgeAlignedRight" &&
                 (string?)e.Attribute("FlyoutPresenterStyle") == "{StaticResource DownloadFormatsPresenter}"),
-            "a native Download flyout is anchored immediately left of the player settings gear");
+            "a native Download flyout is anchored immediately left of the three direct playback options");
         var downloadCode = File.ReadAllText(Path.Combine(app, "PlaybackDownload.cs"));
         var downloadFlyout = Regex.Match(downloadCode, @"private void PopulateDownloadFormats\(\)[\s\S]*?\r?\n    \}").Value;
         StateTests.Verify(Regex.IsMatch(downloadFlyout,
@@ -165,7 +188,7 @@ internal static class WiringTests
             Regex.IsMatch(downloadFlyout, @"save\.Click \+= [\s\S]*?!playerDownloadOpen \|\| !ReferenceEquals\(PlayerDownloadFlyout\.Content, panel\)[\s\S]*?option\.Format != fileFormat\) return;\s*await DownloadCurrentVideoAsync\(catalog, option, DownloadFormatLabel\(fileFormat\)\);") &&
             Regex.IsMatch(downloadCode, @"downloadPicking = true;\s*PlayerDownloadFlyout\.Hide\(\);[\s\S]*?DownloadSaveDialog\.Pick\("),
             "format changes refresh only that row's qualities; only its named download icon dismisses the flyout and starts Save As for the matching selection");
-        StateTests.Verify(code.Contains("WirePlaybackDownload();") && code.Contains("playerMenuOpen || playerProgressOpen || playerDownloadOpen") &&
+        StateTests.Verify(code.Contains("WirePlaybackDownload();") && code.Contains("openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen") &&
             code.Contains("RefreshPlaybackDownloadContext();") &&
             downloadCode.Contains("playbackResolver.GetExportOptions(catalog)") && !downloadCode.Contains("ResolveAsync("),
             "the anchored menu keeps transport visible, dismisses before fullscreen Escape, and reads only the current catalog");
@@ -299,7 +322,8 @@ internal static class WiringTests
             !Regex.IsMatch(fullscreenChange, @"\.Children\.(Add|Remove|Clear|Insert|RemoveAt)\("),
             "entering and exiting fullscreen keeps the live media and overlay attached to the same Theater tree");
         foreach (var (name, type) in new[] { ("PlayerSeek", "Slider"), ("PlayerPlay", "Button"), ("PlayerMute", "Button"),
-            ("PlayerVolume", "Slider"), ("PlayerSettingsGear", "Button"), ("PlayerFullscreen", "Button") })
+            ("PlayerVolume", "Slider"), ("PlayerSpeedButton", "Button"), ("PlayerQualityButton", "Button"),
+            ("PlayerCaptionsButton", "Button"), ("PlayerFullscreen", "Button") })
             StateTests.Verify(Named(name).Name.LocalName == type && Named(name).Ancestors().Contains(transport), "native action inside the bottom transport: " + name);
         var volume = Named("PlayerVolume");
         var mute = Named("PlayerMute");
@@ -347,7 +371,10 @@ internal static class WiringTests
             code.Contains("args.GetCurrentPoint(null).Position, volumeGroup, includeAllElements: false") &&
             code.Contains("element == mute || element == slot"),
             "touch or pen gets a fresh idle interval and drag completion restores hover only after release over the visible control");
-        StateTests.Verify(!names.ContainsKey("PlayerQualityButton") && code.Contains("new MenuFlyoutSubItem") && code.Contains("Text = \"Quality"), "quality is under the on-video gear, not a separate selector");
+        StateTests.Verify(Regex.IsMatch(code, @"void PopulateQualityFlyout\(MenuFlyout flyout, NativePlaybackSession active\)\s*\{\s*AddQuality\(null\);\s*foreach \(var height in active\.Catalog\.Qualities\.Select\(q => q\.Height\)\.Distinct\(\)\.OrderDescending\(\)\) AddQuality\(height\);") &&
+            code.Contains("IsChecked = playback.QualityHeight == height") && code.Contains("IsChecked = Math.Abs(currentRate - rate) < 0.01") &&
+            captionCode.Contains("IsChecked = track is null") && captionCode.Contains("Visibility = ToVisibility(captionTimeline is not null)"),
+            "the direct flyouts check only current options from playback and show the CC indicator only for a loaded track");
         var hitArea = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerSeekHitArea");
         var slider = Named("PlayerSeek");
         var thumb = Named("PlayerChapterThumb");

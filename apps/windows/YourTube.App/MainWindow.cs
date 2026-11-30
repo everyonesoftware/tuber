@@ -67,7 +67,8 @@ internal sealed partial class MainWindow : Window
     private uint? seekPointer;
     private NativePlaybackSession? seekOwner;
     private bool fullscreen;
-    private bool playerMenuOpen;
+    private readonly HashSet<MenuFlyout> openPlayerFlyouts = [];
+    private bool playerFlyoutsClosing;
     private readonly PlayerAudioState playerAudio = new();
     private AppWindowPresenter? windowedPresenter;
     private PlaybackMedia? descriptionCatalog;
@@ -664,7 +665,7 @@ internal sealed partial class MainWindow : Window
             playback.StartupTiming?.ObserveStartupClock(null);
             BindWatchSeekSource(source);
             playerTapFade?.Stop();
-            PlayerMenu.Hide();
+            HidePlayerFlyouts(retireItems: true);
             PlayerDownloadFlyout.Hide();
             CancelScrub();
             if (source is not null && !source.IsOpened)
@@ -767,7 +768,7 @@ internal sealed partial class MainWindow : Window
         if (OwnsStartup() && !active.HasFailed) RenderPlayback();
     }
 
-    private NativePlaybackSession? InteractivePlayer => !closed && !settingsVisible && !playback.QualityBusy &&
+    private NativePlaybackSession? InteractivePlayer => !closed && !playerFlyoutsClosing && !settingsVisible && !playback.QualityBusy &&
         playback.Active is { IsOpened: true, StartingFromPosition: false, HasFailed: false } active ? active : null;
 
     private void WirePlayerOverlay()
@@ -784,12 +785,12 @@ internal sealed partial class MainWindow : Window
             UpdatePlayerControlsVisibility();
         };
         C<Grid>("PlayerOverlay").GotFocus += (_, _) => UpdatePlayerControlsVisibility();
-        PlayerMenu.Opening += (_, _) => PopulatePlayerMenu();
-        PlayerMenu.Opened += (_, _) => { playerMenuOpen = true; UpdatePlayerControlsVisibility(); };
-        PlayerMenu.Closed += (_, _) => { playerMenuOpen = false; UpdatePlayerControlsVisibility(); };
+        WirePlayerFlyout(PlayerFlyout("PlayerSpeedButton"), PopulateSpeedFlyout);
+        WirePlayerFlyout(PlayerFlyout("PlayerQualityButton"), PopulateQualityFlyout);
+        WirePlayerFlyout(PlayerFlyout("PlayerCaptionsButton"), PopulateCaptionFlyout);
         var theater = C<ScrollViewer>("TheaterPanel");
         theater.SizeChanged += (_, args) => ResizePlayerStage(args.NewSize.Width, args.NewSize.Height);
-        stage.SizeChanged += (_, _) => HideSeekPreview();
+        stage.SizeChanged += (_, args) => { HideSeekPreview(); ResizePlayerTransport(args.NewSize.Width); };
         C<StackPanel>("PlayerTransport").SizeChanged += (_, _) => UpdateCaptionPlacement();
         C<Button>("PlayerPlay").Click += (_, _) => TogglePlayerPlayback();
         C<Border>("PlayerVideoHitArea").Tapped += (_, args) =>
@@ -956,6 +957,25 @@ internal sealed partial class MainWindow : Window
         };
     }
 
+    private void ResizePlayerTransport(double stageWidth)
+    {
+        if (stageWidth <= 0) return;
+        bool compact = stageWidth < 420;
+        var slotWidth = compact ? 48d : 78d;
+        var slot = C<Grid>("PlayerVolumeSlot");
+        if (slot.Width == slotWidth) return;
+        var motion = volumeSlide;
+        volumeSlide = null;
+        motion?.Stop();
+        slot.Width = slotWidth;
+        ((RectangleGeometry)slot.Clip).Rect = new Windows.Foundation.Rect(0, 0, slotWidth, slot.Height);
+        var reveal = C<Border>("PlayerVolumeReveal");
+        var transform = (TranslateTransform)reveal.RenderTransform;
+        var timeTransform = (TranslateTransform)C<TextBlock>("PlayerTime").RenderTransform;
+        transform.X = timeTransform.X = volumeRevealed ? 0 : -slotWidth;
+        reveal.Visibility = ToVisibility(volumeRevealed);
+    }
+
     private void SetVolumeReveal(bool show, bool immediately = false)
     {
         if (volumeRevealed == show && (!immediately || volumeSlide is null)) return;
@@ -1035,7 +1055,7 @@ internal sealed partial class MainWindow : Window
         if (closed) return;
         var overlay = C<Grid>("PlayerOverlay");
         if (overlay.Visibility != Visibility.Visible) return;
-        bool interacting = playerMenuOpen || playerProgressOpen || playerDownloadOpen || downloadPicking || seekPointer is not null ||
+        bool interacting = openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || downloadPicking || seekPointer is not null ||
             volumeHovered || volumePointer is not null;
         if (!interacting && root.XamlRoot is { } xamlRoot &&
             FocusManager.GetFocusedElement(xamlRoot) is Control { FocusState: FocusState.Keyboard } focused)
@@ -1115,7 +1135,7 @@ internal sealed partial class MainWindow : Window
         shortcut.Invoked += (_, args) =>
         {
             // Escape belongs to the open menu first.
-            if (playerMenuOpen || playerProgressOpen || playerDownloadOpen || downloadPicking || (!fullscreen && (!toggle || InteractivePlayer is null))) return;
+            if (openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || downloadPicking || (!fullscreen && (!toggle || InteractivePlayer is null))) return;
             ToggleFullscreen();
             args.Handled = true;
         };
@@ -1132,7 +1152,7 @@ internal sealed partial class MainWindow : Window
         if (enabled == fullscreen) return;
         var stage = C<Grid>("PlayerStage");
         var theater = C<ScrollViewer>("TheaterPanel");
-        PlayerMenu.Hide();
+        HidePlayerFlyouts();
         PlayerProgressFlyout.Hide();
         PlayerDownloadFlyout.Hide();
         CancelScrub();
@@ -1347,7 +1367,9 @@ internal sealed partial class MainWindow : Window
         bool enabled = InteractivePlayer is not null;
         C<Button>("PlayerPlay").IsEnabled = enabled;
         C<Button>("PlayerMute").IsEnabled = enabled;
-        C<Button>("PlayerSettingsGear").IsEnabled = enabled;
+        C<Button>("PlayerSpeedButton").IsEnabled = enabled;
+        C<Button>("PlayerQualityButton").IsEnabled = enabled;
+        C<Button>("PlayerCaptionsButton").IsEnabled = enabled;
         C<Slider>("PlayerVolume").IsEnabled = enabled;
         C<Button>("PlayerFullscreen").IsEnabled = enabled || fullscreen;
         updatingTransport = true;
@@ -1472,6 +1494,11 @@ internal sealed partial class MainWindow : Window
     private void OnWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (allowWindowClose) return;
+        playerFlyoutsClosing = true;
+        HidePlayerFlyouts();
+        C<Button>("PlayerSpeedButton").IsEnabled = false;
+        C<Button>("PlayerQualityButton").IsEnabled = false;
+        C<Button>("PlayerCaptionsButton").IsEnabled = false;
         RetireCaptionsForClose();
         if (drainingWindowWatch) { args.Cancel = true; return; }
         var transfer = downloadTransfer;
@@ -1566,30 +1593,51 @@ internal sealed partial class MainWindow : Window
         };
     }
 
-    private MenuFlyout PlayerMenu => (MenuFlyout)C<Button>("PlayerSettingsGear").Flyout;
+    private MenuFlyout PlayerFlyout(string name) => (MenuFlyout)C<Button>(name).Flyout;
 
-    private void PopulatePlayerMenu()
+    private void HidePlayerFlyouts(bool retireItems = false)
     {
-        var flyout = PlayerMenu;
-        flyout.Items.Clear();
-        if (InteractivePlayer is not { } active) return;
-        var quality = new MenuFlyoutSubItem { Text = "Quality · " + QualityLabel(playback.QualityHeight), IsEnabled = active.Catalog.Qualities.Count > 0 };
-        var speed = new MenuFlyoutSubItem { Text = "Playback speed · " + RateLabel(active.Player.PlaybackSession.PlaybackRate) };
-        flyout.Items.Add(quality);
-        flyout.Items.Add(speed);
-        flyout.Items.Add(BuildCaptionMenu(active));
-        AddQuality(null);
-        foreach (var height in active.Catalog.Qualities.Select(q => q.Height).Distinct().OrderDescending()) AddQuality(height);
+        Hide(PlayerFlyout("PlayerSpeedButton"));
+        Hide(PlayerFlyout("PlayerQualityButton"));
+        Hide(PlayerFlyout("PlayerCaptionsButton"));
+
+        void Hide(MenuFlyout flyout)
+        {
+            flyout.Hide();
+            if (retireItems) flyout.Items.Clear();
+        }
+    }
+
+    private void WirePlayerFlyout(MenuFlyout flyout, Action<MenuFlyout, NativePlaybackSession> populate)
+    {
+        flyout.Opening += (_, _) =>
+        {
+            flyout.Items.Clear();
+            if (InteractivePlayer is { } active) populate(flyout, active);
+        };
+        flyout.Opened += (_, _) => { openPlayerFlyouts.Add(flyout); UpdatePlayerControlsVisibility(); };
+        flyout.Closed += (_, _) => { openPlayerFlyouts.Remove(flyout); UpdatePlayerControlsVisibility(); };
+    }
+
+    private void PopulateSpeedFlyout(MenuFlyout flyout, NativePlaybackSession active)
+    {
+        var currentRate = active.Player.PlaybackSession.PlaybackRate;
         foreach (var rate in new[] { 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2 })
         {
-            var item = new ToggleMenuFlyoutItem { Text = RateLabel(rate), IsChecked = Math.Abs(active.Player.PlaybackSession.PlaybackRate - rate) < 0.01 };
+            var item = new ToggleMenuFlyoutItem { Text = RateLabel(rate), IsChecked = Math.Abs(currentRate - rate) < 0.01 };
             item.Click += (_, _) =>
             {
                 if (ReferenceEquals(InteractivePlayer, active))
                     NativePlaybackSource.Attempt(() => active.Player.PlaybackSession.PlaybackRate = rate);
             };
-            speed.Items.Add(item);
+            flyout.Items.Add(item);
         }
+    }
+
+    private void PopulateQualityFlyout(MenuFlyout flyout, NativePlaybackSession active)
+    {
+        AddQuality(null);
+        foreach (var height in active.Catalog.Qualities.Select(q => q.Height).Distinct().OrderDescending()) AddQuality(height);
 
         void AddQuality(int? height)
         {
@@ -1598,10 +1646,11 @@ internal sealed partial class MainWindow : Window
             item.Click += async (_, _) =>
             {
                 SyncPlaybackContext();
+                if (!ReferenceEquals(InteractivePlayer, active)) return;
                 await playback.ChangeQualityAsync(active, height, PrepareQualityAsync,
                     (old, candidate, token, accept) => candidate.ConfirmHandoffAsync(old, token, accept));
             };
-            quality.Items.Add(item);
+            flyout.Items.Add(item);
         }
     }
 
