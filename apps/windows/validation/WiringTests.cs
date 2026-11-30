@@ -459,9 +459,13 @@ internal static class WiringTests
             Regex.IsMatch(scrub, @"!seek\.IsEnabled[^\r\n]*ReferenceEquals\(seekOwner, InteractivePlayer\)[\s\S]*?CancelScrub\(\);[\s\S]*?return;[\s\S]*?seek\.Value ="),
             "losing seekability or playback ownership invalidates a captured drag before it can preview or commit");
         StateTests.Verify(sizing.Contains("HideSeekPreview();"), "height-only stage resize invalidates the old preview geometry");
-        StateTests.Verify(Regex.IsMatch(code, @"active\.Prepare\(\);\s+ApplyPlayerAudio\(active\);\s+active\.Open\(\);") &&
+        StateTests.Verify(Regex.IsMatch(code, @"active\.Prepare\(\);\s+ApplyPlayerAudio\(active\);\s+if \(playback\.HistoryResumePosition\(active\.Media\.Duration\) is \{ \} resumePosition\)\s+_ = StartPlaybackFromHistoryAsync\(active, resumePosition\);\s+else\s+\{\s+active\.Open\(\);") &&
+            code.Contains("await active.StartFromPositionAsync(resumePosition, OwnsStartup)") &&
             code.Contains("playerAudio.ToggleMute()"),
             "new videos inherit window volume and mute before they can play");
+        StateTests.Verify(Regex.IsMatch(code, @"active\.Failed \+= \(\) =>\s*\{\s*if \(active\.StartingFromPosition\) playback\.FailHistoryResume\(active\);\s*else playback\.Fail\(active\);") &&
+            code.Contains("!await active.StartFromPositionAsync(resumePosition, OwnsStartup) && OwnsStartup())"),
+            "either native failure callback order during startup preserves Retry from the beginning");
         StateTests.Verify(code.Contains("ChangeQualityAsync(active, height") && code.Contains("playbackResolver.ForQuality(active.Catalog, height)"), "native quality menu drives the validated manifest switch");
         StateTests.Verify(!names.ContainsKey("PlayerOverlayNext") && !names.ContainsKey("PlayerNextButton") &&
             !code.Contains("playback.NextAsync()"), "Theater has no dedicated Next button; the Up next shelf remains available");

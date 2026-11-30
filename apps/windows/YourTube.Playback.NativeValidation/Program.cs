@@ -165,6 +165,8 @@ public sealed partial class ProofApplication : Application, Microsoft.UI.Xaml.Ma
             lifecycle = await NativeLifecycleProof.RunAsync(element, resolver, mediaById, nextStage => stage = nextStage);
             if (fixture)
             {
+                stage = "history-resume";
+                await CheckHistoryResumeAsync(element, resolver, mediaById[FixtureResolver.PrimaryId]);
                 stage = "quality-handoff";
                 var quality = await NativeLifecycleProof.CheckQualityHandoffAsync(element, (FixtureResolver)resolver, nextStage => stage = nextStage);
                 Write(evidence, "quality.json", new { sourceSha, quality });
@@ -203,6 +205,26 @@ public sealed partial class ProofApplication : Application, Microsoft.UI.Xaml.Ma
             Environment.ExitCode = success ? 0 : 1;
             window?.Close();
         }
+    }
+
+    private static async Task CheckHistoryResumeAsync(MediaPlayerElement element, IPlaybackResolver resolver, PlaybackMedia media)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var native = new NativePlaybackSession(await NativePlaybackSource.CreateAsync(resolver, media, timeout.Token), element);
+        var player = native.Prepare(muted: true);
+        var commandsEnabled = player.CommandManager.IsEnabled;
+        var target = TimeSpan.FromSeconds(8);
+        var session = player.PlaybackSession;
+        TimeSpan? landing = null;
+        bool started = await native.StartFromPositionAsync(target, () => true, beforePlay: () =>
+        {
+            Require(!player.CommandManager.IsEnabled && session.PlaybackState != MediaPlaybackState.Playing);
+            landing = session.Position;
+        }).WaitAsync(timeout.Token);
+        Require(started && player.CommandManager.IsEnabled == commandsEnabled && landing is not null && (landing.Value - target).Duration() <= TimeSpan.FromSeconds(0.75));
+        var advanced = landing.GetValueOrDefault() + TimeSpan.FromSeconds(1);
+        await Until(() => session.PlaybackState == MediaPlaybackState.Playing && session.Position >= advanced,
+            native, timeout.Token);
     }
 
     internal static async Task Until(Func<bool> predicate, NativePlaybackSession? native, CancellationToken token)

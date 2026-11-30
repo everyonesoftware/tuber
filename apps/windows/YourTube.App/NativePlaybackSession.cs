@@ -25,6 +25,7 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
     public PlaybackTiming? Timing => source.Timing;
     public PlaybackMedia Catalog { get; } = catalog ?? source.Media;
     public bool IsOpened => opened.Task.IsCompletedSuccessfully && opened.Task.Result;
+    public bool StartingFromPosition { get; private set; }
     public MediaPlayer Player => player ?? throw new InvalidOperationException("No active native player.");
     public MediaPlaybackItem Item { get; private set; } = null!;
     public bool HasFailed => source.HasFailed || (Volatile.Read(ref state) & FailedBit) != 0;
@@ -88,6 +89,31 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
         current.Play();
     }
 
+    public async Task<bool> StartFromPositionAsync(TimeSpan position, Func<bool> ownsStartup, Action? beforePlay = null)
+    {
+        StartingFromPosition = true;
+        var commands = Player.CommandManager;
+        var commandsEnabled = commands.IsEnabled;
+        commands.IsEnabled = false;
+        Open();
+        if (!await opened.Task || !CanStart()) return false;
+        if (position > TimeSpan.FromMilliseconds(250))
+        {
+            if (position >= Player.PlaybackSession.NaturalDuration) return false;
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try { await SeekAndConfirmAsync(position, deadline.Token); }
+            catch { return false; } // Never play a source that may still be processing an unconfirmed seek.
+        }
+        if (!CanStart()) return false;
+        beforePlay?.Invoke();
+        Play();
+        commands.IsEnabled = commandsEnabled;
+        StartingFromPosition = false;
+        return true;
+
+        bool CanStart() => !IsRetired && !HasFailed && ownsStartup();
+    }
+
     private void PositionChanged(MediaPlaybackSession sender, object args)
     {
         var start = Volatile.Read(ref diagnosticPlayStartTicks);
@@ -142,12 +168,12 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
             throw new InvalidOperationException("The quality source did not open.");
     }
 
-    private async Task SeekForHandoffAsync(TimeSpan target, CancellationToken token)
+    private async Task SeekAndConfirmAsync(TimeSpan target, CancellationToken token)
     {
         var session = Player.PlaybackSession;
         if (target > TimeSpan.FromMilliseconds(250))
         {
-            if (!session.CanSeek) throw new InvalidOperationException("The quality source cannot seek.");
+            if (!session.CanSeek) throw new InvalidOperationException("The video source cannot seek.");
             var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             void SeekCompleted(MediaPlaybackSession sender, object args) => completed.TrySetResult();
             session.SeekCompleted += SeekCompleted;
@@ -156,9 +182,9 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
                 session.Position = target;
                 var result = await Task.WhenAny(completed.Task, failed.Task).WaitAsync(token);
                 if (result != completed.Task || HasFailed || (session.Position - target).Duration() > TimeSpan.FromSeconds(1))
-                    throw new InvalidOperationException("The quality source did not reach the playback position.");
+                    throw new InvalidOperationException("The video source did not reach the playback position.");
             }
-            finally { session.SeekCompleted -= SeekCompleted; }
+            finally { NativePlaybackSource.Attempt(() => session.SeekCompleted -= SeekCompleted); }
         }
     }
 
@@ -192,7 +218,7 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
 
             // Sample only after the running clock is stopped, at any playback rate.
             var target = oldSession.Position;
-            await SeekForHandoffAsync(target, token);
+            await SeekAndConfirmAsync(target, token);
             CheckHandoff();
             if ((oldSession.Position - target).Duration() > TimeSpan.FromSeconds(1))
                 throw new InvalidOperationException("Playback position changed during quality handoff.");

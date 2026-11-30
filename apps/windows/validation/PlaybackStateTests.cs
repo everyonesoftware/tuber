@@ -22,6 +22,7 @@ internal static class PlaybackStateTests
         await Races();
         await ReplacementRetiresOwnerBeforeCancellation();
         await ResolverContract();
+        await HistoryResume();
         await StartupTracksOnlyTheCurrentAttempt();
         await QualitySwitchCommitsOnlyWhenPrepared();
         await QualityFailuresPreserveCommittedPlayback();
@@ -31,6 +32,48 @@ internal static class PlaybackStateTests
         await QualityDeadline();
         Console.WriteLine("PASS: quality commit, rollback, lifetime transfer and stale completion rejection.");
     }
+    private static async Task HistoryResume()
+    {
+        var account = new object();
+        var partial = A with { PercentWatched = 42, Duration = "" };
+        using var player = new PlaybackController<Handle>((_, _) => Task.FromResult(new Handle()));
+        var duration = TimeSpan.FromSeconds(150);
+        player.SetContext(true, account, BrowseView.History, [partial, B]);
+        await player.SelectAsync(partial);
+        StateTests.Verify(player.HistoryResumePosition(duration) == TimeSpan.FromSeconds(63),
+            "partially watched History cards derive the resume target from the actual media duration");
+        StateTests.Verify(player.HistoryResumePosition(TimeSpan.Zero) is null, "unknown duration cannot produce a seek");
+        await player.RetryAsync();
+        StateTests.Verify(player.HistoryResumePosition(duration) == TimeSpan.FromSeconds(63), "retry keeps the selected card's resume target");
+        player.FailHistoryResume(player.Active!);
+        StateTests.Verify(player.Active is null && player.Error?.Contains("start from the beginning") == true,
+            "an unconfirmed seek retires the old source and offers a normal start");
+        await player.RetryAsync();
+        StateTests.Verify(player.Active is not null && player.HistoryResumePosition(duration) is null, "retry after an unconfirmed seek starts fresh at zero");
+        await player.SelectAsync(partial);
+        StateTests.Verify(player.HistoryResumePosition(duration) == TimeSpan.FromSeconds(63), "a new selection tries History resume again");
+        await player.NextAsync();
+        StateTests.Verify(player.HistoryResumePosition(duration) is null, "next video does not inherit the preceding card's progress");
+        foreach (int? percent in new int?[] { null, -1, 0, 100, 101 })
+        {
+            var video = A with { PercentWatched = percent };
+            player.SetContext(true, account, BrowseView.History, [video]);
+            await player.SelectAsync(video);
+            StateTests.Verify(player.HistoryResumePosition(duration) is null, "only partial progress produces a resume target");
+        }
+        foreach (var view in new[] { BrowseView.Home, BrowseView.Subscriptions })
+        {
+            player.SetContext(true, account, view, [partial]);
+            await player.SelectAsync(partial);
+            StateTests.Verify(player.HistoryResumePosition(duration) is null, $"{view} playback retains its normal start");
+        }
+        player.SetContext(true, account, BrowseView.History, [partial]);
+        await player.SelectAsync(partial);
+        player.SetContext(true, new object(), BrowseView.History, [partial]);
+        StateTests.Verify(player.HistoryResumePosition(duration) is null, "account changes retire the prior resume target");
+        Console.WriteLine("PASS: History resumes only the current partially watched selection using resolved duration.");
+    }
+
     private static async Task StartupTracksOnlyTheCurrentAttempt()
     {
         var late = new TaskCompletionSource<Handle>();

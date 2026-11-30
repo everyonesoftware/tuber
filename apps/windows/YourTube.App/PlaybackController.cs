@@ -44,6 +44,10 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     private sealed class StreamLoadFailure(string message) : Exception(message);
 
     public HistoryVideo? Selected { get; private set; }
+    public TimeSpan? HistoryResumePosition(TimeSpan duration) =>
+        resumeHistory && view == BrowseView.History && Active is not null && Selected?.PercentWatched is int percent &&
+        percent is > 0 and < 100 && duration > TimeSpan.Zero
+            ? duration * (percent / 100.0) : null;
     public T? Active { get; private set; }
     public bool Busy { get; private set; }
     public PlaybackTiming? StartupTiming { get; private set; }
@@ -57,6 +61,7 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     private BrowseView view;
     private IReadOnlyList<HistoryVideo> feed = [];
     private bool eligible;
+    private bool resumeHistory;
     private bool disposed;
     private long generation;
     private CancellationTokenSource? cancellation;
@@ -80,11 +85,13 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     }
 
     private bool CanSelect(HistoryVideo video) => !disposed && eligible && feed.Any(v => ReferenceEquals(v, video)) && BrowserPolicy.VideoUri(video.VideoId) is not null;
-    public async Task SelectAsync(HistoryVideo video)
+    public Task SelectAsync(HistoryVideo video) => SelectAsync(video, resume: true);
+
+    private async Task SelectAsync(HistoryVideo video, bool resume)
     {
         if (!CanSelect(video)) return;
         Stop();
-        Selected = video; Busy = true; Error = null;
+        Selected = video; Busy = true; Error = null; resumeHistory = resume;
         var timing = StartupTiming = startTiming();
         cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
@@ -111,7 +118,7 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
             if (id == generation) { Busy = false; Changed?.Invoke(); }
         }
     }
-    public Task RetryAsync() => Selected is { } video && !Busy ? SelectAsync(video) : Task.CompletedTask;
+    public Task RetryAsync() => Selected is { } video && !Busy ? SelectAsync(video, resumeHistory) : Task.CompletedTask;
     public Task NextAsync() => Queue.FirstOrDefault() is { } video ? SelectAsync(video) : Task.CompletedTask;
 
     internal sealed class QualityRollbackException : Exception;
@@ -195,12 +202,19 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
         }
     }
 
-    public void Fail(T source)
+    public void Fail(T source) => Fail(source, historyResume: false);
+
+    public void FailHistoryResume(T source) => Fail(source, historyResume: true);
+
+    private void Fail(T source, bool historyResume)
     {
         if (!ReferenceEquals(source, Active)) return;
         StartupTiming?.FailStartup();
         Stop(); Busy = false;
-        Error = "Playback stopped or its source expired. Retry to request a fresh source, or open YouTube.";
+        if (historyResume) resumeHistory = false;
+        Error = historyResume
+            ? "Couldn’t resume from History. Retry to start from the beginning, or open YouTube."
+            : "Playback stopped or its source expired. Retry to request a fresh source, or open YouTube.";
         Changed?.Invoke();
     }
     private void Stop()

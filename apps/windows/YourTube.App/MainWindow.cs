@@ -669,18 +669,28 @@ internal sealed partial class MainWindow : Window
             CancelScrub();
             if (source is not null && !source.IsOpened)
             {
+                var active = source;
                 try
                 {
-                    var active = source;
-                    active.Failed += () => playback.Fail(active);
+                    active.Failed += () =>
+                    {
+                        if (active.StartingFromPosition) playback.FailHistoryResume(active);
+                        else playback.Fail(active);
+                    };
                     active.Ready += () => { if (ReferenceEquals(playback.Active, active)) RenderPlayback(); };
                     WireStartupEnd(active);
                     active.Prepare();
                     ApplyPlayerAudio(active);
-                    active.Open();
-                    if (!active.HasFailed) active.Play();
+                    if (playback.HistoryResumePosition(active.Media.Duration) is { } resumePosition)
+                        _ = StartPlaybackFromHistoryAsync(active, resumePosition);
+                    else
+                    {
+                        active.Open();
+                        if (!active.HasFailed) active.Play();
+                    }
+                    source = playback.Active;
                 }
-                catch { playback.Fail(source); source = playback.Active; }
+                catch { playback.Fail(active); source = playback.Active; }
             }
         }
         C<TextBlock>("PlayerTitle").Text = source?.Media.Title ?? selected?.Title ?? "";
@@ -745,8 +755,20 @@ internal sealed partial class MainWindow : Window
     private static string QualityLabel(int? height) => height is int value ? $"{value}p" : "Auto";
     private static string RateLabel(double rate) => rate == 1 ? "Normal" : $"{rate:0.##}×";
 
+    private async Task StartPlaybackFromHistoryAsync(NativePlaybackSession active, TimeSpan resumePosition)
+    {
+        bool OwnsStartup() => !closed && !drainingWindowWatch && ReferenceEquals(playback.Active, active);
+        try
+        {
+            if (!await active.StartFromPositionAsync(resumePosition, OwnsStartup) && OwnsStartup())
+                playback.FailHistoryResume(active);
+        }
+        catch { if (OwnsStartup()) playback.FailHistoryResume(active); }
+        if (OwnsStartup() && !active.HasFailed) RenderPlayback();
+    }
+
     private NativePlaybackSession? InteractivePlayer => !closed && !settingsVisible && !playback.QualityBusy &&
-        playback.Active is { IsOpened: true, HasFailed: false } active ? active : null;
+        playback.Active is { IsOpened: true, StartingFromPosition: false, HasFailed: false } active ? active : null;
 
     private void WirePlayerOverlay()
     {
@@ -1282,7 +1304,7 @@ internal sealed partial class MainWindow : Window
         if (closed) return;
         var session = playback.Active;
         bool theaterActive = !settingsVisible && !downloadsVisible && playback.Selected is not null;
-        bool ready = theaterActive && session is { IsOpened: true, HasFailed: false };
+        bool ready = theaterActive && session is { IsOpened: true, StartingFromPosition: false, HasFailed: false };
         var overlay = C<Grid>("PlayerOverlay");
         overlay.Visibility = ToVisibility(theaterActive);
         var transport = C<StackPanel>("PlayerTransport");
