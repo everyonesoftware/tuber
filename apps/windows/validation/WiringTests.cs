@@ -582,17 +582,16 @@ internal static class WiringTests
             "either native failure callback order during startup preserves Retry from the beginning");
         StateTests.Verify(code.Contains("ChangeQualityAsync(active, height") && code.Contains("playbackResolver.ForQuality(active.Catalog, height)"), "native quality menu drives the validated manifest switch");
         StateTests.Verify(!names.ContainsKey("PlayerOverlayNext") && !names.ContainsKey("PlayerNextButton") &&
-            !code.Contains("playback.NextAsync()"), "Theater has no dedicated Next button; the Up next shelf remains available");
+            !code.Contains("playback.NextAsync()"), "Theater has no dedicated Next button");
         foreach (var action in new[] { "PlayerRetryButton", "PlayerOpenYouTubeButton" })
             StateTests.Verify(code.Contains($"C<Button>(\"{action}\").Click +="), "native player action wired: " + action);
-        StateTests.Verify(code.Contains("playback.Selected is not null && playback.Queue.Any(v => ReferenceEquals(v, video))"), "hidden or stale Up next activation is rejected before shared membership gate");
         StateTests.Verify(code.Contains("playback.Selected is not null || controller is not"), "hidden browse rows cannot activate over Theater");
-        StateTests.Verify(code.Contains("await OpenVideoAsync(video)") && code.Contains("playback.SelectAsync(video)"), "feed and queue activation share native membership boundary");
+        StateTests.Verify(code.Contains("await OpenVideoAsync(video)") && code.Contains("playback.SelectAsync(video)"), "feed activation uses the native membership boundary");
         StateTests.Verify(names.TryGetValue("ChannelsList", out var channelType) && channelType == "ListView", "native subscribed channel list exists alongside the video feed");
         foreach (var button in new[] { "HistoryButton", "SubscriptionsButton" })
             StateTests.Verify(code.Contains($"C<Button>(\"{button}\").Click +="), "native browse navigation wired: " + button);
         StateTests.Verify(code.Contains("controller.NavigateAsync(view)") && code.Contains("controller.Channels") && code.Contains("RenderChannelRow"), "subscriptions navigation and native channel rows use real controller state");
-        var channelRow = code[code.IndexOf("private void RenderChannelRow", StringComparison.Ordinal)..code.IndexOf("private void RenderHistoryRow", StringComparison.Ordinal)];
+        var channelRow = code[code.IndexOf("private void RenderChannelRow", StringComparison.Ordinal)..code.IndexOf("private IReadOnlyList<HistoryVideo> PlaybackFeed", StringComparison.Ordinal)];
         StateTests.Verify(channelRow.Contains("Grid.SetColumn(label, 1)") && channelRow.Contains("channel?.AvatarUri") &&
             channelRow.Contains("libraryThumbnails.LoadAvatarAsync(uri, request.Token)"), "channel art precedes its label and uses the bounded public avatar loader");
         StateTests.Verify(channelRow.Contains("channel?.HasNewContent == true") && channelRow.Contains("Child = row") &&
@@ -743,10 +742,15 @@ internal static class WiringTests
         StateTests.Verify(homeCode.Contains("rows.ElementClearing +=") && homeCode.Contains("binding.Clear()") &&
             homeRowCode.Contains("cards.ElementClearing +=") && homeRowCode.Contains("clearCard(button)") && homeCode.Contains("CancelLibraryImage, OpenHomeVideoAsync"),
             "recycling either level retires Home card image work");
-        StateTests.Verify((string?)Named("PlayerQueue").Attribute("ScrollViewer.HorizontalScrollBarVisibility") == "Hidden" &&
-            code.Contains("playerQueueArrows.Bind(C<ListView>(\"PlayerQueue\"),") &&
-            code.Contains("playerQueueArrows.SetTitle(playback.Queue.Count == 0 ? null : \"Up next\")"),
-            "Theater's Up next shelf uses the shared controls and hides arrows for an empty queue");
+        var description = Named("PlayerDescription");
+        StateTests.Verify(!names.Keys.Any(name => name.StartsWith("PlayerQueue", StringComparison.Ordinal)) &&
+            !code.Contains("playerQueue", StringComparison.OrdinalIgnoreCase), "Theater has no Up next shelf or wiring");
+        StateTests.Verify(Named("TheaterDetails").Elements().Last() == description &&
+            description.Ancestors().Contains(Named("TheaterPanel")) &&
+            (string?)Named("TheaterPanel").Attribute("VerticalScrollBarVisibility") == "Auto" &&
+            (string?)description.Attribute("TextWrapping") == "Wrap" && description.Attribute("MaxHeight") is null &&
+            description.Attribute("MaxLines") is null && (string?)description.Attribute("IsTextSelectionEnabled") == "True",
+            "the full selectable description wraps and scrolls with Theater details");
         StateTests.Verify(code.Contains("RenderHomeShelves(signedIn && home ? controller.HomeShelves : [])") &&
             homeRowCode.Contains("heading.Text = shelf.Title") && homeRowCode.Contains("cards.ItemsSource = shelf.Videos") &&
             homeCode.Contains("homeShelves.Add(shelves[i])") && Regex.IsMatch(homeCode, @"if \(!keepsPrefix\)\s*\{[^}]*homeShelves\.Clear\(\)"),

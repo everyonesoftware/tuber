@@ -27,8 +27,6 @@ internal sealed partial class MainWindow : Window
     private const string PlayGlyph = "\uE768";
     private const string PauseGlyph = "\uE769";
     private readonly Grid root;
-    private readonly HorizontalShelf playerQueueArrows;
-    private readonly TextBlock playerQueueLabel;
     private readonly NativeTitleBar titleBar;
     private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(45) };
     private readonly WindowsUpdatesPanel updatesPanel;
@@ -141,20 +139,6 @@ internal sealed partial class MainWindow : Window
         {
             SyncPlaybackContext();
             if (playback.Selected is { } video && BrowserPolicy.VideoUri(video.VideoId) is { } uri) await LaunchExplicitAsync(uri);
-        };
-        playerQueueLabel = new TextBlock
-        {
-            FontSize = 19, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
-        };
-        playerQueueArrows = new HorizontalShelf(playerQueueLabel);
-        C<ContentControl>("PlayerQueueHeader").Content = playerQueueArrows.Header;
-        playerQueueArrows.Bind(C<ListView>("PlayerQueue"), () => C<ScrollViewer>("TheaterPanel"));
-        C<ListView>("PlayerQueue").ContainerContentChanging += (_, args) => RenderHistoryRow(args);
-        C<ListView>("PlayerQueue").ItemClick += async (_, args) =>
-        {
-            SyncPlaybackContext();
-            if (args.ClickedItem is HistoryVideo video && playback.Selected is not null && playback.Queue.Any(v => ReferenceEquals(v, video))) await OpenVideoAsync(video);
         };
 
         C<Button>("SettingsButton").Click += async (_, _) =>
@@ -589,22 +573,6 @@ internal sealed partial class MainWindow : Window
         foreach (var request in requests) request.Cancel();
     }
 
-    private void RenderHistoryRow(ContainerContentChangingEventArgs args)
-    {
-        if (args.ItemContainer.ContentTemplateRoot is not Grid host) return;
-        host.Children.Clear();
-        AutomationProperties.SetName(args.ItemContainer, "");
-        if (closed || args.InRecycleQueue || args.Item is not HistoryVideo video) return;
-        var row = new StackPanel { Spacing = 5 };
-        row.Children.Add(new TextBlock { Text = video.Title, FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        row.Children.Add(new TextBlock { Text = $"{video.Channel}  ·  {video.Duration}", Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 172, 184, 174)), TextTrimming = TextTrimming.CharacterEllipsis });
-        if (controller?.View == BrowseView.History && video.PercentWatched is int percent)
-            row.Children.Add(new TextBlock { Text = $"{Math.Clamp(percent, 0, 100)}% watched", FontSize = 12 });
-        host.Children.Add(row);
-        AutomationProperties.SetName(args.ItemContainer, $"{video.Title}, {video.Channel}, {video.Duration}. Play natively.");
-        args.Handled = true;
-    }
-
     private IReadOnlyList<HistoryVideo> PlaybackFeed => search.Active ? search.Videos : controller?.Videos ?? [];
 
     private void SyncPlaybackContext() => playback.SetContext(!closed && !settingsVisible && !downloadsVisible && controller is { CanPlayFeed: true }, controller?.SelectedAccount, controller?.View ?? BrowseView.History, PlaybackFeed);
@@ -739,15 +707,6 @@ internal sealed partial class MainWindow : Window
         C<Button>("PlayerOpenYouTubeButton").IsEnabled = selected is not null;
         C<ProgressRing>("PlayerBusyRing").IsActive = playback.Busy;
         C<ProgressRing>("PlayerBusyRing").Visibility = ToVisibility(playback.Busy);
-        var label = controller?.View switch
-        {
-            BrowseView.Home => "Home feed",
-            BrowseView.Subscriptions => "subscriptions",
-            _ => "history"
-        };
-        playerQueueLabel.Text = playback.Queue.Count == 0 ? $"No other videos loaded in {label}" : $"Up next · from your loaded {label}";
-        playerQueueArrows.SetTitle(playback.Queue.Count == 0 ? null : "Up next");
-        C<ListView>("PlayerQueue").ItemsSource = playback.Queue;
         UpdatePlayerOverlay();
         if (playerProgressOpen) RenderPlaybackProgress();
     }

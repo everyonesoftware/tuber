@@ -54,7 +54,6 @@
       <Setter Property="CornerRadius" Value="6"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
       <Setter Property="HorizontalContentAlignment" Value="Left"/>
     </Style>
-    <DataTemplate x:Key="HistoryRowTemplate"><Grid Padding="14,10" MinHeight="76"/></DataTemplate>
     <DataTemplate x:Key="SubscribedChannelRowTemplate"><Grid Padding="1,2"/></DataTemplate>
     <DataTemplate x:Key="LibraryCardTemplate"><Grid Padding="6"/></DataTemplate>
     <Style x:Key="LibraryCardContainer" TargetType="GridViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Stretch"/><Setter Property="Margin" Value="0"/></Style>
@@ -515,12 +514,7 @@
           <Button x:Name="PlayerOpenYouTubeButton" Content="Open YouTube"/>
         </StackPanel>
         <TextBlock x:Name="PlayerBrowserNotice" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-        <TextBlock x:Name="PlayerDescription" TextWrapping="Wrap" MaxHeight="180" IsTextSelectionEnabled="True"/>
-        <ContentControl x:Name="PlayerQueueHeader" HorizontalContentAlignment="Stretch" IsTabStop="False"/>
-        <ListView x:Name="PlayerQueue" ItemTemplate="{StaticResource HistoryRowTemplate}" IsItemClickEnabled="True" SelectionMode="None" ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Up next from current feed">
-          <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListView.ItemsPanel>
-          <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Width" Value="280"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
-        </ListView>
+        <TextBlock x:Name="PlayerDescription" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
       </StackPanel>
     </Grid>
   </ScrollViewer>
