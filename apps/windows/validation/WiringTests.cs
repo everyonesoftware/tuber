@@ -96,9 +96,65 @@ internal static class WiringTests
         var captionCode = File.ReadAllText(Path.Combine(app, "PlaybackCaptions.cs"));
         var directMenus = new[] { ("PlayerSpeedButton", "Playback speed"), ("PlayerQualityButton", "Video quality"), ("PlayerCaptionsButton", "Subtitles / CC") };
         var playerRow = Named("PlayerFullscreen").Parent!;
+        var share = playerRow.Elements().SingleOrDefault(e => (string?)e.Attribute("AutomationProperties.Name") == "Share video");
+        StateTests.Verify(share?.Name.LocalName == "Button" && share.Attribute("Content") is null &&
+            share.Elements().Any(e => e.Name.LocalName is "PathIcon" or "FontIcon" or "SymbolIcon") &&
+            share.Descendants().Any(e => e.Name.LocalName == "Flyout" &&
+                ((string?)e.Attribute("Placement"))?.StartsWith("Top", StringComparison.Ordinal) == true),
+            "Share video is an accessible icon-only transport button with its own upward native flyout");
+        var shareCode = File.ReadAllText(Path.Combine(app, "PlaybackShare.cs"));
+        var shareCard = Named("ShareUrl").Ancestors().Single(e => e.Name.LocalName == "DataTemplate");
+        var templateKey = (string)shareCard.Attribute(x + "Key")!;
+        StateTests.Verify(shareCode.Contains($"(DataTemplate)root.Resources[\"{templateKey}\"]") && shareCode.Contains("flyout.Content = panel;"),
+            "the Share flyout hosts the production share card template");
+        foreach (Match lookup in Regex.Matches(shareCode, @"\((?<type>\w+)\)panel\.FindName\(""(?<name>[^""]+)""\)"))
+            StateTests.Verify(shareCard.Descendants().Any(e => (string?)e.Attribute(x + "Name") == lookup.Groups["name"].Value && e.Name.LocalName == lookup.Groups["type"].Value),
+                "typed Share lookup resolves inside the instantiated template: " + lookup.Groups["name"].Value);
+        var opening = Regex.Match(shareCode, @"(?s)flyout\.Opening \+=.*?\r?\n        \};").Value;
+        var copying = Regex.Match(shareCode, @"(?s)copy\.Click \+=.*?\r?\n        \};").Value;
+        StateTests.Verify(opening.Contains("owner = InteractivePlayer;") && opening.Contains("video = playback.Selected;") &&
+            opening.Contains("!watchProgress.IsSeeking") && opening.Contains("active.Player.PlaybackSession.Position") && opening.Contains("snapshot = position;") &&
+            opening.Contains("includePosition.IsEnabled = snapshot.HasValue;") && shareCode.Contains("ReferenceEquals(owner, InteractivePlayer)") &&
+            shareCode.Contains("ReferenceEquals(video, playback.Selected)") &&
+            Regex.IsMatch(shareCode, @"IsCurrent\(\) \? VideoShareLink\.Build\(video!\.VideoId, shortLink\.IsChecked == true,\s*includePosition\.IsChecked == true \? snapshot : null\)"),
+            "Share snapshots the committed native position on opening and rebuilds the displayed link from both options for the same active video");
+        foreach (var option in new[] { "includePosition", "shortLink" })
+            foreach (var transition in new[] { "Checked", "Unchecked" })
+                StateTests.Verify(shareCode.Contains($"{option}.{transition} += (_, _) => RefreshLink();"),
+                    $"Share refreshes the displayed link on {option}.{transition} without requiring a click");
+        StateTests.Verify(Regex.Matches(shareCode, @"\bClipboard\.").Count == 1 &&
+            Regex.IsMatch(copying, @"(?s)if \(!IsCurrent\(\) \|\| url\.Text\.Length == 0\) return;.*?package\.SetText\(url\.Text\);.*?copied = Clipboard\.SetContentWithOptions\(") &&
+            copying.Contains("IsAllowedInHistory = false") && copying.Contains("IsRoamable = false") &&
+            copying.Contains("catch (Exception) { copied = false; }") && copying.Contains("if (!copied) { url.Focus(FocusState.Programmatic); url.SelectAll(); }") &&
+            copying.Contains("feedback.Text = copied ? \"Link copied\""),
+            "only explicit Copy writes the current displayed link, disables roaming and history, and selects the link on clipboard failure");
+        var shareUrl = Named("ShareUrl");
+        var shareCopy = Named("ShareCopy");
+        StateTests.Verify(shareUrl.Name.LocalName == "TextBox" && (string?)shareUrl.Attribute("IsReadOnly") == "True" &&
+            (string?)shareUrl.Attribute("AutomationProperties.Name") == "YouTube link" &&
+            shareCopy.Name.LocalName == "Button" && shareCopy.Parent == shareUrl.Parent && shareUrl.ElementsAfterSelf().Contains(shareCopy) &&
+            (string?)shareCopy.Attribute("HorizontalAlignment") == "Right" && (string?)shareCopy.Attribute("AutomationProperties.Name") == "Copy link" &&
+            shareCopy.Elements().Single().Name.LocalName == "FontIcon" && shareCopy.Attribute("Content") is null,
+            "the selectable, read-only YouTube link field has a trailing icon-only copy command inside its grid");
+        StateTests.Verify(shareCard.Descendants().Where(e => e.Name.LocalName == "CheckBox").Select(e => (string?)e.Attribute("Content"))
+                .SequenceEqual(new[] { "Include playback position", "Use short link" }) &&
+            Named("ShareFeedback").Ancestors().Contains(shareCard) && (string?)Named("ShareFeedback").Attribute("AutomationProperties.LiveSetting") == "Polite" &&
+            Named("ShareClose").Ancestors().Contains(shareCard) && (string?)Named("ShareClose").Attribute("AutomationProperties.Name") == "Close share menu",
+            "the native share card offers both link options, an accessible close button, and copy feedback");
+        StateTests.Verify(code.Contains("WireVideoShare();") &&
+            Regex.IsMatch(code, @"bool interacting = [^;]*\bplayerShareOpen\b") &&
+            Regex.IsMatch(code, @"// Escape belongs to the open menu first\.\s*if \([^;]*\bplayerShareOpen\b[^;]*\) return;") &&
+            Regex.IsMatch(code, @"void HidePlayerFlyouts\([^)]*\)\s*\{[^}]*PlayerShareFlyout\.Hide\(\);") &&
+            code.Contains("C<Button>(\"PlayerShareButton\").IsEnabled = enabled;"),
+            "Share keeps the transport visible, leaves Escape to the flyout, and closes with the other player flyouts");
+        StateTests.Verify(Regex.IsMatch(shareCode, @"flyout\.Opened \+= [^\n]*if \(IsCurrent\(\)\) url\.Focus\(") &&
+            Regex.IsMatch(shareCode, @"if \(args\.Key != VirtualKey\.Escape\) return;\s*args\.Handled = true;\s*Dismiss\(\);") &&
+            Regex.IsMatch(shareCode, @"(?s)flyout\.Closed \+=.*?restoreFocus && IsCurrent\(\).*?playerShareOpen = false;.*?url\.Text = clock\.Text = feedback\.Text = string\.Empty;.*?if \(focusButton\) button\.Focus\(FocusState\.Keyboard\)"),
+            "opening focuses the URL; Escape dismisses without toggling fullscreen and closing clears the old link before restoring launcher focus");
+        Console.WriteLine("PASS: native video share template, transport lifecycle, playback snapshot and explicit clipboard wiring.");
         StateTests.Verify(!names.ContainsKey("PlayerSettingsGear") &&
             playerRow.Elements().Select(e => (string?)e.Attribute(x + "Name")).SequenceEqual(
-                new[] { "PlayerDownloadButton", "PlayerSpeedButton", "PlayerQualityButton", "PlayerCaptionsButton", "PlayerFullscreen" }) &&
+                new[] { "PlayerDownloadButton", "PlayerSpeedButton", "PlayerQualityButton", "PlayerCaptionsButton", (string?)share!.Attribute(x + "Name"), "PlayerFullscreen" }) &&
             directMenus.All(entry => playerRow.Elements().Any(button => (string?)button.Attribute(x + "Name") == entry.Item1 &&
                 button.Name.LocalName == "Button" && (string?)button.Attribute("AutomationProperties.Name") == entry.Item2 &&
                 (string?)button.Attribute("ToolTipService.ToolTip") == entry.Item2 && button.Attribute("Content") is null &&
@@ -604,7 +660,7 @@ internal static class WiringTests
             code.Contains("if (!ReferenceEquals(watchStatusIdentity, watchIdentity))") &&
             code.ReplaceLineEndings("\n").Contains("watchStatusIdentity = watchIdentity;\n            ResetWatchStatus();"),
             "watch status resets on account changes or sign-out, not when the same account opens Settings");
-        foreach (Match lookup in Regex.Matches(code + libraryCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
+        foreach (Match lookup in Regex.Matches(code + libraryCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher + shareCode, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
             StateTests.Verify(names.TryGetValue(lookup.Groups["name"].Value, out var type) && type == lookup.Groups["type"].Value, "typed native control lookup matches XML: " + lookup.Groups["name"].Value);
         var library = Named("HistoryList");
         StateTests.Verify(Regex.IsMatch(libraryCode, @"var progress = .*BrowseView\.Subscriptions.*video\.PercentWatched") &&
