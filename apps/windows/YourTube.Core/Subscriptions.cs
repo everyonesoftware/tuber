@@ -9,6 +9,9 @@ public sealed record SubscribedChannel(string Name, bool HasNewContent)
     internal SubscriptionChannelRoute? Route { get; init; }
     public bool CanLoadVideos => Route is not null;
 
+    public bool MatchesRoute(SubscribedChannel other) => ReferenceEquals(this, other) ||
+        Route is { } route && other.Route is { } candidate && route.Matches(candidate);
+
     public override string ToString() => $"SubscribedChannel {{ Name = {Name}, HasNewContent = {HasNewContent}, CanLoadVideos = {CanLoadVideos} }}";
 }
 public sealed record SubscriptionsPage(IReadOnlyList<SubscribedChannel> Channels, IReadOnlyList<HistoryVideo> Videos, string? Continuation, string? Message);
@@ -23,6 +26,8 @@ internal sealed class SubscriptionChannelRoute(YouTubeClient client, YouTubeAcco
     internal string ReloadToken { get; } = reloadToken;
     internal bool BelongsTo(YouTubeClient requester, YouTubeAccount identity) =>
         ReferenceEquals(client, requester) && ReferenceEquals(account, identity);
+    internal bool Matches(SubscriptionChannelRoute other) => other.BelongsTo(client, account) &&
+        string.Equals(ReloadToken, other.ReloadToken, StringComparison.Ordinal);
 
     internal string? ResolveCursor(string handle)
     {

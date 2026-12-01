@@ -84,6 +84,8 @@ public sealed partial class YouTubeClient
             request.Headers.Add("X-Youtube-Client-Version", TvFallbackVersion);
             if (!string.IsNullOrWhiteSpace(visitorData)) request.Headers.Add("X-Goog-Visitor-Id", visitorData);
         }
+        if (path == SubscriptionWatchNextPath && !string.IsNullOrWhiteSpace(visitorData))
+            request.Headers.Add("X-Goog-Visitor-Id", visitorData);
         if (session is not null) request.Headers.Authorization = new("Bearer", session.AccessToken);
         if (pageId is not null) request.Headers.Add("X-Goog-PageId", pageId);
         using var response = await http.SendAsync(request, ct);
@@ -105,7 +107,10 @@ public sealed partial class YouTubeClient
             throw new YouTubeException("request_failed", "YouTube rejected the request.");
         }
         if (!response.IsSuccessStatusCode) throw new YouTubeException("request_failed", "YouTube rejected the request.");
-        if (session is not null && (Find(document.RootElement, "loggedOut").Any(v => v.ValueKind == JsonValueKind.True) || Find(document.RootElement, "tvSignInRenderer").Any())) throw AuthRequired();
+        if (session is not null && (path == SubscriptionWatchNextPath
+            ? WatchNextLoggedOut(document.RootElement)
+            : Find(document.RootElement, "loggedOut").Any(v => v.ValueKind == JsonValueKind.True) || Find(document.RootElement, "tvSignInRenderer").Any()))
+            throw AuthRequired();
         return document.RootElement.Clone();
     }
     public Task<DeviceAuthorization> BeginSignInAsync(string deviceId, CancellationToken cancellationToken = default) => SafeAsync(async () =>

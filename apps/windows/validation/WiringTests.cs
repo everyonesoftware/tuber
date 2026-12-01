@@ -38,6 +38,13 @@ internal static class WiringTests
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         var names = xml.Root!.DescendantsAndSelf().Where(e => e.Attribute(x + "Name") is not null).ToDictionary(e => e.Attribute(x + "Name")!.Value, e => e.Name.LocalName);
         var code = File.ReadAllText(Path.Combine(app, "MainWindow.cs"));
+        StateTests.Verify(names.TryGetValue("PlayerSubscriptionButton", out var playerSubscription) && playerSubscription == "Button" &&
+            names.TryGetValue("ChannelSubscriptionButton", out var channelSubscription) && channelSubscription == "Button" &&
+            names.TryGetValue("PlayerChannelButton", out var playerChannel) && playerChannel == "Button",
+            "native video and channel details both expose subscription actions, with a channel link below the player");
+        var windowClose = Regex.Match(code, @"private void OnWindowClosing\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;
+        StateTests.Verify(Regex.IsMatch(windowClose, @"playerFlyoutsClosing = true;\s*RetireSubscriptionContext\(\);[\s\S]*?FinishWindowCloseAsync"),
+            "window closing retires channel actions before any deferred close drain");
         var overlayUpdate = Regex.Match(code, @"private void UpdatePlayerOverlay\(\)[\s\S]*?\r?\n    \}").Value;
         StateTests.Verify(Regex.IsMatch(overlayUpdate,
                 @"(?s)if \(!ready\)\s*\{\s*SetPlaybackDisplayRequest\(false\);.*?return;.*?keepDisplayOn = view\.PlaybackState == MediaPlaybackState\.Playing && view\.NaturalVideoHeight > 0 &&\s*IsPlaybackStageVisible\(\);.*?SetPlaybackDisplayRequest\(keepDisplayOn\);"),
@@ -185,7 +192,7 @@ internal static class WiringTests
             code.Contains("ResizePlayerTransport(args.NewSize.Width);") && code.Contains("var slotWidth = compact ? 48d : 78d;") &&
             code.Contains("((RectangleGeometry)slot.Clip).Rect = new Windows.Foundation.Rect(0, 0, slotWidth, slot.Height);") &&
             code.Contains("transform.X = timeTransform.X = volumeRevealed ? 0 : -slotWidth;") &&
-            Regex.IsMatch(code, @"private void OnWindowClosing\([^\r\n]+\)\s*\{\s*if \(allowWindowClose\) return;\s*playerFlyoutsClosing = true;\s*HidePlayerFlyouts\(\);") &&
+            Regex.IsMatch(windowClose, @"if \(allowWindowClose\) return;\s*playerFlyoutsClosing = true;\s*RetireSubscriptionContext\(\);\s*HidePlayerFlyouts\(\);") &&
             code.Contains("InteractivePlayer => !closed && !playerFlyoutsClosing"),
             "direct icons fit their slots, compact transport reflows the reserved volume slot, and startup of window close retires the flyouts");
         StateTests.Verify(code.Contains("RefreshCaptionCatalog(showTheater ? source?.Catalog : null);") &&
@@ -360,10 +367,10 @@ internal static class WiringTests
             overlayUpdate.Contains("transport.Visibility = ToVisibility(ready);") &&
             Regex.IsMatch(overlayUpdate, @"playerClock\?\.Stop\(\);\s*UpdatePlayerControlsVisibility\(\);\s*return;"),
             "the close action remains available while playback loads or has failed, independently of transport readiness");
-        StateTests.Verify(code.Contains("C<Button>(\"PlayerCloseButton\").Click += async (_, _) => await CloseVideoAsync();") &&
-            Regex.IsMatch(code, @"Task CloseVideoAsync\(\)[\s\S]*?await FlushWatchProgressAsync\(budget\.Token\);[\s\S]*?playback\.Back\(\);\s*RestoreLibraryFocus\(origin\);"),
-            "close returns to the feed and restores focus to the original card");
         var closeTheater = Regex.Match(code, @"private async Task CloseVideoAsync\(\)[\s\S]*?\r?\n    \}").Value;
+        StateTests.Verify(code.Contains("C<Button>(\"PlayerCloseButton\").Click += async (_, _) => await CloseVideoAsync();") &&
+            Regex.IsMatch(closeTheater, @"await FlushWatchProgressAsync\(budget\.Token\);[\s\S]*?playback\.Back\(\);\s*RestoreLibraryFocus\(origin\);\s*QueueSubscriptionFeedRefresh\(origin\);"),
+            "close returns to the feed and restores its focus before queuing a changed-subscription refresh");
         StateTests.Verify(Regex.IsMatch(closeTheater, @"if \(playback\.Active is \{ IsOpened: true, StartingFromPosition: false, HasFailed: false \} active\)") &&
             !closeTheater.Contains("InteractivePlayer", StringComparison.Ordinal),
             "Theater X samples the committed opened player even while quality confirmation disables the transport");
@@ -794,8 +801,10 @@ internal static class WiringTests
             Named("HistoryButton").Ancestors().Contains(Named("LibraryNavigation")),
             "Subscriptions uses a selectable inline rail left of the existing video grid without the old subtitle");
         StateTests.Verify(code.Contains("libraryOrigin = video;") && code.Contains("RestoreLibraryFocus(origin)") &&
-            libraryCode.Contains("ReferenceEquals(video, origin)") && libraryCode.Contains("feed.ScrollIntoView(origin)"),
-            "Back restores the originating Library card, only if it still belongs to the active feed");
+            libraryCode.Contains("ReferenceEquals(video, origin)") && libraryCode.Contains("feed.ScrollIntoView(target)") &&
+            libraryCode.Contains("BrowserPolicy.VideoUri(origin.VideoId) is not null") &&
+            libraryCode.Contains("ReferenceEquals(owner.SelectedSubscriptionChannel, route)") && libraryCode.Contains("search.Query != query"),
+            "Back restores the original card from the current scope, including a validated video ID after a subscription refresh");
         StateTests.Verify(xml.Descendants().All(e => e.Attribute(x + "Class") is null && !e.Attributes().Any(a => a.Value.Contains("{x:Bind"))), "runtime XAML needs no generated code");
         StateTests.Verify(!xml.ToString().Contains("WebView"), "no embedded login browser");
         foreach (var button in new[] { "SignInButton", "OpenActivationButton", "CancelButton", "RefreshButton", "FeedRetryButton", "SettingsButton" })

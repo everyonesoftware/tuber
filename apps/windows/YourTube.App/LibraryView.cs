@@ -158,37 +158,47 @@ internal sealed partial class MainWindow
         AutomationProperties.SetName(button, active ? $"{title}, selected" : title);
     }
 
-    private void RestoreLibraryFocus(HistoryVideo? origin)
+    private void RestoreLibraryFocus(HistoryVideo? origin, bool matchVideoId = false, Func<bool>? ownsRefresh = null)
     {
+        var owner = controller;
+        var account = owner?.SelectedAccount;
+        var view = owner?.View;
+        var route = owner?.SelectedSubscriptionChannel;
+        var query = search.Query;
+        HistoryVideo? Match(IReadOnlyList<HistoryVideo> videos) => videos.FirstOrDefault(video => ReferenceEquals(video, origin)) ??
+            (matchVideoId && origin is not null && BrowserPolicy.VideoUri(origin.VideoId) is not null
+                ? videos.FirstOrDefault(video => video.VideoId == origin.VideoId) : null);
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (closed || settingsVisible || downloadsVisible || playback.Selected is not null || controller is not { CanPlayFeed: true }) return;
+            if (closed || settingsVisible || downloadsVisible || playback.Selected is not null || owner is not { CanPlayFeed: true } ||
+                !ReferenceEquals(controller, owner) || !ReferenceEquals(owner.SelectedAccount, account) || owner.View != view ||
+                !ReferenceEquals(owner.SelectedSubscriptionChannel, route) || search.Query != query || ownsRefresh?.Invoke() == false) return;
             if (search.Active)
             {
                 var results = C<GridView>("SearchResultsList");
-                if (origin is not null && search.Videos.Any(video => ReferenceEquals(video, origin)))
+                if (Match(search.Videos) is { } result)
                 {
-                    results.ScrollIntoView(origin);
+                    results.ScrollIntoView(result);
                     results.UpdateLayout();
-                    if (results.ContainerFromItem(origin) is Control item && item.Focus(FocusState.Programmatic)) return;
+                    if (results.ContainerFromItem(result) is Control item && item.Focus(FocusState.Programmatic)) return;
                 }
                 C<TextBox>("BrowseSearchBox").Focus(FocusState.Programmatic);
                 return;
             }
-            if (controller.View == BrowseView.Home)
+            if (owner.View == BrowseView.Home)
             {
                 RestoreHomeFocus(origin);
                 return;
             }
             var feed = C<GridView>("HistoryList");
-            if (origin is not null && controller.Videos.Any(video => ReferenceEquals(video, origin)))
+            if (Match(owner.Videos) is { } target)
             {
-                feed.ScrollIntoView(origin);
+                feed.ScrollIntoView(target);
                 feed.UpdateLayout();
-                if (feed.ContainerFromItem(origin) is Control item && item.Focus(FocusState.Programmatic)) return;
+                if (feed.ContainerFromItem(target) is Control item && item.Focus(FocusState.Programmatic)) return;
             }
             if (!feed.Focus(FocusState.Programmatic))
-                C<Button>(controller.View == BrowseView.Subscriptions ? "SubscriptionsButton" : "HistoryButton").Focus(FocusState.Programmatic);
+                C<Button>(owner.View == BrowseView.Subscriptions ? "SubscriptionsButton" : "HistoryButton").Focus(FocusState.Programmatic);
         });
     }
 

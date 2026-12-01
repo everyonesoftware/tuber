@@ -1,0 +1,204 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
+using YourTube.Core;
+
+namespace YourTube.App;
+
+internal sealed partial class MainWindow
+{
+    private sealed record SubscriptionContext(SessionController Controller, YouTubeAccount Account, HistoryVideo Video, CancellationTokenSource Lifetime);
+    private SubscriptionContext? subscriptionContext;
+    private VideoChannelSubscription? videoSubscription;
+    private string? channelDetailsName;
+    private string? subscriptionNotice;
+    private bool subscriptionBusy;
+    private ContentDialog? subscriptionDialog;
+
+    private void QueueSubscriptionFeedRefresh(HistoryVideo? origin)
+    {
+        if (controller is not { View: BrowseView.Subscriptions, SelectedAccount: { } account } current) return;
+        var route = current.SelectedSubscriptionChannel;
+        string query = search.Query;
+        bool OwnsFeed() => !closed && !playerFlyoutsClosing && !settingsVisible && !downloadsVisible &&
+            playback.Selected is null && ReferenceEquals(controller, current) && ReferenceEquals(current.SelectedAccount, account) &&
+            current.View == BrowseView.Subscriptions && search.Query == query;
+        // Back already queued ordinary focus restoration; do not wait for the network to restore focus.
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (!OwnsFeed() || !ReferenceEquals(current.SelectedSubscriptionChannel, route)) return;
+            var focused = root.XamlRoot is { } before ? FocusManager.GetFocusedElement(before) : null;
+            var snapshot = await current.RefreshChangedSubscriptionsAsync(() => OwnsFeed() && ReferenceEquals(current.SelectedSubscriptionChannel, route));
+            if (snapshot is null || !OwnsFeed() || !current.OwnsSubscriptionRefresh(snapshot)) return;
+            var after = root.XamlRoot is { } live ? FocusManager.GetFocusedElement(live) : null;
+            if (after is not null && !ReferenceEquals(focused, after) && focused is FrameworkElement { IsLoaded: true }) return;
+            var refreshedRoute = snapshot.Channel;
+            bool sameRoute = route is null ? refreshedRoute is null : refreshedRoute is not null && route.MatchesRoute(refreshedRoute);
+            RestoreLibraryFocus(sameRoute ? origin : null, matchVideoId: true, ownsRefresh: () => OwnsFeed() && current.OwnsSubscriptionRefresh(snapshot));
+        });
+    }
+
+    private void WireChannelSubscriptions()
+    {
+        C<Button>("PlayerSubscriptionButton").Click += async (sender, _) => await UseSubscriptionActionAsync((Button)sender);
+        C<Button>("ChannelSubscriptionButton").Click += async (sender, _) => await UseSubscriptionActionAsync((Button)sender);
+        C<Button>("PlayerChannelButton").Click += (_, _) =>
+        {
+            if (subscriptionContext is not { } context || !OwnsSubscription(context) || videoSubscription is not { } channel ||
+                fullscreen || playback.Busy || playback.QualityBusy || subscriptionDialog is not null) return;
+            if (playback.Active is { IsOpened: true } active)
+                NativePlaybackSource.Attempt(() => { if (active.Player.PlaybackSession.CanPause) active.Player.Pause(); });
+            channelDetailsName = channel.Name;
+            RenderPlayback();
+            C<ScrollViewer>("ChannelDetailsPanel").ChangeView(null, 0, null, disableAnimation: true);
+            C<Button>("ChannelBackButton").Focus(FocusState.Programmatic);
+        };
+        C<Button>("ChannelBackButton").Click += (_, _) => BackFromChannelDetails();
+        C<ScrollViewer>("ChannelDetailsPanel").KeyDown += (_, args) =>
+        {
+            if (args.Key != VirtualKey.Escape || subscriptionDialog is not null) return;
+            args.Handled = true;
+            BackFromChannelDetails();
+        };
+        foreach (string prefix in new[] { "Player", "Channel" })
+            C<Button>($"{prefix}SubscriptionDismiss").Click += (_, _) =>
+            {
+                subscriptionNotice = null;
+                RenderSubscriptionActions();
+                if (!C<Button>($"{prefix}SubscriptionButton").Focus(FocusState.Programmatic))
+                    C<Button>(prefix == "Player" ? "PlayerChannelButton" : "ChannelBackButton").Focus(FocusState.Programmatic);
+            };
+    }
+
+    private void BackFromChannelDetails()
+    {
+        if (channelDetailsName is null) return;
+        channelDetailsName = null;
+        RenderPlayback();
+        if (!C<Button>("PlayerChannelButton").Focus(FocusState.Programmatic))
+            C<Button>("PlayerSubscriptionButton").Focus(FocusState.Programmatic);
+    }
+
+    private bool OwnsSubscription(SubscriptionContext context) =>
+        !closed && !playerFlyoutsClosing && !closingTheater && !settingsVisible && !downloadsVisible &&
+        ReferenceEquals(subscriptionContext, context) && !context.Lifetime.IsCancellationRequested &&
+        ReferenceEquals(controller, context.Controller) && ReferenceEquals(controller.SelectedAccount, context.Account) &&
+        ReferenceEquals(playback.Selected, context.Video);
+
+    private void RetireSubscriptionContext()
+    {
+        var previous = subscriptionContext;
+        subscriptionContext = null;
+        previous?.Lifetime.Cancel();
+        previous?.Lifetime.Dispose();
+        subscriptionDialog?.Hide();
+        subscriptionDialog = null;
+        videoSubscription = null;
+        channelDetailsName = null;
+        subscriptionNotice = null;
+        subscriptionBusy = false;
+    }
+
+    private void UpdateSubscriptionContext(HistoryVideo? selected)
+    {
+        if (subscriptionContext is { } existing && OwnsSubscription(existing) && ReferenceEquals(existing.Video, selected)) return;
+        RetireSubscriptionContext();
+        if (closed || closingTheater || playerFlyoutsClosing || selected is null ||
+            controller is not { CanPlayFeed: true, SelectedAccount: { } account } current) return;
+        var context = subscriptionContext = new(current, account, selected, new());
+        _ = ReadSubscriptionAsync(context);
+    }
+
+    private async Task ReadSubscriptionAsync(SubscriptionContext context)
+    {
+        subscriptionBusy = true;
+        subscriptionNotice = null;
+        RenderSubscriptionActions();
+        var channel = await context.Controller.ReadVideoSubscriptionAsync(context.Account, context.Video.VideoId, context.Lifetime.Token);
+        if (!OwnsSubscription(context)) return;
+        subscriptionBusy = false;
+        videoSubscription = channel;
+        if (channel is null) subscriptionNotice = "Couldn’t check this channel’s subscription status.";
+        RenderSubscriptionActions();
+    }
+
+    private void RenderSubscriptionActions()
+    {
+        var current = subscriptionContext;
+        var channel = videoSubscription;
+        var author = C<Button>("PlayerChannelButton");
+        author.Visibility = ToVisibility(channel is not null && current is not null);
+        C<TextBlock>("PlayerAuthor").Visibility = ToVisibility(author.Visibility != Visibility.Visible);
+        C<TextBlock>("PlayerChannelName").Text = channel?.Name ?? "";
+        C<TextBlock>("ChannelDetailsName").Text = channelDetailsName ?? "";
+        C<TextBlock>("ChannelOriginVideo").Text = current is null ? "" : $"Video: {current.Video.Title}";
+        foreach (string prefix in new[] { "Player", "Channel" })
+        {
+            var button = C<Button>($"{prefix}SubscriptionButton");
+            var label = channel is null ? (subscriptionBusy ? "Checking…" : "Retry subscription check") :
+                channel.IsSubscribed ? "Subscribed" : "Subscribe";
+            button.Content = channel is { IsSubscribed: true } ? "✓  Subscribed" : label;
+            button.Style = channel is { IsSubscribed: false } ? (Style)root.Resources["ChannelSubscribeAction"] : null;
+            AutomationProperties.SetName(button, label);
+            if (channel is { IsSubscribed: true }) ToolTipService.SetToolTip(button, "Unsubscribe from this channel");
+            else ToolTipService.SetToolTip(button, null);
+            button.IsEnabled = current is not null && !subscriptionBusy;
+            button.Visibility = ToVisibility(current is not null && (channel is not null || !subscriptionBusy));
+            C<TextBlock>($"{prefix}SubscriptionStatus").Text = subscriptionNotice ?? "";
+            C<Grid>($"{prefix}SubscriptionNotice").Visibility = ToVisibility(subscriptionNotice is not null);
+        }
+    }
+
+    private async Task UseSubscriptionActionAsync(Button trigger)
+    {
+        if (subscriptionContext is not { } context || !OwnsSubscription(context) || subscriptionBusy || subscriptionDialog is not null) return;
+        if (videoSubscription is not { } channel)
+        {
+            await ReadSubscriptionAsync(context);
+            if (OwnsSubscription(context)) trigger.Focus(FocusState.Programmatic);
+            return;
+        }
+
+        bool subscribe = !channel.IsSubscribed;
+        if (!subscribe)
+        {
+            if (root.XamlRoot is not { } xamlRoot) return;
+            var dialog = new ContentDialog
+            {
+                XamlRoot = xamlRoot,
+                RequestedTheme = root.ActualTheme,
+                Title = $"Unsubscribe from {channel.Name}?",
+                Content = new TextBlock { Text = $"Videos from {channel.Name} will no longer appear in Subscriptions. You can subscribe again anytime.", TextWrapping = TextWrapping.Wrap },
+                PrimaryButtonText = "Unsubscribe",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close
+            };
+            subscriptionDialog = dialog;
+            ContentDialogResult response;
+            try { response = await dialog.ShowAsync(); }
+            catch (InvalidOperationException) { return; }
+            finally { if (ReferenceEquals(subscriptionDialog, dialog)) subscriptionDialog = null; }
+            if (!OwnsSubscription(context) || !ReferenceEquals(videoSubscription, channel)) return;
+            if (response != ContentDialogResult.Primary)
+            {
+                trigger.Focus(FocusState.Programmatic);
+                return;
+            }
+        }
+
+        subscriptionBusy = true;
+        subscriptionNotice = null;
+        RenderSubscriptionActions();
+        var result = await context.Controller.ChangeVideoSubscriptionAsync(context.Account, context.Video.VideoId, channel, subscribe, context.Lifetime.Token);
+        if (!OwnsSubscription(context)) return;
+        subscriptionBusy = false;
+        videoSubscription = result?.Channel;
+        subscriptionNotice = result is { Confirmed: true, Channel: { } confirmed }
+            ? subscribe ? $"Subscribed to {confirmed.Name}." : $"Unsubscribed from {confirmed.Name}."
+            : "YouTube didn’t confirm the change. Check subscription status before trying again.";
+        RenderSubscriptionActions();
+        if (trigger.Visibility == Visibility.Visible) trigger.Focus(FocusState.Programmatic);
+    }
+}

@@ -12,7 +12,7 @@ Reference: `yuliskov/MediaServiceCore` revision `c1d202fc21bd97d800a5f92d058cd8f
 - `common/models/impl/mediagroup/MediaGroupImpl.kt`: `ChannelListMediaGroup` skips the first tab when it has no thumbnail; its next-page key is null. `common/models/impl/mediaitem/MediaItemImpl.kt`: `TabMediaItem` exposes title/new-content state and reload token, not a reliable channel ID.
 - `BrowseHelper.kt` `List<Shelf>.getItems`: if any three-item row exists, use those rows instead of the long Most relevant/Shorts shelf. The same rule applies to subscription section continuations via `next/v2/gen/WatchNextHelper.kt`. This is upstream's heuristic, not a guarantee of complete chronological uploads.
 
-Only behavior is adapted; no Android library or raw upstream fixture is shipped. The selected tab's reload token comes from `tvSurfaceContentRenderer.continuation` and is sent through the existing authenticated browse endpoint. The response's continuation body supplies both the video cards and the next cursor. No web-guide fallback, channel profile page, subscription mutation or new endpoint is added.
+Only behavior is adapted; no Android library or raw upstream fixture is shipped. The selected tab's reload token comes from `tvSurfaceContentRenderer.continuation` and is sent through the existing authenticated browse endpoint. The response's continuation body supplies both the video cards and the next cursor. The feed does not use a web-guide fallback. The separate subscription actions below do not use its tab tokens.
 
 ## Native behavior and boundaries
 
@@ -50,3 +50,10 @@ Final commands and outcomes are the same gates documented in `WINDOWS.md` and `a
 ## Remaining acceptance
 
 Run the installed Windows build and follow `WINDOWS.md`: native runtime XAML/theme/PRI, titlebar, list recycling, keyboard/pointer activation, focus, screen-reader behavior, narrow-window/DPI layout, vault restoration and native upgrade remain separate gates. Only the account owner may authorize Google and compare actual channel/video results for owner/brand identities, refresh and pagination. Tests and public upstream fixtures are not completed Google consent or proof of the owner's subscriptions. CI's unauthenticated installed-window smoke does not establish those authenticated gates.
+
+## Windows subscribe and unsubscribe extension
+
+- In windowed Theater, scroll below the player to the channel row. Use **Subscribe** or **Subscribed** there, or open the channel name and use the same action on its detail view. The detail shows the originating video; it does not claim to list the channel's upload catalog. **Back to video** returns to the same player.
+- **Subscribed** opens a named unsubscribe confirmation with **Cancel** as the default. Confirming leaves the current video or channel details open. YourTube uses the existing selected identity and does not request a new sign-in scope, change notification preferences, or guess membership from feed titles. If the provider doesn't return a validated channel and state, the app offers a read-only retry instead.
+- An acknowledged write is not success by itself: the app checks the channel's status from the video again. If it cannot confirm the change, it says so and does not resend the request automatically. Returning from Theater to Subscriptions reloads its snapshot after a write attempt; canceled confirmations do not reset the feed. Separate identities continue to have separate subscriptions.
+- The unsupported protocol follows the pinned `next/v2/WatchNextService.kt` and `actions/ActionsApi.java`/`ActionsApiHelper.java` paths. For owner acceptance, test on a channel you intend to subscribe to: compare the state at youtube.com under the same identity, try Cancel and Escape, then confirm unsubscribe and verify the video stays open and the refreshed feed updates. Repeat under a brand identity if available. Do not send credentials or raw responses.

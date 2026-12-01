@@ -133,6 +133,7 @@ internal sealed partial class MainWindow : Window
         WirePlaybackProgress();
         WirePlaybackDownload();
         WireVideoShare();
+        WireChannelSubscriptions();
         WireDownloads();
         C<Button>("PlayerCloseButton").Click += async (_, _) => await CloseVideoAsync();
         C<Button>("PlayerRetryButton").Click += async (_, _) => { if (!closingTheater && !playerFlyoutsClosing) { SyncPlaybackContext(); await playback.RetryAsync(); } };
@@ -235,6 +236,7 @@ internal sealed partial class MainWindow : Window
             CancelPickerAvatars(ref accountSwitcherAvatars);
             CancelPickerAvatars(ref identityManagerAvatars);
             CancelChannelImages();
+            RetireSubscriptionContext();
             CancelWatchRequest();
             BindWatchSeekSource(null);
             playerClock?.Stop();
@@ -644,6 +646,7 @@ internal sealed partial class MainWindow : Window
         if (closed || playerFlyoutsClosing || !ReferenceEquals(playback.Selected, selected)) return;
         playback.Back();
         RestoreLibraryFocus(origin);
+        QueueSubscriptionFeedRefresh(origin);
     }
 
     private void RenderPlayback()
@@ -661,10 +664,13 @@ internal sealed partial class MainWindow : Window
             watchAttempted = false;
         }
         bool showTheater = selected is not null && !settingsVisible && !downloadsVisible;
+        UpdateSubscriptionContext(showTheater ? selected : null);
+        bool showChannelDetails = showTheater && channelDetailsName is not null;
         if (!showTheater) PlayerProgressFlyout.Hide();
         if (showTheater && theater.Visibility != Visibility.Visible) C<Button>("AccountButton").Flyout.Hide();
         C<Grid>("BrowseAndSettings").Visibility = ToVisibility(!fullscreen && !showTheater);
-        theater.Visibility = ToVisibility(showTheater);
+        theater.Visibility = ToVisibility(showTheater && !showChannelDetails);
+        C<ScrollViewer>("ChannelDetailsPanel").Visibility = ToVisibility(showChannelDetails);
         C<Grid>("ShellFooter").Visibility = ToVisibility(!showTheater);
         C<Grid>("HistoryPanel").Visibility = ToVisibility(selected is null && !settingsVisible && !downloadsVisible && controller?.Phase == SessionPhase.SignedIn);
         var source = playback.Active;
@@ -1156,7 +1162,8 @@ internal sealed partial class MainWindow : Window
         shortcut.Invoked += (_, args) =>
         {
             // Escape belongs to the open menu first.
-            if (openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || playerShareOpen || downloadPicking || (!fullscreen && (!toggle || InteractivePlayer is null))) return;
+            if (openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || playerShareOpen || downloadPicking ||
+                subscriptionDialog is not null || channelDetailsName is not null || (!fullscreen && (!toggle || InteractivePlayer is null))) return;
             ToggleFullscreen();
             args.Handled = true;
         };
@@ -1523,6 +1530,7 @@ internal sealed partial class MainWindow : Window
     {
         if (allowWindowClose) return;
         playerFlyoutsClosing = true;
+        RetireSubscriptionContext();
         HidePlayerFlyouts();
         identityManagerDialog?.Hide();
         C<Button>("PlayerSpeedButton").IsEnabled = false;

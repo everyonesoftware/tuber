@@ -294,6 +294,10 @@ internal sealed class TestApi : IYouTubeApi
     public Task<SubscriptionsPage> GetSubscriptionsAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => Subscriptions(account, continuation);
     public Func<YouTubeAccount, SubscribedChannel, string?, Task<SubscriptionsPage>> SubscriptionChannel = (_, _, _) => throw new InvalidOperationException("Unexpected channel request");
     public Task<SubscriptionsPage> GetSubscriptionChannelAsync(YouTubeSession session, YouTubeAccount account, SubscribedChannel channel, string? continuation, CancellationToken token) => SubscriptionChannel(account, channel, continuation);
+    public Func<YouTubeAccount, string, CancellationToken, Task<VideoChannelSubscription?>> VideoSubscription = (_, _, _) => Task.FromResult<VideoChannelSubscription?>(null);
+    public Task<VideoChannelSubscription?> GetVideoChannelSubscriptionAsync(YouTubeSession session, YouTubeAccount account, string videoId, CancellationToken token) => VideoSubscription(account, videoId, token);
+    public Func<YouTubeAccount, VideoChannelSubscription, bool, CancellationToken, Task> WriteSubscription = (_, _, _, _) => throw new InvalidOperationException("Unexpected subscription write");
+    public Task SetChannelSubscriptionAsync(YouTubeSession session, YouTubeAccount account, VideoChannelSubscription channel, bool subscribed, CancellationToken token) => WriteSubscription(account, channel, subscribed, token);
     public Func<YouTubeAccount, string?, Task<HomePage>> Home = (_, _) => Task.FromResult(new HomePage([], null, null));
     public Func<YouTubeSession, YouTubeAccount, string?, CancellationToken, Task<HomePage>>? HomeBySession;
     public Task<HomePage> GetHomeAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => HomeBySession?.Invoke(session, account, continuation, token) ?? Home(account, continuation);

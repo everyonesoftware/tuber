@@ -144,6 +144,24 @@ public sealed class SubscriptionsTests
     }
 
     [Fact]
+    public async Task EquivalentSubscriptionTabsMatchAcrossReadsOnlyUnderTheSameIdentity()
+    {
+        using var transport = new Transport(Html, Script, WithChannelReloads(), WithChannelReloads(), WithChannelReloads());
+        using var http = new HttpClient(transport);
+        var clock = new Clock();
+        var client = clock.Client(http);
+        var session = new YouTubeSession("fixture-access", "fixture-refresh", clock.Now.AddHours(1));
+        var account = new YouTubeAccount("Brand", "@brand", "brand-page");
+        var before = (await client.GetSubscriptionsAsync(session, account)).Channels;
+        var after = (await client.GetSubscriptionsAsync(session, account)).Channels;
+        var foreign = (await client.GetSubscriptionsAsync(session, new("Other", null, null))).Channels;
+        Assert.NotSame(before[1], after[1]);
+        Assert.True(before[1].MatchesRoute(after[1]));
+        Assert.False(before[1].MatchesRoute(after[0]));
+        Assert.False(before[1].MatchesRoute(foreign[1]));
+    }
+
+    [Fact]
     public async Task ChannelPageCursorIsStableForRetryAndCannotCrossTabAccountOrAggregate()
     {
         const string response = """

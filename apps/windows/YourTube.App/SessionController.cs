@@ -35,6 +35,8 @@ internal interface IYouTubeApi
     Task<HistoryPage> GetHistoryAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken cancellationToken);
     Task<SubscriptionsPage> GetSubscriptionsAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken cancellationToken);
     Task<SubscriptionsPage> GetSubscriptionChannelAsync(YouTubeSession session, YouTubeAccount account, SubscribedChannel channel, string? continuation, CancellationToken cancellationToken);
+    Task<VideoChannelSubscription?> GetVideoChannelSubscriptionAsync(YouTubeSession session, YouTubeAccount account, string videoId, CancellationToken cancellationToken);
+    Task SetChannelSubscriptionAsync(YouTubeSession session, YouTubeAccount account, VideoChannelSubscription channel, bool subscribed, CancellationToken cancellationToken);
     Task<HomePage> GetHomeAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken cancellationToken);
     Task<YouTubeClient.WatchRecord> RecordWatchStartAsync(YouTubeSession session, YouTubeAccount account, string videoId, TimeSpan duration, TimeSpan position, CancellationToken cancellationToken);
     Task RecordWatchProgressAsync(YouTubeSession session, YouTubeAccount account, YouTubeClient.WatchRecord record, TimeSpan start, TimeSpan end, CancellationToken cancellationToken);
@@ -242,6 +244,7 @@ internal sealed partial class SessionController
     private void ClearPrivateState()
     {
         session = null; Authorization = null; Accounts = []; SelectedAccount = null; Identities = IdentityPreferences.Empty;
+        dirtySubscriptions = null;
         ActiveLoginId = null; addingLogin = false; restoringToken = null;
         ClearFeed(); View = BrowseView.Home; Phase = SessionPhase.SignedOut;
     }
@@ -332,7 +335,7 @@ internal sealed partial class SessionController
 
     private async Task FetchHistoryAsync(YouTubeAccount account, bool append, bool switching,
         (long Id, CancellationToken Token)? restoring = null, bool changingSubscription = false, SubscribedChannel? subscriptionChoice = null,
-        bool propagateRestoreFailure = false)
+        bool propagateRestoreFailure = false, Action<SubscriptionFeedRefresh>? onSubscriptionsReconciled = null)
     {
         var op = restoring ?? epoch.Begin();
         YouTubeSession? captured = null;
@@ -351,6 +354,7 @@ internal sealed partial class SessionController
                     else SeedIdentityDefault(captured, account);
                 }
                 SelectedAccount = account;
+                dirtySubscriptions = null;
                 ClearFeed();
             }
             if (changingSubscription)
@@ -395,8 +399,16 @@ internal sealed partial class SessionController
             }
             if (view == BrowseView.Subscriptions)
             {
+                var aggregate = onSubscriptionsReconciled is not null
+                    ? await api.GetSubscriptionsAsync(captured, account, null, op.Token) : null;
+                if (aggregate is not null && channel is { } previous)
+                {
+                    var matching = aggregate.Channels.Where(previous.MatchesRoute).Take(2).ToArray();
+                    channel = matching.Length == 1 ? matching[0] : null;
+                }
+                op.Token.ThrowIfCancellationRequested();
                 var subscriptions = channel is null
-                    ? await api.GetSubscriptionsAsync(captured, account, continuation, op.Token)
+                    ? aggregate ?? await api.GetSubscriptionsAsync(captured, account, continuation, op.Token)
                     : await api.GetSubscriptionChannelAsync(captured, account, channel, continuation, op.Token);
                 op.Token.ThrowIfCancellationRequested();
                 if (progress is null && subscriptions.Videos.Any(video => video.PercentWatched is null))
@@ -414,7 +426,12 @@ internal sealed partial class SessionController
                 epoch.Commit(op.Id, () =>
                 {
                     subscriptionProgress = progress;
-                    if (!append && channel is null) Channels = subscriptions.Channels;
+                    if (!append && (aggregate is not null || channel is null))
+                    {
+                        Channels = (aggregate ?? subscriptions).Channels;
+                        if (aggregate is not null) SelectedSubscriptionChannel = channel;
+                        if (ReferenceEquals(dirtySubscriptions, account)) dirtySubscriptions = null;
+                    }
                     var videos = progress is { Count: > 0 }
                         ? subscriptions.Videos.Select(video => video.PercentWatched is null && progress.TryGetValue(video.VideoId, out var percent)
                             ? video with { PercentWatched = percent } : video).ToArray()
@@ -422,6 +439,7 @@ internal sealed partial class SessionController
                     var added = UpdateVideos(videos, append);
                     var stopped = SetContinuation(continuation, subscriptions.Continuation, added);
                     Status = stopped ? "YouTube repeated a subscription page. Refresh to try again." : subscriptions.Message ?? (Videos.Count == 0 ? "No subscription videos were returned for this account." : "");
+                    if (aggregate is not null) onSubscriptionsReconciled?.Invoke(new(op.Id, account, channel));
                 });
                 return;
             }

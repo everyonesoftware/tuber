@@ -8,6 +8,7 @@
     <Style TargetType="TextBlock"><Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="Foreground" Value="#edf0e9"/></Style>
     <Style TargetType="Button"><Setter Property="CornerRadius" Value="5"/></Style>
     <Style x:Key="DownloadPrimaryAction" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}"><Setter Property="CornerRadius" Value="5"/></Style>
+    <Style x:Key="ChannelSubscribeAction" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}"><Setter Property="CornerRadius" Value="5"/></Style>
 
     <Style x:Key="DownloadFormatsPresenter" TargetType="FlyoutPresenter">
       <Setter Property="Background" Value="#242b26"/><Setter Property="BorderBrush" Value="#536358"/>
@@ -495,7 +496,19 @@
       </Grid>
       <StackPanel x:Name="TheaterDetails" Grid.Row="1" Padding="28,20,28,28" Spacing="14">
         <TextBlock x:Name="PlayerTitle" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap"/>
-        <TextBlock x:Name="PlayerAuthor" Foreground="#c0d7ae" TextWrapping="Wrap"/>
+        <Grid ColumnSpacing="10">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="PlayerAuthor" Foreground="#c0d7ae" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          <Button x:Name="PlayerChannelButton" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="0,6" Visibility="Collapsed">
+            <TextBlock x:Name="PlayerChannelName" Foreground="#c0d7ae" TextWrapping="Wrap" FontWeight="SemiBold"/>
+          </Button>
+          <Button x:Name="PlayerSubscriptionButton" Grid.Column="1" Visibility="Collapsed" MinHeight="36"/>
+        </Grid>
+        <Grid x:Name="PlayerSubscriptionNotice" ColumnSpacing="8" Visibility="Collapsed">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="PlayerSubscriptionStatus" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+          <Button x:Name="PlayerSubscriptionDismiss" Grid.Column="1" Content="×" AutomationProperties.Name="Dismiss subscription notification"/>
+        </Grid>
         <TextBlock x:Name="PlayerError" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
         <StackPanel Orientation="Horizontal" Spacing="12">
           <Button x:Name="PlayerRetryButton" Content="Retry native playback" Visibility="Collapsed"/>
@@ -510,6 +523,22 @@
         </ListView>
       </StackPanel>
     </Grid>
+  </ScrollViewer>
+  <ScrollViewer x:Name="ChannelDetailsPanel" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Padding="28,22,28,28" Spacing="16">
+      <Button x:Name="ChannelBackButton" Content="‹  Back to video" AutomationProperties.Name="Back to video"/>
+      <Grid ColumnSpacing="12">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBlock x:Name="ChannelDetailsName" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
+        <Button x:Name="ChannelSubscriptionButton" Grid.Column="1" MinHeight="36" VerticalAlignment="Center"/>
+      </Grid>
+      <Grid x:Name="ChannelSubscriptionNotice" ColumnSpacing="8" Visibility="Collapsed">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBlock x:Name="ChannelSubscriptionStatus" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+        <Button x:Name="ChannelSubscriptionDismiss" Grid.Column="1" Content="×" AutomationProperties.Name="Dismiss subscription notification"/>
+      </Grid>
+      <TextBlock x:Name="ChannelOriginVideo" TextWrapping="Wrap" Foreground="#c0d7ae"/>
+    </StackPanel>
   </ScrollViewer>
   <Grid x:Name="ShellFooter" Grid.Row="2">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
