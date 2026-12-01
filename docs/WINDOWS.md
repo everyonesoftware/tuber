@@ -53,6 +53,8 @@ If loading more **History** videos fails with an unsupported response, share onl
 
 ### Home acceptance (first Windows implementation)
 
+With a physical mouse, wheel rapidly into the top of Home, then reverse one notch. The first downward notch should move the page. Repeat at the bottom and with Shift+wheel at both shelf ends. Mouse-wheel steps are immediate; native touchpad panning and inertia are unchanged.
+
 After sign-in, select a YouTube identity to load **Home**. Compare the Recommended and Shorts shelves with that identity’s YouTube TV Home feed when they’re available. Scrolling near the bottom automatically requests the next set of shelves when available. If that request fails, use **Retry loading more rows**. If YouTube does not supply Shorts, YourTube does not make up a shelf or fetch a separate Shorts feed. The page shows video cards, not channel or playlist tiles.
 
 Check for the inline **Channel · 1 day ago** label beneath the video title. Home and Subscriptions show the age when the feed provides it. In History and its search results, if a card has neither an age nor a date, YourTube can look up the publication date from the video's public watch page. That request sends the video ID but no sign-in credentials, cookies, search text, or watch progress. It is limited to cards loaded by the grid, runs separately from the feed, and caches successful dates in memory only. If no valid date is available, the card still works and shows no age or separator. Hover over a known age for the exact date when YouTube supplies it. These are publication labels, not when a video was watched.
