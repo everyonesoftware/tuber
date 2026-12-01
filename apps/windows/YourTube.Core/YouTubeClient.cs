@@ -76,7 +76,14 @@ public sealed partial class YouTubeClient
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://www.youtube.com/" + path) { Content = JsonContent.Create(payload) };
         var useFallback = path == "youtubei/v1/player" && tvFallback;
-        request.Headers.TryAddWithoutValidation("User-Agent", useFallback ? TvFallbackAgent : UserAgent);
+        var webPlaylistCreate = path == SavedListCreatePath;
+        request.Headers.TryAddWithoutValidation("User-Agent", webPlaylistCreate ? SavedListWebAgent : useFallback ? TvFallbackAgent : UserAgent);
+        if (webPlaylistCreate)
+        {
+            request.Headers.Referrer = new Uri("https://www.youtube.com/");
+            request.Headers.Add("X-Youtube-Client-Name", "1");
+            request.Headers.Add("X-Youtube-Client-Version", SavedListWebVersion);
+        }
         if (path == "youtubei/v1/browse" || useFallback) request.Headers.Referrer = new Uri("https://www.youtube.com/tv");
         if (useFallback)
         {
@@ -209,27 +216,50 @@ public sealed partial class YouTubeClient
             var name = TextAt(item, "accountName");
             if (name.Length == 0) continue;
             var handle = TextAt(item, "accountByline");
-            // AccountInt.java selects the first pageIdToken from this identity's supportedTokens.
-            // An accountStateToken's obfuscatedGaiaId is not an identity page ID.
-            JsonElement pageId = default;
-            if (item.TryGetProperty("serviceEndpoint", out var endpoint) &&
-                endpoint.TryGetProperty("selectActiveIdentityEndpoint", out var identity) &&
-                identity.TryGetProperty("supportedTokens", out var tokens) && tokens.ValueKind == JsonValueKind.Array)
-            {
-                pageId = tokens.EnumerateArray()
-                    .Where(token => token.TryGetProperty("pageIdToken", out _))
-                    .Select(token => token.GetProperty("pageIdToken"))
-                    .Where(token => token.TryGetProperty("pageId", out _))
-                    .Select(token => token.GetProperty("pageId"))
-                    .FirstOrDefault();
-            }
-            accounts.Add(new(name, handle.Length == 0 ? null : handle, pageId.ValueKind == JsonValueKind.String ? pageId.GetString() : null)
+            accounts.Add(new(name, handle.Length == 0 ? null : handle, ReadAccountPageId(item))
             {
                 AvatarUri = ReadAccountAvatar(item)
             });
         }
         return accounts;
     }, cancellationToken);
+
+    private static string? ReadAccountPageId(JsonElement item)
+    {
+        var endpoint = ReadAccountRouteField(item, "serviceEndpoint", JsonValueKind.Object);
+        var identity = ReadAccountRouteField(endpoint, "selectActiveIdentityEndpoint", JsonValueKind.Object);
+        var tokens = ReadAccountRouteField(identity, "supportedTokens", JsonValueKind.Array);
+        if (tokens.ValueKind == JsonValueKind.Undefined) return null;
+
+        string? firstPageId = null;
+        foreach (var token in tokens.EnumerateArray())
+        {
+            var page = ReadAccountRouteField(token, "pageIdToken", JsonValueKind.Object);
+            if (page.ValueKind == JsonValueKind.Undefined) continue; // Gaia IDs are not page IDs.
+            var value = ReadAccountRouteField(page, "pageId", JsonValueKind.String);
+            var candidate = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            // This exact value goes into a single X-Goog-PageId header and the JSON context.
+            if (string.IsNullOrEmpty(candidate) || candidate.Any(c => c < '!' || c > '~' || c == ',')) throw Invalid();
+            firstPageId ??= candidate; // AccountInt.java uses the first typed match, not the last.
+        }
+        return firstPageId;
+    }
+
+    private static JsonElement ReadAccountRouteField(JsonElement parent, string name, JsonValueKind kind)
+    {
+        if (parent.ValueKind == JsonValueKind.Undefined) return default;
+        if (parent.ValueKind != JsonValueKind.Object) throw Invalid();
+        JsonElement result = default;
+        foreach (var property in parent.EnumerateObject())
+        {
+            if (!property.NameEquals(name)) continue;
+            // TryGetProperty would accept the last duplicate, which can erase or change the route.
+            if (result.ValueKind != JsonValueKind.Undefined || property.Value.ValueKind != kind) throw Invalid();
+            result = property.Value;
+        }
+        return result;
+    }
+
     private static Uri? ReadAccountAvatar(JsonElement item)
     {
         var thumbnails = At(item, "accountPhoto", "thumbnails");

@@ -54,10 +54,7 @@ public sealed partial class YouTubeClient
         if (action == VideoAccountAction.WatchLater)
         {
             // The TV Add to playlist button opens a picker; it does not report Watch Later membership.
-            var playlists = await PostAsync("youtubei/v1/playlist/get_add_to_playlist", new
-            {
-                context = Context(account.PageId), racyCheckOk = true, contentCheckOk = true, videoIds = new[] { videoId }
-            }, cancellationToken, session: session, pageId: account.PageId);
+            var playlists = await PostSavedListPickerAsync(session, account.PageId, videoId, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             return ReadWatchLaterState(playlists);
         }
@@ -72,41 +69,37 @@ public sealed partial class YouTubeClient
         if (account is null || videoId is null || !IsWatchVideoId(videoId)) throw InvalidArgument();
 
         // Only fixed action paths and the supplied, validated video ID; no provider command is replayed.
-        var payload = new Dictionary<string, object?>
+        if (action == VideoAccountAction.WatchLater)
         {
-            ["context"] = Context(account.PageId), ["racyCheckOk"] = true, ["contentCheckOk"] = true
-        };
-        string path;
-        switch (action)
-        {
-            case VideoAccountAction.Like:
-                path = enabled ? "youtubei/v1/like/like" : "youtubei/v1/like/removelike";
-                payload["target"] = new { videoId };
-                break;
-            case VideoAccountAction.WatchLater:
-                path = "youtubei/v1/browse/edit_playlist";
-                payload["playlistId"] = WatchLaterPlaylistId;
-                payload["actions"] = new[]
-                {
-                    enabled ? (object)new { action = "ACTION_ADD_VIDEO", addedVideoId = videoId }
-                        : new { action = "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", removedVideoId = videoId }
-                };
-                break;
-            default:
-                throw InvalidArgument();
+            await EditSavedListAsync(session, account.PageId, videoId, WatchLaterPlaylistId, enabled, cancellationToken);
+            return true;
         }
-        var response = await PostAsync(path, payload, cancellationToken, session: session, pageId: account.PageId);
+        if (action != VideoAccountAction.Like) throw InvalidArgument();
+        var path = enabled ? "youtubei/v1/like/like" : "youtubei/v1/like/removelike";
+        var response = await PostAsync(path, new
+        {
+            context = Context(account.PageId), racyCheckOk = true, contentCheckOk = true, target = new { videoId }
+        }, cancellationToken, session: session, pageId: account.PageId);
         cancellationToken.ThrowIfCancellationRequested();
+        RequireVideoAccountActionAcknowledgement(response);
+        return true;
+    }, cancellationToken);
 
+    private static void RequireVideoAccountActionAcknowledgement(JsonElement response)
+    {
         // Upstream ActionResult models responseContext, not persisted state. Some edits also return a status.
         var fields = new VideoActionEvidence();
         var responseContext = fields.At(response, "responseContext");
         var status = fields.At(response, "status");
         if (fields.Invalid || responseContext.ValueKind != JsonValueKind.Object) throw Invalid();
+        RequireSuccessfulStatus(status);
+    }
+
+    private static void RequireSuccessfulStatus(JsonElement status)
+    {
         if (status.ValueKind != JsonValueKind.Undefined && SubscriptionString(status) != "STATUS_SUCCEEDED")
             throw new YouTubeException("request_failed", "YouTube rejected the request.");
-        return true;
-    }, cancellationToken);
+    }
 
     private static bool? ReadVideoLikeState(JsonElement response, string videoId)
     {

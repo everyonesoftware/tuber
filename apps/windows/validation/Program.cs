@@ -46,6 +46,8 @@ await FailureTests.Run();
 await SubscriptionStateTests.Run();
 await ChannelSubscriptionStateTests.Run();
 await VideoAccountStateTests.Run();
+await SavedListStateTests.Run();
+await AccountLibraryStateTests.Run();
 await HomeStateTests.Run();
 await SearchStateTests.Run();
 Check(PlayerStageLayout.FitHeight(1440, 480) == 480, "a short wide window fits the player and controls above the fold");

@@ -22,6 +22,10 @@ internal sealed partial class MainWindow
     private HistoryVideo? libraryOrigin;
     private bool? compactLibrary;
 
+    private static bool IsVideoGridRoute(BrowseView view, SavedListSummary? list) =>
+        view is BrowseView.Likes or BrowseView.History or BrowseView.Subscriptions ||
+        (view == BrowseView.SavedLists && list is not null);
+
     private void WireLibrary()
     {
         var feed = C<GridView>("HistoryList");
@@ -39,7 +43,7 @@ internal sealed partial class MainWindow
         ScrollViewer? scroller = null;
         double offset = 0;
         var queuePage = CreateFeedPaging(
-            view => feed.Visibility == Visibility.Visible && (view is BrowseView.History or BrowseView.Subscriptions),
+            view => feed.Visibility == Visibility.Visible && IsVideoGridRoute(view, controller?.SelectedSavedList),
             () => scroller is { } candidate ? (candidate, candidate.ViewportHeight, candidate.ScrollableHeight, candidate.VerticalOffset) : null);
         feed.Loaded += (_, _) =>
         {
@@ -102,6 +106,7 @@ internal sealed partial class MainWindow
                     SelectedAccount: { } account, Continuation: { } cursor } current || !IsActive(current.View)) return;
             var view = current.View;
             var videos = current.Videos;
+            var selectedList = current.SelectedSavedList;
             // Don't mutate the collection inside a native scroll/input callback.
             queued = DispatcherQueue.TryEnqueue(async () =>
             {
@@ -110,7 +115,8 @@ internal sealed partial class MainWindow
                     !NearEnd(latest.Viewport, latest.Scrollable, latest.Offset, underfilled) ||
                     !ReferenceEquals(current, controller) || current is not { Busy: false, Phase: SessionPhase.SignedIn, AppendFailed: false } ||
                     current.View != view || !IsActive(view) || !ReferenceEquals(account, current.SelectedAccount) ||
-                    !ReferenceEquals(videos, current.Videos) || cursor != current.Continuation) return;
+                    !ReferenceEquals(videos, current.Videos) || !ReferenceEquals(selectedList, current.SelectedSavedList) ||
+                    cursor != current.Continuation) return;
                 await current.LoadHistoryAsync(append: true);
             });
         }
@@ -132,6 +138,8 @@ internal sealed partial class MainWindow
         nav.Orientation = compact ? Orientation.Horizontal : Orientation.Vertical;
         railScroll.HorizontalScrollMode = compact ? ScrollMode.Enabled : ScrollMode.Disabled;
         railScroll.HorizontalScrollBarVisibility = compact ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        railScroll.VerticalScrollMode = compact ? ScrollMode.Disabled : ScrollMode.Enabled;
+        railScroll.VerticalScrollBarVisibility = compact ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         Grid.SetRow(rail, compact ? 0 : 1);
         Grid.SetColumnSpan(rail, compact ? 2 : 1);
         Grid.SetColumn(content, compact ? 0 : 1);
@@ -164,6 +172,7 @@ internal sealed partial class MainWindow
         var account = owner?.SelectedAccount;
         var view = owner?.View;
         var route = owner?.SelectedSubscriptionChannel;
+        var savedList = owner?.SelectedSavedList;
         var query = search.Query;
         HistoryVideo? Match(IReadOnlyList<HistoryVideo> videos) => videos.FirstOrDefault(video => ReferenceEquals(video, origin)) ??
             (matchVideoId && origin is not null && BrowserPolicy.VideoUri(origin.VideoId) is not null
@@ -172,7 +181,8 @@ internal sealed partial class MainWindow
         {
             if (closed || settingsVisible || downloadsVisible || playback.Selected is not null || owner is not { CanPlayFeed: true } ||
                 !ReferenceEquals(controller, owner) || !ReferenceEquals(owner.SelectedAccount, account) || owner.View != view ||
-                !ReferenceEquals(owner.SelectedSubscriptionChannel, route) || search.Query != query || ownsRefresh?.Invoke() == false) return;
+                !ReferenceEquals(owner.SelectedSubscriptionChannel, route) || !ReferenceEquals(owner.SelectedSavedList, savedList) ||
+                search.Query != query || ownsRefresh?.Invoke() == false) return;
             if (search.Active)
             {
                 var results = C<GridView>("SearchResultsList");
@@ -197,8 +207,15 @@ internal sealed partial class MainWindow
                 feed.UpdateLayout();
                 if (feed.ContainerFromItem(target) is Control item && item.Focus(FocusState.Programmatic)) return;
             }
-            if (!feed.Focus(FocusState.Programmatic))
-                C<Button>(owner.View == BrowseView.Subscriptions ? "SubscriptionsButton" : "HistoryButton").Focus(FocusState.Programmatic);
+            if (feed.Focus(FocusState.Programmatic)) return;
+            if (savedList is not null && C<Button>("SavedListsBackButton").Focus(FocusState.Programmatic)) return;
+            C<Button>(owner.View switch
+            {
+                BrowseView.Subscriptions => "SubscriptionsButton",
+                BrowseView.Likes => "LikesButton",
+                BrowseView.SavedLists => "SavedListsButton",
+                _ => "HistoryButton"
+            }).Focus(FocusState.Programmatic);
         });
     }
 

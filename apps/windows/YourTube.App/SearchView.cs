@@ -40,8 +40,10 @@ internal sealed partial class MainWindow
         };
     }
 
+    private static bool IsSearchRoute(BrowseView view) => view is BrowseView.Home or BrowseView.Subscriptions or BrowseView.History;
+
     private bool CanSearch() => !closed && !settingsVisible && !downloadsVisible && playback.Selected is null &&
-        controller is { CanPlayFeed: true, SelectedAccount: not null };
+        controller is { CanPlayFeed: true, SelectedAccount: not null } current && IsSearchRoute(current.View);
 
     private void ArrangeSearch(double width)
     {
@@ -58,8 +60,9 @@ internal sealed partial class MainWindow
     private void BindSearch()
     {
         var current = controller;
+        var view = current?.View ?? BrowseView.Home;
         if (search.Bind(current is { Phase: SessionPhase.SignedIn } ? current.SelectedAccount : null,
-            settingsVisible || downloadsVisible ? BrowseView.Settings : current?.View ?? BrowseView.Home, current?.Videos ?? []))
+            settingsVisible || downloadsVisible || !IsSearchRoute(view) ? BrowseView.Settings : view, current?.Videos ?? []))
             C<TextBox>("BrowseSearchBox").Text = "";
     }
 
@@ -75,8 +78,14 @@ internal sealed partial class MainWindow
         var maxLength = controller?.View == BrowseView.Home ? PublicVideoSearch.MaxInputLength : 160;
         if (box.MaxLength != maxLength) box.MaxLength = maxLength;
         if (box.PlaceholderText != label) { box.PlaceholderText = label; AutomationProperties.SetName(box, label); }
-        C<Grid>("BrowseSearch").Visibility = ToVisibility(controller?.SelectedAccount is not null);
-        box.IsEnabled = controller is { CanPlayFeed: true, SelectedAccount: not null };
+        bool supportsSearch = IsSearchRoute(controller?.View ?? BrowseView.Home);
+        var columns = C<Grid>("BrowseHeader").ColumnDefinitions;
+        var titleWidth = supportsSearch ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        var searchWidth = supportsSearch ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        if (!columns[0].Width.Equals(titleWidth)) columns[0].Width = titleWidth;
+        if (!columns[1].Width.Equals(searchWidth)) columns[1].Width = searchWidth;
+        C<Grid>("BrowseSearch").Visibility = ToVisibility(supportsSearch && controller?.SelectedAccount is not null);
+        box.IsEnabled = supportsSearch && controller is { CanPlayFeed: true, SelectedAccount: not null };
         UpdateSearchButtons();
         C<Grid>("SearchResultsPanel").Visibility = ToVisibility(search.Active);
         var feed = C<GridView>("SearchResultsList");
@@ -102,7 +111,7 @@ internal sealed partial class MainWindow
     private void UpdateSearchButtons()
     {
         bool hasText = !string.IsNullOrWhiteSpace(C<TextBox>("BrowseSearchBox").Text);
-        C<Button>("BrowseSearchSubmit").IsEnabled = controller is { CanPlayFeed: true, SelectedAccount: not null } && hasText;
+        C<Button>("BrowseSearchSubmit").IsEnabled = controller is { CanPlayFeed: true, SelectedAccount: not null } current && IsSearchRoute(current.View) && hasText;
         C<Button>("BrowseSearchClear").Visibility = ToVisibility(search.Active || hasText);
     }
 
@@ -117,7 +126,8 @@ internal sealed partial class MainWindow
 
     private void ClearSearch()
     {
-        if (closed || settingsVisible || downloadsVisible || playback.Selected is not null || controller?.SelectedAccount is null) return;
+        if (closed || settingsVisible || downloadsVisible || playback.Selected is not null ||
+            controller is not { SelectedAccount: not null } current || !IsSearchRoute(current.View)) return;
         search.Clear();
         var box = C<TextBox>("BrowseSearchBox");
         box.Text = "";

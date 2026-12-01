@@ -165,8 +165,8 @@ public sealed class ClientTests
         {"contents":[{"accountSectionListRenderer":{"contents":[{"accountItemSectionRenderer":{"contents":[
           {"accountItem":{"accountName":{"simpleText":"Fixture Owner"},"accountByline":{"simpleText":"@fixture-owner"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountStateToken":{"obfuscatedGaiaId":"fixture-owner-gaia"}},{"pageIdToken":{"pageId":"fixture-owner-page"}}]}}}},
           {"accountItem":{"accountName":{"runs":[{"text":"Fixture Brand"}]},"accountByline":{"simpleText":"@fixture-brand"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountStateToken":{"obfuscatedGaiaId":"fixture-brand-gaia"}},{"pageIdToken":{"pageId":"fixture-brand-page"}},{"pageIdToken":{"pageId":"fixture-second-page"}}]}}}},
-          {"accountItem":{"accountName":{"simpleText":"Fixture Default"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountStateToken":{"obfuscatedGaiaId":"fixture-default-gaia"}}]}},"unrelated":{"pageIdToken":{"pageId":"fixture-unrelated-page"}}}},
-          {"accountItem":{"accountName":{"simpleText":"Fixture Disabled"},"isDisabled":true}}
+          {"accountItem":{"accountName":{"simpleText":"Fixture Default"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountStateToken":{"obfuscatedGaiaId":"fixture-default-gaia"}},{"offlineCacheKeyToken":{}},{"datasyncIdToken":{}}]}},"unrelated":{"pageIdToken":{"pageId":"fixture-unrelated-page"}}}},
+          {"accountItem":{"accountName":{"simpleText":"Fixture Disabled"},"isDisabled":true,"serviceEndpoint":null}}
         ]}}]}}]}
         """;
         using var transport = new Transport(Html, Script, accounts);
@@ -195,6 +195,60 @@ public sealed class ClientTests
         Assert.True(body.GetProperty("accountReadMask").GetProperty("returnBrandAccounts").GetBoolean());
         Assert.Equal("TVHTML5", body.GetProperty("context").GetProperty("client").GetProperty("clientName").GetString());
         Assert.Equal("7.test", body.GetProperty("context").GetProperty("client").GetProperty("clientVersion").GetString());
+    }
+    [Theory]
+    [InlineData("")]
+    [InlineData(""", "serviceEndpoint": {}""")]
+    [InlineData(""", "serviceEndpoint": {"selectActiveIdentityEndpoint": {}}""")]
+    [InlineData(""", "serviceEndpoint": {"selectActiveIdentityEndpoint": {"supportedTokens": []}}""")]
+    public async Task AccountsWithoutATypedPageTokenStillUseTheDefaultRoute(string endpoint)
+    {
+        using var transport = new Transport(Html, Script, $$$"""
+            {"contents":[{"accountItem":{"accountName":"Owner"{{{endpoint}}}}}]}
+            """);
+        using var http = new HttpClient(transport);
+        var clock = new Clock();
+        var accounts = await clock.Client(http).GetAccountsAsync(new("test-access", "test-refresh", clock.Now.AddHours(1)));
+        Assert.Equal(new YouTubeAccount("Owner", null, null), Assert.Single(accounts));
+    }
+    [Theory]
+    [InlineData(""" "serviceEndpoint":null""")]
+    [InlineData(""" "serviceEndpoint":[]""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":null}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":"private-marker"}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":null}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":{}}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[null]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[true]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":null}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":[]}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":123}}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":null}}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":""}}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":" "}}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":"private-marker\r\n"}}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":"fixture-one,fixture-two"}}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{}},{"pageIdToken":{"pageId":"fixture-second"}}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":"fixture-first"}},{"pageIdToken":{"pageId":123}}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":"fixture-first"}}]}},"serviceEndpoint":{}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":"fixture-first"}}]},"selectActiveIdentityEndpoint":{}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":"fixture-first"}}],"supportedTokens":[]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":"fixture-first"},"pageIdToken":{"pageId":"fixture-other"}}]}}""")]
+    [InlineData(""" "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":"fixture-first","page\u0049d":"fixture-other"}}]}}""")]
+    public async Task MalformedOrAmbiguousAccountRouteFailsEnumerationWithoutOwnerFallback(string route)
+    {
+        using var transport = new Transport(Html, Script, $$$"""
+            {"contents":[{"accountItem":{"accountName":"Owner"}},{"accountItem":{"accountName":"Brand",{{{route}}}}}]}
+            """);
+        using var http = new HttpClient(transport);
+        var clock = new Clock();
+        var session = new YouTubeSession("test-access", "test-refresh", clock.Now.AddHours(1));
+        var error = await Assert.ThrowsAsync<YouTubeException>(() => clock.Client(http).GetAccountsAsync(session));
+        Assert.Equal("invalid_response", error.Code);
+        Assert.Equal("YouTube returned an unsupported response.", error.Message);
+        Assert.Null(error.InnerException);
+        Assert.Equal(3, transport.Requests.Count);
+        Assert.Equal("https://www.youtube.com/youtubei/v1/account/accounts_list", transport.Requests[^1].Url);
     }
     [Fact]
     public async Task HistoryReadsCardsInOrderAndSendsSelectedAccount()

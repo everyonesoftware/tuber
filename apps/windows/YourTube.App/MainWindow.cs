@@ -133,6 +133,7 @@ internal sealed partial class MainWindow : Window
         WireVideoShare();
         WireChannelSubscriptions();
         WireVideoAccountActions();
+        WireSavedLists();
         WireDownloads();
         C<Button>("PlayerCloseButton").Click += async (_, _) => await CloseVideoAsync();
         C<Button>("PlayerRetryButton").Click += async (_, _) => { if (!closingTheater && !playerFlyoutsClosing) { SyncPlaybackContext(); await playback.RetryAsync(); } };
@@ -150,6 +151,8 @@ internal sealed partial class MainWindow : Window
         C<Button>("HomeButton").Click += async (_, _) => await NavigateAsync(BrowseView.Home);
         C<Button>("HistoryButton").Click += async (_, _) => await NavigateAsync(BrowseView.History);
         C<Button>("SubscriptionsButton").Click += async (_, _) => await NavigateAsync(BrowseView.Subscriptions);
+        C<Button>("LikesButton").Click += async (_, _) => await NavigateAsync(BrowseView.Likes);
+        C<Button>("SavedListsButton").Click += async (_, _) => await NavigateAsync(BrowseView.SavedLists);
         C<Button>("SignInButton").Click += async (_, _) => { if (controller is { Busy: false }) await controller.SignInAsync(); };
         C<Button>("RestoreButton").Click += async (_, _) => { if (controller is { Busy: false }) await controller.InitializeAsync(); else if (controller is null) await InitializeServicesAsync(); };
         C<Button>("OpenActivationButton").Click += async (_, _) => await OpenActivationAsync();
@@ -166,7 +169,8 @@ internal sealed partial class MainWindow : Window
         };
         C<Button>("FeedRetryButton").Click += async (_, _) =>
         {
-            if (!closed && !settingsVisible && !downloadsVisible && playback.Selected is null && controller is { View: BrowseView.History or BrowseView.Subscriptions, AppendFailed: true } current)
+            if (!closed && !settingsVisible && !downloadsVisible && playback.Selected is null && controller is { AppendFailed: true, Busy: false, SelectedAccount: not null } current &&
+                IsVideoGridRoute(current.View, current.SelectedSavedList))
                 await current.LoadHistoryAsync(append: true);
         };
         C<Button>("HomeRetryButton").Click += async (_, _) =>
@@ -186,10 +190,12 @@ internal sealed partial class MainWindow : Window
         C<Grid>("LibraryFeeds").SizeChanged += (_, args) =>
             C<Border>("SubscriptionRail").Width = Math.Clamp(args.NewSize.Width * .27, 134, 214);
         WireLibrary();
+        WireSavedListsView();
         WireSearch();
         C<GridView>("HistoryList").ItemClick += async (_, args) =>
         {
-            if (closed || settingsVisible || downloadsVisible || search.Active || playback.Selected is not null || controller is not { CanPlayFeed: true, View: BrowseView.History or BrowseView.Subscriptions } || args.ClickedItem is not HistoryVideo video ||
+            if (closed || settingsVisible || downloadsVisible || search.Active || playback.Selected is not null || controller is not { CanPlayFeed: true, SelectedAccount: not null } ||
+                !IsVideoGridRoute(controller.View, controller.SelectedSavedList) || args.ClickedItem is not HistoryVideo video ||
                 !controller.Videos.Any(v => ReferenceEquals(v, video))) return;
             libraryOrigin = video;
             await OpenVideoAsync(video);
@@ -391,15 +397,33 @@ internal sealed partial class MainWindow : Window
             var signedIn = controller.Phase == SessionPhase.SignedIn;
             var home = controller.View == BrowseView.Home;
             var subscriptions = controller.View == BrowseView.Subscriptions;
+            var selectedList = controller.View == BrowseView.SavedLists ? controller.SelectedSavedList : null;
+            var videoGrid = IsVideoGridRoute(controller.View, selectedList);
             SetLibraryDestination(C<Button>("HistoryButton"), "History", signedIn, !settingsVisible && !downloadsVisible && controller.View == BrowseView.History);
             SetLibraryDestination(C<Button>("SubscriptionsButton"), "Subscriptions", signedIn, !settingsVisible && !downloadsVisible && subscriptions);
-            C<TextBlock>("ViewHeading").Text = home ? "Home" : subscriptions ? "Subscriptions" : "History";
+            SetLibraryDestination(C<Button>("LikesButton"), "Likes", signedIn, !settingsVisible && !downloadsVisible && controller.View == BrowseView.Likes);
+            SetLibraryDestination(C<Button>("SavedListsButton"), "Saved Lists", signedIn, !settingsVisible && !downloadsVisible && controller.View == BrowseView.SavedLists);
+            C<TextBlock>("ViewHeading").Text = controller.View switch
+            {
+                BrowseView.Home => "Home",
+                BrowseView.Subscriptions => "Subscriptions",
+                BrowseView.Likes => "Likes",
+                BrowseView.SavedLists => selectedList?.Title ?? "Saved Lists",
+                _ => "History"
+            };
             C<Border>("SubscriptionRail").Visibility = ToVisibility(subscriptions && controller.SelectedAccount is not null);
             var videosStatus = C<TextBlock>("VideosStatusText");
             videosStatus.Visibility = ToVisibility(!home && !subscriptions);
-            AutomationProperties.SetName(C<GridView>("HistoryList"), subscriptions ? $"Videos: {controller.SelectedSubscriptionChannel?.Name ?? "All Subscriptions"}" : "Watch history");
+            AutomationProperties.SetName(C<GridView>("HistoryList"), controller.View switch
+            {
+                BrowseView.Subscriptions => $"Videos: {controller.SelectedSubscriptionChannel?.Name ?? "All Subscriptions"}",
+                BrowseView.Likes => "Liked videos",
+                BrowseView.SavedLists when selectedList is not null => $"Videos: {selectedList.Title}",
+                _ => "Watch history"
+            });
             C<ScrollView>("HomeShelvesList").Visibility = ToVisibility(home && !search.Active);
-            C<GridView>("HistoryList").Visibility = ToVisibility(!home && !search.Active);
+            C<GridView>("HistoryList").Visibility = ToVisibility(videoGrid && !search.Active);
+            RenderSavedListsView(controller, selectedList);
             RenderSearch();
             C<Grid>("HistoryPanel").Visibility = ToVisibility(!settingsVisible && !downloadsVisible && signedIn && playback.Selected is null);
             C<ScrollViewer>("SignInPanel").Visibility = ToVisibility(!settingsVisible && !downloadsVisible && controller.Phase == SessionPhase.SignedOut);
@@ -409,11 +433,11 @@ internal sealed partial class MainWindow : Window
             C<Button>("RestoreButton").IsEnabled = !controller.Busy;
 
             C<Button>("RefreshButton").IsEnabled = signedIn && !controller.Busy && controller.SelectedAccount is not null;
-            C<Button>("FeedRetryButton").Visibility = ToVisibility(!home && controller.AppendFailed);
-            C<Button>("FeedRetryButton").IsEnabled = signedIn && !home && !controller.Busy;
+            C<Button>("FeedRetryButton").Visibility = ToVisibility(videoGrid && controller.AppendFailed);
+            C<Button>("FeedRetryButton").IsEnabled = signedIn && videoGrid && !controller.Busy;
             C<Button>("HomeRetryButton").Visibility = ToVisibility(home && controller.AppendFailed);
             C<Button>("HomeRetryButton").IsEnabled = signedIn && home && !controller.Busy;
-            C<GridView>("HistoryList").IsItemClickEnabled = !home && controller.CanPlayFeed;
+            C<GridView>("HistoryList").IsItemClickEnabled = videoGrid && controller.CanPlayFeed && controller.SelectedAccount is not null;
             var accountButton = C<Button>("AccountButton");
             var accountName = controller.SelectedAccount?.Name;
             var label = string.IsNullOrWhiteSpace(accountName) ? (signedIn && controller.Accounts.Count > 0 ? "Choose account" : "Account") : accountName;
@@ -430,7 +454,7 @@ internal sealed partial class MainWindow : Window
 
             RenderSubscriptionChoices(controller.Channels, controller.SelectedSubscriptionChannel);
             RenderHomeShelves(signedIn && home ? controller.HomeShelves : []);
-            RenderLibraryVideos(signedIn && !home ? controller.Videos : null);
+            RenderLibraryVideos(signedIn && videoGrid ? controller.Videos : null);
         }
         RenderPlayback();
     }
@@ -659,7 +683,7 @@ internal sealed partial class MainWindow : Window
                 SendPendingWatchProgress(final: true);
             };
             playerTapFade?.Stop();
-            HidePlayerFlyouts(retireItems: true);
+            HidePlayerFlyouts(retireItems: true, hideSavedLists: false);
             PlayerDownloadFlyout.Hide();
             CancelScrub();
             if (source is not null && !source.IsOpened)
@@ -1050,7 +1074,7 @@ internal sealed partial class MainWindow : Window
         if (closed) return;
         var overlay = C<Grid>("PlayerOverlay");
         if (overlay.Visibility != Visibility.Visible) return;
-        bool interacting = openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || playerShareOpen || downloadPicking || seekPointer is not null ||
+        bool interacting = openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || playerShareOpen || playerSaveOpen || downloadPicking || seekPointer is not null ||
             volumeHovered || volumePointer is not null || videoAccountContext is { UserOperation: true };
         if (!interacting && root.XamlRoot is { } xamlRoot &&
             FocusManager.GetFocusedElement(xamlRoot) is Control { FocusState: FocusState.Keyboard } focused)
@@ -1130,7 +1154,7 @@ internal sealed partial class MainWindow : Window
         shortcut.Invoked += (_, args) =>
         {
             // Escape belongs to the open menu first.
-            if (openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || playerShareOpen || downloadPicking ||
+            if (openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || playerShareOpen || playerSaveOpen || downloadPicking ||
                 subscriptionDialog is not null || channelDetailsName is not null || (!fullscreen && (!toggle || InteractivePlayer is null))) return;
             ToggleFullscreen();
             args.Handled = true;
@@ -1625,9 +1649,10 @@ internal sealed partial class MainWindow : Window
 
     private MenuFlyout PlayerFlyout(string name) => (MenuFlyout)C<Button>(name).Flyout;
 
-    private void HidePlayerFlyouts(bool retireItems = false)
+    private void HidePlayerFlyouts(bool retireItems = false, bool hideSavedLists = true)
     {
         PlayerShareFlyout.Hide();
+        if (hideSavedLists) HideSavedListFlyout();
         Hide(PlayerFlyout("PlayerSpeedButton"));
         Hide(PlayerFlyout("PlayerQualityButton"));
         Hide(PlayerFlyout("PlayerCaptionsButton"));

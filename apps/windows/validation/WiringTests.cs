@@ -28,6 +28,99 @@ internal static class WiringTests
         Console.WriteLine("PASS: Download quality round trips are format-scoped and last only for the open flyout.");
     }
 
+    private static void VerifySavedListPicker(string app, string code, XElement button, XNamespace x, Func<string, XElement> named)
+    {
+        var save = File.ReadAllText(Path.Combine(app, "PlaybackSavedLists.cs"));
+        var card = named("SavedListPicker");
+        var editor = named("SavedListEditor");
+        var choices = named("SavedListVisibility");
+        StateTests.Verify(button.Descendants().Any(element => element.Name.LocalName == "Flyout" &&
+                (string?)element.Attribute("FlyoutPresenterStyle") == "{StaticResource DownloadFormatsPresenter}") &&
+            card.Parent == editor.Parent && card.Ancestors().Any(element => element.Name.LocalName == "DataTemplate") &&
+            (string?)editor.Attribute("Visibility") == "Collapsed" &&
+            (string?)named("SavedListTitle").Attribute("Header") == "Title" &&
+            (string?)named("SavedListNew").Attribute("Content") == "New saved list" &&
+            (string?)named("SavedListCancel").Attribute("Content") == "Cancel" &&
+            (string?)named("SavedListCreate").Attribute("Content") == "Create" &&
+            (string?)choices.Attribute("SelectedIndex") == "0" &&
+            choices.Elements().Select(element => (string?)element.Attribute("Content")).SequenceEqual(new[] { "Private", "Unlisted", "Public" }) &&
+            editor.Descendants().All(element => element.Name.LocalName != "ToggleSwitch"),
+            "the Save card uses one native flyout and an in-place creation form with Private selected and no unsupported collaboration switch");
+        var template = card.Ancestors().Single(element => element.Name.LocalName == "DataTemplate");
+        foreach (Match lookup in Regex.Matches(save, @"\((?<type>\w+)\)panel\.FindName\(""(?<name>[^""]+)""\)"))
+            StateTests.Verify(template.Descendants().Any(e => (string?)e.Attribute(x + "Name") == lookup.Groups["name"].Value && e.Name.LocalName == lookup.Groups["type"].Value),
+                "typed Save lookup resolves inside the instantiated template: " + lookup.Groups["name"].Value);
+        var opening = Regex.Match(save, @"(?s)flyout\.Opening \+=.*?\r?\n        \};").Value;
+        StateTests.Verify(opening.Contains("ReloadAsync(opening") && !opening.Contains("MembershipAsync") && !opening.Contains("CreateSavedListAsync") &&
+            Regex.IsMatch(save, @"(?s)if \(list\.ContainsVideo is not \{ \} contains\).*?ReloadAsync\(opening.*?return;.*?SetSavedListMembershipAsync\(context.Video.VideoId, list.Id, !contains, token\)") &&
+            Regex.IsMatch(save, @"(?s)catch \(YouTubeException\).*?Could not confirm.*?ReloadAsync\(opening") &&
+            Regex.Matches(save, @"\.CreateSavedListAsync\(").Count == 1,
+            "each opening only reloads; unknown membership only rechecks; explicit writes use the selected row and uncertain creation reloads without repeating the write");
+        StateTests.Verify(save.Contains("list.Visibility is { } privacy") && save.Contains("list.Title") &&
+            save.Contains("Membership unknown") && save.Contains("Saved") && save.Contains("Not saved") && !save.Contains("new Image"),
+            "provider rows show title, privacy when known and all three membership states without fabricated images");
+        StateTests.Verify(save.Contains("its visibility may differ from what you chose. Check the list and its visibility before creating another."),
+            "uncertain creation warns that YouTube may have used different visibility and prompts verification before another attempt");
+        StateTests.Verify(code.Contains("WireSavedLists();") &&
+            Regex.IsMatch(code, @"bool interacting = [^;]*\bplayerSaveOpen\b") &&
+            Regex.IsMatch(code, @"// Escape belongs to the open menu first\.\s*if \([^;]*\bplayerSaveOpen\b[^;]*\) return;") &&
+            Regex.IsMatch(code, @"void HidePlayerFlyouts\([^)]*\)\s*\{[^}]*HideSavedListFlyout\(\);") &&
+            save.Contains("OwnsVideoAccountContext(opening.Context)") &&
+            Regex.IsMatch(save, @"(?s)savedListOpening = null;.*?previous\.Lifetime\.Cancel\(\);") &&
+            Regex.IsMatch(save, @"(?s)flyout\.Closing \+=.*?RetireSavedListOpening\(\);.*?visibility\.IsDropDownOpen = false;") &&
+            save.Contains("button.Focus(FocusState.Keyboard)") && save.Contains("title.Focus(FocusState.Programmatic)") &&
+            save.Contains("args.Key != VirtualKey.Escape || args.Handled || visibility.IsDropDownOpen") &&
+            save.Contains("FocusManager.GetFocusedElement(xr)") && save.Contains("list.Id == focusListId") &&
+            !save.Contains("context.Busy") && !save.Contains("VideoAccountAction.Like"),
+            "Save holds the controls visible, owns Escape first, restores native focus, and retires stale openings with playback or identity");
+        Console.WriteLine("PASS: native Save picker and creation subview, read-only opening, explicit writes, and player lifecycle wiring.");
+    }
+
+    private static void VerifyAccountLibraryRoutes(XElement navigation, XNamespace x, string window,
+        string library, string search, string app)
+    {
+        var expected = new[] { "Home", "Subscriptions", "History", "Likes", "Saved Lists", "Downloads", "Settings" };
+        var buttons = navigation.Elements().ToArray();
+        var labels = buttons.Select(button => (string?)button.Descendants().Single(e => e.Name.LocalName == "TextBlock").Attribute("Text"));
+        StateTests.Verify(labels.SequenceEqual(expected), "the native rail presents all seven destinations in order");
+        foreach (var (name, route) in new[] { ("LikesButton", "Likes"), ("SavedListsButton", "SavedLists") })
+        {
+            var button = buttons.Single(e => (string?)e.Attribute(x + "Name") == name);
+            StateTests.Verify((string?)button.Attribute("IsEnabled") == "False" &&
+                window.Contains($"C<Button>(\"{name}\").Click += async (_, _) => await NavigateAsync(BrowseView.{route})") &&
+                window.Contains($"SetLibraryDestination(C<Button>(\"{name}\"), ") &&
+                library.Contains($"BrowseView.{route} => \"{name}\""), $"{route} uses signed-in navigation and the native focus fallback");
+        }
+        var xml = navigation.Document!;
+        XElement Named(string name) => xml.Descendants().Single(e => (string?)e.Attribute(x + "Name") == name);
+        var grid = Named("HistoryList");
+        var lists = Named("SavedListsIndex");
+        StateTests.Verify(lists.Name.LocalName == "ListView" && lists.Parent == grid.Parent &&
+            (string?)lists.Attribute("Grid.Column") == (string?)grid.Attribute("Grid.Column") &&
+            (string?)lists.Attribute("Visibility") == "Collapsed" &&
+            (string?)lists.Attribute("IsItemClickEnabled") == "True" &&
+            lists.Descendants().Any(e => e.Name.LocalName == "ItemsStackPanel") &&
+            Named("SavedListsPageButton").Ancestors().Contains(lists) &&
+            Named("SavedListsBackButton").Ancestors().Contains(Named("BrowseHeader")),
+            "Saved Lists uses a bounded virtualized native list with a paging footer and a detail Back button");
+        var saved = File.ReadAllText(Path.Combine(app, "SavedListsView.cs"));
+        StateTests.Verify(window.Contains("WireSavedListsView();") && window.Contains("RenderSavedListsView(") &&
+            saved.Contains("current.SavedLists") && saved.Contains("Text = item.Title") &&
+            saved.Contains("current.SavedLists.Any(item => ReferenceEquals(item, list))") &&
+            saved.Contains("current.SelectSavedListAsync(list)") && saved.Contains("current.SelectSavedListAsync(null)") &&
+            saved.Contains("current.LoadHistoryAsync(append: true)") && saved.Contains("current.AppendFailed ? \"Retry loading more saved lists\"") &&
+            saved.Contains("Busy: false, Continuation: not null"),
+            "Saved Lists renders actual selected-account titles and navigates and pages through guarded controller operations");
+        StateTests.Verify(window.Contains("IsVideoGridRoute") && library.Contains("view is BrowseView.Likes or BrowseView.History or BrowseView.Subscriptions") &&
+            library.Contains("owner.SelectedSavedList") && library.Contains("owner.SelectedSavedList, savedList") &&
+            saved.Contains("current.SelectedAccount, account") && saved.Contains("list => list.Id == listId") &&
+            saved.Contains("ScrollIntoView(target)"),
+            "Likes and saved-list details use the shared video grid, with guarded playlist and card focus restoration");
+        StateTests.Verify(search.Contains("IsSearchRoute") && search.Contains("view is BrowseView.Home or BrowseView.Subscriptions or BrowseView.History"),
+            "new private destinations cannot fall through to public search");
+        Console.WriteLine("PASS: native Likes and Saved Lists routes, shared playback grid, paging, and focus wiring.");
+    }
+
     public static void Run(string root)
     {
         PlaybackProgressSummaryTests.Run();
@@ -65,6 +158,14 @@ internal static class WiringTests
         var accountSwitcher = File.Exists(accountSwitcherPath) ? File.ReadAllText(accountSwitcherPath) : "";
         StateTests.Verify(names.TryGetValue("TheaterPlayer", out var playerType) && playerType == "MediaPlayerElement", "Theater uses a genuine native MediaPlayerElement");
         XElement Named(string name) => xml.Descendants().Single(e => (string?)e.Attribute(x + "Name") == name);
+        var createDisclosure = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "SavedListCreateDisclosure");
+        StateTests.Verify(createDisclosure?.Name.LocalName == "TextBlock" &&
+            (string?)createDisclosure.Attribute("TextWrapping") == "Wrap" &&
+            (string?)createDisclosure.Attribute("Text") == "Creating a list adds this video to it. With Public or Unlisted visibility, other people may see the video in the list." &&
+            createDisclosure.ElementsAfterSelf().Contains(Named("SavedListVisibility")) &&
+            createDisclosure.Parent == Named("SavedListEditor"),
+            "the Create form discloses current-video membership and visibility before the privacy choice and commit");
+        VerifyAccountLibraryRoutes(Named("LibraryNavigation"), x, code, libraryCode, searchCode, app);
         StateTests.Verify(names.TryGetValue("DownloadsButton", out var downloadsButtonType) && downloadsButtonType == "Button" &&
             Named("DownloadsButton").Parent == Named("LibraryNavigation") &&
             Named("DownloadsButton").ElementsAfterSelf().FirstOrDefault() == Named("SettingsButton") &&
@@ -105,14 +206,21 @@ internal static class WiringTests
         var captionCode = File.ReadAllText(Path.Combine(app, "PlaybackCaptions.cs"));
         var directMenus = new[] { ("PlayerSpeedButton", "Playback speed"), ("PlayerQualityButton", "Video quality"), ("PlayerCaptionsButton", "Subtitles / CC") };
         var playerRow = Named("PlayerFullscreen").Parent!;
-        StateTests.Verify(new[] { ("PlayerLikeButton", "Like video"), ("PlayerWatchLaterButton", "Save to Watch Later") }.All(entry =>
+        StateTests.Verify(playerRow.Elements().Any(button => (string?)button.Attribute(x + "Name") == "PlayerSaveButton" &&
+                button.Name.LocalName == "Button" && (string?)button.Attribute("AutomationProperties.Name") == "Save" &&
+                (string?)button.Attribute("ToolTipService.ToolTip") == "Save" && button.Attribute("Content") is null &&
+                button.Elements().Any(icon => icon.Name.LocalName is "PathIcon" or "FontIcon") &&
+                button.Descendants().Any(flyout => flyout.Name.LocalName == "Flyout" && (string?)flyout.Attribute("Placement") == "TopEdgeAlignedRight")),
+            "Save is an accessible icon-only action in the existing transport row with a native upward flyout");
+        VerifySavedListPicker(app, code, Named("PlayerSaveButton"), x, Named);
+        StateTests.Verify(new[] { ("PlayerLikeButton", "Like video") }.All(entry =>
                 names.TryGetValue(entry.Item1, out var type) && type == "Button" && Named(entry.Item1).Parent == playerRow &&
                 Named(entry.Item1).Attribute("Content") is null && Named(entry.Item1).Elements().Any(e => e.Name.LocalName is "FontIcon" or "PathIcon" or "Grid") &&
                 (string?)Named(entry.Item1).Attribute("AutomationProperties.Name") == entry.Item2 &&
                 (string?)Named(entry.Item1).Attribute("AutomationProperties.ItemStatus") == "Unknown" &&
                 (string?)Named(entry.Item1).Attribute("ToolTipService.ToolTip") == entry.Item2 &&
                 (bool?)Named(entry.Item1).Attribute("IsEnabled") == false),
-            "Like and Save to Watch Later start unknown and disabled as accessible native buttons in the shared transport row");
+            "Like starts unknown and disabled as an accessible native button in the shared transport row");
         StateTests.Verify(names.TryGetValue("PlayerVideoAccountStatus", out var accountStatus) && accountStatus == "TextBlock" &&
             Named("PlayerVideoAccountStatus").Parent == Named("PlayerTransport") &&
             (string?)Named("PlayerVideoAccountStatus").Attribute("AutomationProperties.LiveSetting") == "Polite" &&
@@ -121,10 +229,12 @@ internal static class WiringTests
         var accountActionPath = Path.Combine(app, "PlaybackAccountActions.cs");
         var accountActionCode = File.Exists(accountActionPath) ? File.ReadAllText(accountActionPath) : "";
         StateTests.Verify(code.Contains("WireVideoAccountActions();") &&
-            accountActionCode.Contains("UseVideoAccountActionAsync(VideoAccountAction.Like)") &&
-            accountActionCode.Contains("UseVideoAccountActionAsync(VideoAccountAction.WatchLater)") &&
-            Regex.IsMatch(accountActionCode, @"(?s)else if \(known is null\)\s*\{[^}]*GetVideoAccountStateAsync\(context.Video.VideoId, requested, token\).*?else.*?SetVideoAccountActionAsync\(context.Video.VideoId, requested, desired, token\)"),
-            "either native button reads unknown state without writing, and only explicitly toggles a known state for its captured video");
+            accountActionCode.Contains("_ = UseVideoLikeAsync(userOperation: false);") &&
+            accountActionCode.Contains("Click += async (_, _) => await UseVideoLikeAsync(userOperation: true)") &&
+            accountActionCode.Contains("userOperation && known is { } value ? !value : null") &&
+            Regex.IsMatch(accountActionCode, @"(?s)if \(desired is null\)\s*\{[^}]*GetVideoAccountStateAsync\(context.Video.VideoId, VideoAccountAction.Like, token\).*?else.*?SetVideoAccountActionAsync\(context.Video.VideoId, VideoAccountAction.Like, desired.Value, token\)") &&
+            !accountActionCode.Contains("VideoAccountAction.WatchLater") && !accountActionCode.Contains("GetSavedListsAsync"),
+            "startup and unknown Like only read the Like endpoint; only explicitly toggling known Like can write");
         StateTests.Verify(Regex.IsMatch(code, @"UpdateVideoAccountContext\(showTheater && !showChannelDetails \? selected : null\);") &&
             Regex.IsMatch(code, @"closingTheater = true;\s*RetireVideoAccountContext\(\);") &&
             Regex.IsMatch(windowClose, @"RetireVideoAccountContext\(\);[\s\S]*?FinishWindowCloseAsync") &&
@@ -134,13 +244,13 @@ internal static class WiringTests
             accountActionCode.Contains("ReferenceEquals(controller.SelectedAccount, context.Account)") &&
             accountActionCode.Contains("controller.ActiveLoginId == context.LoginId") &&
             accountActionCode.Contains("ReferenceEquals(playback.Selected, context.Video)") &&
-            Regex.IsMatch(accountActionCode, @"(?s)catch \(YouTubeException\).*?if \(!OwnsVideoAccountContext\(context\)\) return;.*?context.State = action switch") &&
-            accountActionCode.Contains("VideoAccountAction.Like => previous with { IsLiked = result?.IsLiked }") &&
-            accountActionCode.Contains("VideoAccountAction.WatchLater => previous with { IsInWatchLater = result?.IsInWatchLater }") &&
-            accountActionCode.Contains("|| context.Busy) return;") && accountActionCode.Contains("bool enabled = context is not null;") &&
+            Regex.IsMatch(accountActionCode, @"(?s)catch \(YouTubeException\).*?if \(!OwnsVideoAccountContext\(context\)\) return;.*?context.IsLiked = liked;") &&
+            accountActionCode.Contains("|| context.Busy) return;") && accountActionCode.Contains("button.IsEnabled = context is not null;") &&
+            accountActionCode.Contains("C<Button>(\"PlayerSaveButton\").IsEnabled = true;") && !accountActionCode.Contains("InteractivePlayer") &&
+            Regex.IsMatch(accountActionCode, @"videoAccountContext = null;\s*HideSavedListFlyout\(\);") &&
             accountActionCode.Contains("Retry checking") &&
             accountActionCode.Contains("value == true") && accountActionCode.Contains("AutomationProperties.SetItemStatus"),
-            "only the requested action changes on success or failure, and the busy guard keeps keyboard focus without accepting duplicate clicks");
+            "Like and Save belong to the chosen account and logical video independent of media readiness and Like busy state");
         StateTests.Verify(names.TryGetValue("PlayerTransportScroll", out var accountTransportScroll) && accountTransportScroll == "ScrollViewer" &&
             playerRow.Parent!.Parent == Named("PlayerTransportScroll") && Named("PlayerTransportScroll").Parent == Named("PlayerTransport") &&
             (string?)Named("PlayerTransportScroll").Attribute("HorizontalScrollMode") == "Enabled" &&
@@ -149,7 +259,7 @@ internal static class WiringTests
             code.Contains("row.Width = Math.Max(row.MinWidth, stageWidth - padding.Left - padding.Right);") &&
             code.Contains("videoAccountContext is { UserOperation: true }"),
             "extreme widths keep every transport action reachable in one native row, and an explicit account operation keeps its feedback visible");
-        Console.WriteLine("PASS: shared native Like and Watch Later controls, unknown-state retry, confirmed feedback, and playback ownership wiring.");
+        Console.WriteLine("PASS: native Like remains independent from Save, with unknown-state retry and playback ownership.");
         var share = playerRow.Elements().SingleOrDefault(e => (string?)e.Attribute("AutomationProperties.Name") == "Share video");
         StateTests.Verify(share?.Name.LocalName == "Button" && share.Attribute("Content") is null &&
             share.Elements().Any(e => e.Name.LocalName is "PathIcon" or "FontIcon" or "SymbolIcon") &&
@@ -208,7 +318,7 @@ internal static class WiringTests
         Console.WriteLine("PASS: native video share template, transport lifecycle, playback snapshot and explicit clipboard wiring.");
         StateTests.Verify(!names.ContainsKey("PlayerSettingsGear") &&
             playerRow.Elements().Select(e => (string?)e.Attribute(x + "Name")).SequenceEqual(
-                new[] { "PlayerLikeButton", "PlayerWatchLaterButton", "PlayerDownloadButton", "PlayerSpeedButton", "PlayerQualityButton", "PlayerCaptionsButton", (string?)share!.Attribute(x + "Name"), "PlayerFullscreen" }) &&
+                new[] { "PlayerLikeButton", "PlayerSaveButton", "PlayerDownloadButton", "PlayerSpeedButton", "PlayerQualityButton", "PlayerCaptionsButton", (string?)share!.Attribute(x + "Name"), "PlayerFullscreen" }) &&
             directMenus.All(entry => playerRow.Elements().Any(button => (string?)button.Attribute(x + "Name") == entry.Item1 &&
                 button.Name.LocalName == "Button" && (string?)button.Attribute("AutomationProperties.Name") == entry.Item2 &&
                 (string?)button.Attribute("ToolTipService.ToolTip") == entry.Item2 && button.Attribute("Content") is null &&
@@ -263,9 +373,9 @@ internal static class WiringTests
             code.Contains("bool interacting = openPlayerFlyouts.Count > 0 ||") &&
             Regex.IsMatch(code, @"// Escape belongs to the open menu first\.\s*if \(openPlayerFlyouts.Count > 0 \|\|") &&
             Regex.IsMatch(code, @"private void SetFullscreen\([^\r\n]+\)\s*\{[^}]*HidePlayerFlyouts\(\);") &&
-            Regex.IsMatch(code, @"boundSession = source;[\s\S]*?HidePlayerFlyouts\(retireItems: true\);") &&
+            Regex.IsMatch(code, @"boundSession = source;[\s\S]*?HidePlayerFlyouts\(retireItems: true, hideSavedLists: false\);") &&
             code.Contains("if (retireItems) flyout.Items.Clear();"),
-            "all direct flyouts suppress auto-hide and fullscreen shortcuts, and dismiss on source or presenter changes");
+            "media flyouts dismiss on source or presenter changes; the logical video's Save picker can survive native source attachment");
         Console.WriteLine("PASS: Theater caption controls, plain-text overlay and playback lifecycle wiring.");
         var close = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "PlayerCloseButton");
         var transport = Named("PlayerTransport");
@@ -718,7 +828,8 @@ internal static class WiringTests
             code.Contains("if (!ReferenceEquals(watchStatusIdentity, watchIdentity))") &&
             code.ReplaceLineEndings("\n").Contains("watchStatusIdentity = watchIdentity;\n            ResetWatchStatus();"),
             "watch status resets on account changes or sign-out, not when the same account opens Settings");
-        foreach (Match lookup in Regex.Matches(code + libraryCode + homeCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher + shareCode + accountActionCode, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
+        var savedListsCode = File.ReadAllText(Path.Combine(app, "SavedListsView.cs"));
+        foreach (Match lookup in Regex.Matches(code + libraryCode + homeCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher + shareCode + accountActionCode + savedListsCode, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
             StateTests.Verify(names.TryGetValue(lookup.Groups["name"].Value, out var type) && type == lookup.Groups["type"].Value, "typed native control lookup matches XML: " + lookup.Groups["name"].Value);
         var library = Named("HistoryList");
         StateTests.Verify(Regex.IsMatch(libraryCode, @"var progress = .*BrowseView\.Subscriptions.*video\.PercentWatched") &&
@@ -730,8 +841,9 @@ internal static class WiringTests
             "native Home is reachable through the shared browse navigation");
         StateTests.Verify(Named("LibraryNavigation").Parent is { } railScroll && railScroll.Name.LocalName == "ScrollViewer" &&
             libraryCode.Contains("railScroll.HorizontalScrollMode = compact ? ScrollMode.Enabled : ScrollMode.Disabled") &&
-            libraryCode.Contains("railScroll.HorizontalScrollBarVisibility = compact ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled"),
-            "the narrow navigation rail keeps all four destinations reachable instead of clipping trailing buttons");
+            libraryCode.Contains("railScroll.HorizontalScrollBarVisibility = compact ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled") &&
+            libraryCode.Contains("railScroll.VerticalScrollMode = compact ? ScrollMode.Disabled : ScrollMode.Enabled"),
+            "narrow and short windows keep all destinations reachable instead of clipping trailing buttons");
         var home = Named("HomeShelvesList");
         var homeRows = home.Descendants().SingleOrDefault(e => e.Name.LocalName == "ItemsRepeater");
         StateTests.Verify(home.Name.LocalName == "ScrollView" &&
@@ -749,7 +861,7 @@ internal static class WiringTests
             (string?)home.Attribute("Grid.Row") == (string?)library.Attribute("Grid.Row") &&
             (string?)home.Attribute("Visibility") == "Collapsed" &&
             code.Contains("C<ScrollView>(\"HomeShelvesList\").Visibility = ToVisibility(home && !search.Active)") &&
-            code.Contains("C<GridView>(\"HistoryList\").Visibility = ToVisibility(!home && !search.Active)"),
+            code.Contains("C<GridView>(\"HistoryList\").Visibility = ToVisibility(videoGrid && !search.Active)"),
             "Home and the flat feed are mutually exclusive in the same finite viewport below shared feed status");
         StateTests.Verify(Named("BrowseSearch").Parent == Named("BrowseHeader") &&
             Named("ViewHeading").Ancestors().Contains(Named("BrowseHeader")) &&
@@ -839,7 +951,7 @@ internal static class WiringTests
             code.Contains("avatarRequest?.Cancel()"), "the account picture starts hidden and follows the selected identity without stale completions");
         StateTests.Verify(!names.ContainsKey("LoadMoreButton") && libraryCode.Contains("WireFeedPaging(feed)") &&
             Named("FeedRetryButton").Ancestors().Any(e => e.Parent == library && e.Name.LocalName == "GridView.Footer") &&
-            code.Contains("ToVisibility(!home && controller.AppendFailed)"),
+            code.Contains("ToVisibility(videoGrid && controller.AppendFailed)"),
             "Subscriptions and History page automatically through their grid and show a footer action only when paging is paused");
         StateTests.Verify(Named("FeedStatus").Ancestors().Contains(Named("LibraryContent")) && (string?)Named("ShellStatus").Attribute("Visibility") == "Collapsed", "feed feedback is inline and the shell has no permanent status footer");
         StateTests.Verify(library.Name.LocalName == "GridView" && library.Descendants().Any(e =>

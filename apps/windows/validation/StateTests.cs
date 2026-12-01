@@ -304,6 +304,18 @@ internal sealed class TestApi : IYouTubeApi
     public Task<bool?> GetVideoAccountValueAsync(YouTubeSession session, YouTubeAccount account, string videoId, VideoAccountAction action, CancellationToken token) => VideoAccountValue(account, videoId, action, token);
     public Func<YouTubeAccount, string, VideoAccountAction, bool, CancellationToken, Task> WriteVideoAccount = (_, _, _, _, _) => throw new InvalidOperationException("Unexpected video account action");
     public Task SetVideoAccountActionAsync(YouTubeSession session, YouTubeAccount account, string videoId, VideoAccountAction action, bool enabled, CancellationToken token) => WriteVideoAccount(account, videoId, action, enabled, token);
+    public Func<YouTubeAccount, string, CancellationToken, Task<IReadOnlyList<SavedList>>> SavedLists = (_, _, _) => throw new InvalidOperationException("Unexpected saved lists lookup");
+    public Task<IReadOnlyList<SavedList>> GetSavedListsAsync(YouTubeSession session, YouTubeAccount account, string videoId, CancellationToken token) => SavedLists(account, videoId, token);
+    public Func<YouTubeAccount, string, string, bool, CancellationToken, Task> WriteSavedList = (_, _, _, _, _) => throw new InvalidOperationException("Unexpected saved list membership write");
+    public Task SetSavedListMembershipAsync(YouTubeSession session, YouTubeAccount account, string videoId, string listId, bool enabled, CancellationToken token) => WriteSavedList(account, videoId, listId, enabled, token);
+    public Func<YouTubeAccount, string, string, SavedListVisibility, CancellationToken, Task<string>> CreateSavedList = (_, _, _, _, _) => throw new InvalidOperationException("Unexpected saved list creation");
+    public Task<string> CreateSavedListAsync(YouTubeSession session, YouTubeAccount account, string videoId, string title, SavedListVisibility visibility, CancellationToken token) => CreateSavedList(account, videoId, title, visibility, token);
+    public Func<YouTubeAccount, string?, CancellationToken, Task<HistoryPage>> LikedVideos = (_, _, _) => throw new InvalidOperationException("Unexpected Likes lookup");
+    public Task<HistoryPage> GetLikedVideosAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => LikedVideos(account, continuation, token);
+    public Func<YouTubeAccount, string?, CancellationToken, Task<SavedListsPage>> SavedListIndex = (_, _, _) => throw new InvalidOperationException("Unexpected Saved Lists lookup");
+    public Task<SavedListsPage> GetSavedListsPageAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => SavedListIndex(account, continuation, token);
+    public Func<YouTubeAccount, SavedListSummary, string?, CancellationToken, Task<HistoryPage>> SavedListVideos = (_, _, _, _) => throw new InvalidOperationException("Unexpected list videos lookup");
+    public Task<HistoryPage> GetSavedListVideosAsync(YouTubeSession session, YouTubeAccount account, SavedListSummary list, string? continuation, CancellationToken token) => SavedListVideos(account, list, continuation, token);
     public Func<YouTubeAccount, string?, Task<HomePage>> Home = (_, _) => Task.FromResult(new HomePage([], null, null));
     public Func<YouTubeSession, YouTubeAccount, string?, CancellationToken, Task<HomePage>>? HomeBySession;
     public Task<HomePage> GetHomeAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => HomeBySession?.Invoke(session, account, continuation, token) ?? Home(account, continuation);

@@ -40,6 +40,12 @@ internal interface IYouTubeApi
     Task<VideoAccountState> GetVideoAccountStateAsync(YouTubeSession session, YouTubeAccount account, string videoId, CancellationToken cancellationToken);
     Task<bool?> GetVideoAccountValueAsync(YouTubeSession session, YouTubeAccount account, string videoId, VideoAccountAction action, CancellationToken cancellationToken);
     Task SetVideoAccountActionAsync(YouTubeSession session, YouTubeAccount account, string videoId, VideoAccountAction action, bool enabled, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SavedList>> GetSavedListsAsync(YouTubeSession session, YouTubeAccount account, string videoId, CancellationToken cancellationToken);
+    Task SetSavedListMembershipAsync(YouTubeSession session, YouTubeAccount account, string videoId, string listId, bool enabled, CancellationToken cancellationToken);
+    Task<string> CreateSavedListAsync(YouTubeSession session, YouTubeAccount account, string videoId, string title, SavedListVisibility visibility, CancellationToken cancellationToken);
+    Task<HistoryPage> GetLikedVideosAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken cancellationToken);
+    Task<SavedListsPage> GetSavedListsPageAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken cancellationToken);
+    Task<HistoryPage> GetSavedListVideosAsync(YouTubeSession session, YouTubeAccount account, SavedListSummary list, string? continuation, CancellationToken cancellationToken);
     Task<HomePage> GetHomeAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken cancellationToken);
     Task<YouTubeClient.WatchRecord> RecordWatchStartAsync(YouTubeSession session, YouTubeAccount account, string videoId, TimeSpan duration, TimeSpan position, CancellationToken cancellationToken);
     Task RecordWatchProgressAsync(YouTubeSession session, YouTubeAccount account, YouTubeClient.WatchRecord record, TimeSpan start, TimeSpan end, CancellationToken cancellationToken);
@@ -71,13 +77,17 @@ internal sealed partial class SessionController
     public IReadOnlyList<YouTubeAccount> Accounts { get; private set; } = [];
     public YouTubeAccount? SelectedAccount { get; private set; }
     public IReadOnlyList<HistoryVideo> Videos { get; private set; } = [];
+    public IReadOnlyList<SavedListSummary> SavedLists { get; private set; } = [];
+    public SavedListSummary? SelectedSavedList { get; private set; }
+    private (string? Cursor, string[] Consumed, bool AppendFailed, string Status) savedListIndex;
     public IReadOnlyList<SubscribedChannel> Channels { get; private set; } = [];
     public SubscribedChannel? SelectedSubscriptionChannel { get; private set; }
     public IReadOnlyList<HomeShelf> HomeShelves { get; private set; } = [];
     public bool Appending { get; private set; }
     public bool AppendFailed { get; private set; }
     public BrowseView View { get; private set; } = BrowseView.Home;
-    public bool CanPlayFeed => Phase == SessionPhase.SignedIn && View != BrowseView.Settings && (!Busy || Appending);
+    public bool CanPlayFeed => Phase == SessionPhase.SignedIn && View != BrowseView.Settings &&
+        (View != BrowseView.SavedLists || SelectedSavedList is not null) && (!Busy || Appending);
     public async Task NavigateAsync(BrowseView view)
     {
         if (Phase != SessionPhase.SignedIn || View == view) return;
@@ -257,6 +267,7 @@ internal sealed partial class SessionController
         subscriptionProgress = null;
         resumeLookup = null;
         Channels = []; HomeShelves = []; SelectedSubscriptionChannel = null;
+        SavedLists = []; SelectedSavedList = null; savedListIndex = default;
         ClearVideoPage();
     }
     private void ClearVideoPage()
@@ -336,6 +347,33 @@ internal sealed partial class SessionController
         return FetchHistoryAsync(account, append: false, switching: false, changingSubscription: true, subscriptionChoice: channel);
     }
 
+    public async Task SelectSavedListAsync(SavedListSummary? list)
+    {
+        if (View != BrowseView.SavedLists || Phase != SessionPhase.SignedIn || SelectedAccount is not { } account ||
+            ReferenceEquals(list, SelectedSavedList) || (list is not null && !SavedLists.Any(row => ReferenceEquals(row, list)))) return;
+
+        var op = epoch.Begin();
+        if (!epoch.Commit(op.Id, () =>
+        {
+            if (SelectedSavedList is null)
+                savedListIndex = (Continuation, consumedCursors.ToArray(), AppendFailed, Busy ? "" : Status);
+            SelectedSavedList = list;
+            ClearVideoPage();
+            if (list is null)
+            {
+                Continuation = savedListIndex.Cursor;
+                consumedCursors.UnionWith(savedListIndex.Consumed);
+                AppendFailed = savedListIndex.AppendFailed;
+                Status = savedListIndex.Status;
+                savedListIndex = default;
+                Busy = false;
+                Changed?.Invoke();
+            }
+        }) || list is null) return;
+        try { await FetchHistoryAsync(account, append: false, switching: false, restoring: op); }
+        finally { Finish(op.Id); }
+    }
+
     private async Task FetchHistoryAsync(YouTubeAccount account, bool append, bool switching,
         (long Id, CancellationToken Token)? restoring = null, bool changingSubscription = false, SubscribedChannel? subscriptionChoice = null,
         bool propagateRestoreFailure = false, Action<SubscriptionFeedRefresh>? onSubscriptionsReconciled = null)
@@ -344,6 +382,7 @@ internal sealed partial class SessionController
         YouTubeSession? captured = null;
         string? continuation = null;
         SubscribedChannel? channel = null;
+        SavedListSummary? savedList = null;
         IReadOnlyDictionary<string, int>? progress = null;
         var view = View;
         epoch.Commit(op.Id, () =>
@@ -366,6 +405,7 @@ internal sealed partial class SessionController
                 ClearVideoPage();
             }
             channel = SelectedSubscriptionChannel;
+            savedList = SelectedSavedList;
             continuation = append ? Continuation : null;
             if (view == BrowseView.Subscriptions)
             {
@@ -376,7 +416,11 @@ internal sealed partial class SessionController
                 }
                 progress = subscriptionProgress;
             }
-            var label = view switch { BrowseView.Home => "Home videos", BrowseView.Subscriptions => "subscriptions", _ => "history" };
+            var label = view switch
+            {
+                BrowseView.Home => "Home videos", BrowseView.Subscriptions => "subscriptions", BrowseView.Likes => "liked videos",
+                BrowseView.SavedLists => savedList is null ? "saved lists" : "saved videos", _ => "history"
+            };
             Appending = append;
             Busy = true; Status = append ? $"Loading more {label}…" : $"Loading {label}…"; Changed?.Invoke();
         });
@@ -446,12 +490,37 @@ internal sealed partial class SessionController
                 });
                 return;
             }
-            var page = await api.GetHistoryAsync(captured, account, continuation, op.Token);
+            if (view == BrowseView.SavedLists && savedList is null)
+            {
+                var lists = await api.GetSavedListsPageAsync(captured, account, continuation, op.Token);
+                epoch.Commit(op.Id, () =>
+                {
+                    var before = append ? SavedLists : [];
+                    var seen = before.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
+                    var fresh = lists.Lists.Where(row => seen.Add(row.Id)).ToArray();
+                    if (!append || fresh.Length > 0) SavedLists = before.Concat(fresh).ToArray();
+                    var stopped = SetContinuation(continuation, lists.Continuation, fresh.Length > 0);
+                    Status = stopped ? "YouTube repeated a saved lists page. Refresh to try again." : lists.Message ??
+                        (SavedLists.Count == 0 ? "No saved lists were returned for this account." : "");
+                });
+                return;
+            }
+            var page = view switch
+            {
+                BrowseView.Likes => await api.GetLikedVideosAsync(captured, account, continuation, op.Token),
+                BrowseView.SavedLists when savedList is not null => await api.GetSavedListVideosAsync(captured, account, savedList, continuation, op.Token),
+                _ => await api.GetHistoryAsync(captured, account, continuation, op.Token)
+            };
             epoch.Commit(op.Id, () =>
             {
                 var added = UpdateVideos(page.Videos, append);
                 var stopped = SetContinuation(continuation, page.Continuation, added);
-                Status = stopped ? "YouTube repeated a history page. Refresh to try again." : page.Message ?? (Videos.Count == 0 ? "No history cards were returned for this account." : "");
+                Status = stopped ? "YouTube repeated a video page. Refresh to try again." : page.Message ?? (Videos.Count > 0 ? "" : view switch
+                {
+                    BrowseView.Likes => "No liked videos were returned for this account.",
+                    BrowseView.SavedLists => "No videos were returned for this saved list.",
+                    _ => "No history cards were returned for this account."
+                });
             });
         }
         catch (Exception error) when (!propagateRestoreFailure)
