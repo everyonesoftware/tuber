@@ -132,6 +132,7 @@ internal sealed partial class MainWindow : Window
         WirePlayerOverlay();
         WirePlaybackProgress();
         WirePlaybackDownload();
+        WireVideoShare();
         WireDownloads();
         C<Button>("PlayerCloseButton").Click += async (_, _) => await CloseVideoAsync();
         C<Button>("PlayerRetryButton").Click += async (_, _) => { if (!closingTheater && !playerFlyoutsClosing) { SyncPlaybackContext(); await playback.RetryAsync(); } };
@@ -1075,7 +1076,7 @@ internal sealed partial class MainWindow : Window
         if (closed) return;
         var overlay = C<Grid>("PlayerOverlay");
         if (overlay.Visibility != Visibility.Visible) return;
-        bool interacting = openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || downloadPicking || seekPointer is not null ||
+        bool interacting = openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || playerShareOpen || downloadPicking || seekPointer is not null ||
             volumeHovered || volumePointer is not null;
         if (!interacting && root.XamlRoot is { } xamlRoot &&
             FocusManager.GetFocusedElement(xamlRoot) is Control { FocusState: FocusState.Keyboard } focused)
@@ -1155,7 +1156,7 @@ internal sealed partial class MainWindow : Window
         shortcut.Invoked += (_, args) =>
         {
             // Escape belongs to the open menu first.
-            if (openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || downloadPicking || (!fullscreen && (!toggle || InteractivePlayer is null))) return;
+            if (openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || playerShareOpen || downloadPicking || (!fullscreen && (!toggle || InteractivePlayer is null))) return;
             ToggleFullscreen();
             args.Handled = true;
         };
@@ -1391,6 +1392,7 @@ internal sealed partial class MainWindow : Window
         C<Button>("PlayerSpeedButton").IsEnabled = enabled;
         C<Button>("PlayerQualityButton").IsEnabled = enabled;
         C<Button>("PlayerCaptionsButton").IsEnabled = enabled;
+        C<Button>("PlayerShareButton").IsEnabled = enabled;
         C<Slider>("PlayerVolume").IsEnabled = enabled;
         C<Button>("PlayerFullscreen").IsEnabled = enabled || fullscreen;
         updatingTransport = true;
@@ -1526,6 +1528,7 @@ internal sealed partial class MainWindow : Window
         C<Button>("PlayerSpeedButton").IsEnabled = false;
         C<Button>("PlayerQualityButton").IsEnabled = false;
         C<Button>("PlayerCaptionsButton").IsEnabled = false;
+        C<Button>("PlayerShareButton").IsEnabled = false;
         RetireCaptionsForClose();
         if (drainingWindowWatch) { args.Cancel = true; return; }
         var transfer = downloadTransfer;
@@ -1635,6 +1638,7 @@ internal sealed partial class MainWindow : Window
 
     private void HidePlayerFlyouts(bool retireItems = false)
     {
+        PlayerShareFlyout.Hide();
         Hide(PlayerFlyout("PlayerSpeedButton"));
         Hide(PlayerFlyout("PlayerQualityButton"));
         Hide(PlayerFlyout("PlayerCaptionsButton"));

@@ -19,6 +19,30 @@
       <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
     </Style>
 
+    <DataTemplate x:Key="PlayerShareTemplate">
+      <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Share video">
+        <StackPanel Padding="8,4" Spacing="6">
+          <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Share video" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <Button x:Name="ShareClose" Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="6" ToolTipService.ToolTip="Close share menu" AutomationProperties.Name="Close share menu"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
+          </Grid>
+          <TextBlock Text="YouTube link" FontSize="12"/>
+          <Grid>
+            <TextBox x:Name="ShareUrl" IsReadOnly="True" TextWrapping="Wrap" Padding="9,7,44,7" AutomationProperties.Name="YouTube link"/>
+            <Button x:Name="ShareCopy" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0" Padding="6,3" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Copy URL" AutomationProperties.Name="Copy link"><FontIcon Glyph="&#xE8C8;" FontSize="16"/></Button>
+          </Grid>
+          <Border Height="1" Background="#536358" Margin="0,4,0,0"/>
+          <Grid ColumnSpacing="6">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <CheckBox x:Name="ShareIncludePosition" Content="Include playback position"/>
+            <TextBlock x:Name="SharePosition" Grid.Column="1" VerticalAlignment="Center"/>
+          </Grid>
+          <CheckBox x:Name="ShareShortLink" Content="Use short link"/>
+          <TextBlock x:Name="ShareFeedback" MinHeight="18" FontSize="12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+      </ScrollViewer>
+    </DataTemplate>
     <Style x:Key="AccountSwitcherPresenter" TargetType="FlyoutPresenter" BasedOn="{StaticResource DownloadFormatsPresenter}">
       <Setter Property="Background" Value="#252d27"/><Setter Property="BorderBrush" Value="#4d5b50"/>
     </Style>
@@ -415,6 +439,10 @@
                             Background="{ThemeResource SliderTrackValueFill}" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                   </Grid>
                   <Button.Flyout><MenuFlyout Placement="TopEdgeAlignedRight"/></Button.Flyout>
+                </Button>
+                <Button x:Name="PlayerShareButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Share video" AutomationProperties.Name="Share video">
+                  <FontIcon Glyph="&#xE72D;" FontSize="18"/>
+                  <Button.Flyout><Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterStyle="{StaticResource DownloadFormatsPresenter}"/></Button.Flyout>
                 </Button>
                 <Button x:Name="PlayerFullscreen" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Fullscreen" AutomationProperties.Name="Fullscreen"><FontIcon Glyph="&#xE740;" FontSize="18"/></Button>
               </StackPanel>
