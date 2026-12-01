@@ -82,6 +82,54 @@ public sealed class SavedListsBrowseTests
     }
 
     [Fact]
+    public async Task LikesRefreshDistinguishesConfirmedEmptyFromUnsupportedResponses()
+    {
+        using var transport = TvTransport(
+            Playlist("LL", """{"playlistVideoRenderer":{"videoId":"abcdefghijk","title":{"simpleText":"Previous like"}}}"""),
+            "{privateMarker",
+            Surface("""{"twoColumnRenderer":{"leftColumn":{"privateMarker":true},"rightColumn":{"privateMarker":true}}}"""),
+            Playlist("LL", """{"playlistVideoRenderer":{"title":{"simpleText":"privateMarker"}}}"""),
+            Playlist("LL", ""));
+        using var http = new HttpClient(transport);
+        var client = new YouTubeClient(http);
+        Assert.Equal(FirstVideo, Assert.Single((await client.GetLikedVideosAsync(Session, Brand)).Videos).VideoId);
+        foreach (var diagnostic in new[] { "LK-R", "LK-C/F:o/T:o/S:o/W:o/Q:o", "LK-I/F:o/T:o/S:o/W:o/Q:o/P:o/V:a" })
+        {
+            var error = await Assert.ThrowsAsync<YouTubeException>(() => client.GetLikedVideosAsync(Session, Brand));
+            Assert.Equal("invalid_response", error.Code);
+            Assert.Equal("YouTube returned an unsupported response. Likes diagnostic: " + diagnostic, error.Message);
+            Assert.Null(error.InnerException);
+        }
+        var empty = await client.GetLikedVideosAsync(Session, Brand);
+        Assert.Empty(empty.Videos);
+        Assert.Null(empty.Continuation);
+        Assert.Equal("No liked videos were returned.", empty.Message);
+        Assert.Equal(7, transport.Requests.Count);
+        foreach (var request in transport.Requests.Skip(2))
+        {
+            using var payload = AssertBrowse(request, Brand);
+            Assert.Equal("VLLL", payload.RootElement.GetProperty("browseId").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task InitialLikesDoesNotAcceptUnrecognizedRowsJustBecauseACursorExists()
+    {
+        const string continuation = """{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"fixture-next"}}}}""";
+        using var transport = TvTransport(Grid("""{"unknownRenderer":{"privateMarker":true}},""" + continuation), Grid(continuation));
+        using var http = new HttpClient(transport);
+        var client = new YouTubeClient(http);
+        var error = await Assert.ThrowsAsync<YouTubeException>(() => client.GetLikedVideosAsync(Session, Brand));
+        Assert.Equal("invalid_response", error.Code);
+        Assert.Equal("YouTube returned an unsupported response. Likes diagnostic: LK-I/F:o/T:o/S:o/G:o/GI:a", error.Message);
+        var next = await client.GetLikedVideosAsync(Session, Brand);
+        Assert.Empty(next.Videos);
+        Assert.NotNull(next.Continuation);
+        Assert.Null(next.Message);
+        Assert.Equal(4, transport.Requests.Count);
+    }
+
+    [Fact]
     public async Task RejectsPlaylistResponseThatExplicitlyNamesADifferentTarget()
     {
         using var transport = TvTransport(Playlist(Public, ""));

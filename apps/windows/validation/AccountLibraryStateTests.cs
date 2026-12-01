@@ -13,6 +13,9 @@ internal static class AccountLibraryStateTests
         var calls = new List<string>();
         var hold = new TaskCompletionSource<HistoryPage>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool held = false, failAppend = true;
+        HistoryPage? refreshedLikes = null;
+        const string likesDiagnostic = "YouTube returned an unsupported response. Likes diagnostic: LK-C/F:o/T:o/S:o/W:o/Q:o";
+        bool failRefresh = false;
         var api = new TestApi
         {
             LikedVideos = (account, cursor, _) =>
@@ -20,6 +23,8 @@ internal static class AccountLibraryStateTests
                 Verify(ReferenceEquals(account, TestApi.B), "Likes uses the selected brand");
                 calls.Add("likes:" + cursor);
                 if (cursor is not null && failAppend) throw new YouTubeException("request_failed", "Fixture failure.");
+                if (cursor is null && failRefresh) throw new YouTubeException("invalid_response", likesDiagnostic);
+                if (cursor is null && refreshedLikes is not null) return Task.FromResult(refreshedLikes);
                 return Task.FromResult(cursor is null ? new HistoryPage([a], "liked-2", null) : new HistoryPage([a, b], "liked-2", null));
             },
             SavedListIndex = (account, cursor, _) =>
@@ -40,11 +45,21 @@ internal static class AccountLibraryStateTests
         await view.SelectAccountAsync(TestApi.B);
         await view.NavigateAsync(BrowseView.Likes);
         Verify(view.CanPlayFeed && view.Videos.SequenceEqual([a]) && view.Continuation == "liked-2" && calls.SequenceEqual(["likes:"]), "Likes loads real fixtures into the shared playable grid");
+        failRefresh = true;
+        await view.LoadHistoryAsync(append: false);
+        Verify(view.Status == likesDiagnostic && view.Videos.SequenceEqual([a]) && view.Continuation == "liked-2", "unsupported Likes refresh shows a safe code and retains the prior cards and cursor");
+        failRefresh = false;
         await view.LoadHistoryAsync(append: true);
         Verify(view.AppendFailed && view.Videos.SequenceEqual([a]) && view.Continuation == "liked-2", "failed liked-video append preserves prior cards and cursor for retry");
         failAppend = false;
         await view.LoadHistoryAsync(append: true);
         Verify(!view.AppendFailed && view.Videos.SequenceEqual([a, b]) && view.Continuation is null, "Likes appends unique cards and retires cyclic cursor");
+
+        await view.LoadHistoryAsync(append: false);
+        Verify(view.Continuation == "liked-2", "successful nonempty Likes refresh restores a pageable snapshot");
+        refreshedLikes = new([], null, "No liked videos were returned.");
+        await view.LoadHistoryAsync(append: false);
+        Verify(view.Status == refreshedLikes.Message && view.Videos.Count == 0 && view.Continuation is null, "confirmed empty Likes refresh clears the old cards and cursor");
 
         await view.NavigateAsync(BrowseView.SavedLists);
         Verify(view.SavedLists.SequenceEqual([first]) && view.Videos.Count == 0 && !view.CanPlayFeed, "Saved Lists opens a non-playable index without fetching videos");

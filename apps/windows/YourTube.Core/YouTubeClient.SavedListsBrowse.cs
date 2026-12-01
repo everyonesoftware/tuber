@@ -404,17 +404,87 @@ public sealed partial class YouTubeClient
         if (requireSavedList && !IsLibrarySavedListId(playlistId)) throw InvalidArgument();
         var browseId = "VL" + playlistId;
         var cursor = ResolveLibraryCursor(account, browseId, continuation);
-        var response = await BrowseLibraryAsync(session, account, browseId, cursor, ct);
-        var (rows, next) = cursor is null ? InitialLibraryBody(response, playlistId) : ContinuedLibraryBody(response, playlistId);
-        var videos = new List<HistoryVideo>();
-        foreach (var item in rows.EnumerateArray())
-            if (ReadLibraryVideo(item, playlistId!) is { } video) videos.Add(video);
+        JsonElement response = default, rows = default;
+        var stage = "R";
+        try
+        {
+            response = await BrowseLibraryAsync(session, account, browseId, cursor, ct);
+            stage = "C";
+            var body = cursor is null ? InitialLibraryBody(response, playlistId) : ContinuedLibraryBody(response, playlistId);
+            rows = body.Rows;
+            var next = body.Cursor;
+            stage = "I";
+            var videos = new List<HistoryVideo>();
+            foreach (var item in rows.EnumerateArray())
+                if (ReadLibraryVideo(item, playlistId!) is { } video) videos.Add(video);
 
-        if (videos.Count == 0 && rows.GetArrayLength() != 0 && next is null && !rows.EnumerateArray().All(IsUnavailableLibraryVideo)) throw Invalid();
-        ct.ThrowIfCancellationRequested();
-        return new HistoryPage(videos, IssueLibraryCursor(account, browseId, next), videos.Count != 0 || next is not null ? null : requireSavedList
-            ? "No videos were returned for this saved list." : "No liked videos were returned.");
+            if (videos.Count == 0 && rows.GetArrayLength() != 0 && next is null && !rows.EnumerateArray().All(IsUnavailableLibraryVideo)) throw Invalid();
+            if (!requireSavedList && cursor is null && videos.Count == 0 && next is not null &&
+                !rows.EnumerateArray().All(row => LibraryField(row, "continuationItemRenderer").ValueKind == JsonValueKind.Object ||
+                    IsUnavailableLibraryVideo(row))) throw Invalid();
+            ct.ThrowIfCancellationRequested();
+            return new HistoryPage(videos, IssueLibraryCursor(account, browseId, next), videos.Count != 0 || next is not null ? null : requireSavedList
+                ? "No videos were returned for this saved list." : "No liked videos were returned.");
+        }
+        catch (Exception error) when (!requireSavedList && cursor is null && !ct.IsCancellationRequested &&
+            error is (YouTubeException { Code: "invalid_response" } or JsonException or InvalidOperationException))
+        {
+            throw LikesBrowseFailure(stage, response, rows);
+        }
     }, ct);
+
+    private static YouTubeException LikesBrowseFailure(string stage, JsonElement response, JsonElement rows)
+    {
+        // Only fixed paths and JSON kinds; no titles, arbitrary keys, or provider values.
+        var parts = new List<string> { "LK-" + stage };
+        void Add(string label, JsonElement value)
+        {
+            if (value.ValueKind == JsonValueKind.Undefined) return;
+            parts.Add(label + ":" + (value.ValueKind switch
+            {
+                JsonValueKind.Object => "o",
+                JsonValueKind.Array => "a",
+                JsonValueKind.Null => "n",
+                _ => "v"
+            }));
+        }
+
+        var contents = At(response, "contents");
+        var tv = At(contents, "tvBrowseRenderer", "content");
+        var surface = At(tv, "tvSurfaceContentRenderer", "content");
+        var columns = At(surface, "twoColumnRenderer");
+        var right = At(columns, "rightColumn");
+        var playlist = At(right, "playlistVideoListRenderer");
+        var grid = At(surface, "gridRenderer");
+        var section = At(surface, "sectionListRenderer");
+        Add("F", contents);
+        Add("T", tv);
+        Add("N", At(tv, "tvSecondaryNavRenderer"));
+        Add("S", surface);
+        Add("W", columns);
+        Add("Q", right);
+        Add("P", playlist);
+        Add("V", At(playlist, "contents"));
+        Add("G", grid);
+        Add("GI", At(grid, "items"));
+        Add("L", section);
+        Add("LI", At(section, "contents"));
+        Add("K", At(response, "continuationContents"));
+        foreach (var (label, container) in new[] { ("T", tv), ("S", surface), ("Q", right) })
+        {
+            Add(label + "M", At(container, "messageRenderer"));
+            Add(label + "B", At(container, "backgroundPromoRenderer"));
+        }
+        if (rows.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var (key, label) in new[] { ("messageRenderer", "IM"), ("backgroundPromoRenderer", "IB") })
+            {
+                Add(label, rows.EnumerateArray().Take(4).Select(row => At(row, key))
+                    .FirstOrDefault(value => value.ValueKind != JsonValueKind.Undefined));
+            }
+        }
+        return new YouTubeException("invalid_response", "YouTube returned an unsupported response. Likes diagnostic: " + string.Join('/', parts));
+    }
 
     private static bool IsUnavailableLibraryVideo(JsonElement item) =>
         new[] { "playlistVideoRenderer", "tileRenderer", "gridVideoRenderer", "videoRenderer" }.Any(key =>
