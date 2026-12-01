@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YourTube — Account switching</title>
+<style>
+:root{color-scheme:dark;--canvas:#131815;--window:#1c211f;--panel:#252c27;--line:#374239;--text:#edf0e9;--muted:#b1bcb2;--accent:#c0d7ae;--ink:#172019}
+*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--text);font:14px/1.45 'Segoe UI',system-ui,sans-serif}button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:disabled{cursor:default}[hidden]{display:none!important}
+svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.icons{position:absolute;width:0;height:0}
+.board{max-width:1140px;margin:auto;padding:23px 24px}.study{display:flex;justify-content:space-between;align-items:end;gap:6px 24px;flex-wrap:wrap;margin-bottom:16px}.eyebrow{color:var(--accent);font-size:10px;text-transform:uppercase;letter-spacing:.15em;font-weight:700}.study h1{font-size:26px;line-height:1.2;margin:4px 0 0;letter-spacing:-.02em}.sample{color:var(--muted);font-size:12px;margin:0 0 2px}
+.window{background:var(--window);border:1px solid #4a554d;border-radius:10px;box-shadow:0 18px 45px #0004;overflow:hidden}.titlebar{height:41px;display:flex;align-items:center;gap:9px;padding:0 15px;border-bottom:1px solid #313a34;font-weight:700}.brand{display:grid;place-items:center;width:27px;height:26px;border-radius:6px;background:var(--accent);color:var(--ink)}.brand svg{width:14px}.caption-buttons{margin-left:auto;display:flex;gap:20px;color:var(--muted)}.caption-buttons svg{width:11px}
+.workspace{min-height:482px;display:grid;grid-template-columns:166px minmax(0,1fr)}.rail{border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:4px}.rail button,.rail span{display:flex;align-items:center;gap:9px;padding:0 10px;min-height:37px;border:0;border-radius:6px;background:transparent;text-align:left}.rail [aria-current]{background:#303e32;color:#e1ecd9;font-weight:600}.rail button:hover{background:#354338}.rail span{color:var(--muted)}
+.content{min-width:0;padding:20px 22px 24px}.feed-header h2{font-size:27px;letter-spacing:-.025em;line-height:1.15;margin:0}.feed-header p{margin:5px 0 17px;color:var(--muted);font-size:13px}.feed{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.feed article{min-width:0;background:#232b25;border:1px solid #333f36;border-radius:8px;overflow:hidden}.feed img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#313d33}.video-copy{padding:11px 12px 13px}.video-copy h2{font-size:13px;line-height:1.35;margin:0;font-weight:650}.video-copy p{margin:4px 0 0;color:var(--muted);font-size:12px}
+.footer{position:relative;border-top:1px solid #323c35;background:#1e2520;padding:7px 10px;display:flex;align-items:center;min-height:54px}.launcher{display:flex;align-items:center;gap:8px;min-height:37px;border:1px solid #435146;border-radius:6px;padding:4px 9px 4px 6px;background:#2b352d;font-weight:600}.launcher:hover,.launcher[aria-expanded=true]{background:#364638}.launcher svg{width:13px;margin-left:3px}.avatar{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;font-size:12px;font-weight:700;color:#202923;background:#c0d7ae}.launcher .avatar{width:26px;height:26px;font-size:10px}.avatar.studio{background:#dbbc9a}.avatar.family{background:#b9cae4}
+.picker{position:absolute;z-index:1;bottom:calc(100% + 4px);left:10px;width:min(338px,calc(100% - 20px));padding:8px;border:1px solid #4d5b50;border-radius:9px;background:#252d27;box-shadow:0 10px 30px #0009}.picker h2{margin:5px 9px 7px;font-size:14px;font-weight:650}.account-list{display:grid;gap:3px}.row{display:flex;align-items:center;width:100%;gap:9px;padding:7px 8px;min-height:53px;text-align:left;background:transparent;border:1px solid transparent;border-radius:6px}.row:hover,.add:hover{background:#354138}.row[aria-current=true]{background:#344337;border-color:#465b48}.identity{flex:1;min-width:0}.identity strong,.identity small{display:block;overflow-wrap:anywhere}.identity strong{font-size:13px}.identity small{color:var(--muted);font-size:11px;margin-top:1px}.active{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;background:#26362a;border:1px solid #506650;border-radius:4px;color:#d2e7c8;font-size:11px;font-weight:600}.active svg{width:12px;height:12px}.divider{border:0;border-top:1px solid #3c483e;margin:7px 0 4px}.add{display:flex;align-items:center;gap:9px;width:100%;min-height:36px;padding:5px 8px;background:transparent;border:0;border-radius:6px;text-align:left;color:#deedda}.add svg{color:var(--accent)}
+.note{margin:13px 0 0;color:var(--muted);font-size:12px}.note strong{color:var(--text)}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+dialog{width:min(420px,calc(100% - 32px));color:var(--text);background:var(--panel);border:1px solid #4d5b50;border-radius:9px;padding:20px;box-shadow:0 12px 40px #0008}dialog::backdrop{background:#090d0ab3}dialog h2{font-size:18px;margin:0}dialog p{color:var(--muted);margin:7px 0 17px}.actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}.actions button{min-height:36px;padding:5px 11px;border:1px solid #506052;border-radius:6px;background:#333f35}.actions button:hover{filter:brightness(1.16)}.actions .primary{background:var(--accent);border-color:var(--accent);color:var(--ink);font-weight:650}
+@media(max-width:790px){.board{padding:16px 14px}.workspace{grid-template-columns:140px minmax(0,1fr)}.content{padding:19px 15px}.feed{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:570px){.board{padding:12px 9px}.study{margin-bottom:11px}.study h1{font-size:23px}.workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;min-height:437px}.rail{flex-direction:row;flex-wrap:wrap;gap:2px;padding:5px;border:0;border-bottom:1px solid var(--line)}.rail button,.rail span{padding:0 4px;min-height:29px;font-size:11px}.rail svg{display:none}.content{padding:12px}.feed{gap:7px}.video-copy{padding:6px 7px}.video-copy h2{font-size:12px}.video-copy p{font-size:11px}.feed-header h2{font-size:23px}.feed-header p{margin-bottom:10px}}
+.account-line{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 34px;align-items:center;border:1px solid transparent;border-radius:6px}.account-line:has([aria-current=true]){background:#344337;border-color:#465b48}.account-line .row[aria-current=true]{background:transparent;border-color:transparent}.account-line .row:hover,.account-line .more:hover,.more[aria-expanded=true]{background:#404e42}.more{width:32px;height:34px;border:0;border-radius:5px;background:transparent;display:grid;place-items:center}.more svg{width:16px}.account-actions{position:absolute;z-index:2;right:2px;top:calc(50% + 18px);padding:4px;background:#2c352e;border:1px solid #506052;border-radius:6px;box-shadow:0 5px 15px #0008}.account-actions button{display:flex;align-items:center;gap:8px;border:0;border-radius:4px;background:transparent;padding:6px 10px;min-width:110px;text-align:left;white-space:nowrap}.account-actions button:hover{background:#404e42}.account-actions svg{width:15px}.actions .danger{background:#efd0c8;border-color:#efd0c8;color:#36221d;font-weight:650}.signed-out{min-height:258px;display:grid;align-content:center;justify-items:start}.signed-out h2{font-size:26px;margin:0}.signed-out p{color:var(--muted);margin:6px 0 16px}
+.picker{width:min(360px,calc(100% - 20px))}.identity small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.divider:has(+ .add[hidden]){display:none}
+@media(min-width:791px){.workspace{min-height:532px}}
+</style>
+</head>
+<body>
+<svg class="icons" aria-hidden="true">
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m7 4 14 8-14 8z"/></symbol>
+<symbol id="home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3zM10 20v-7h4v7"/></symbol>
+<symbol id="subscriptions" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M6 5h12M8 2h8m2 12-5-3v6z"/></symbol>
+<symbol id="history" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6m3-4v6l4 2"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><path d="M9 3h6l1 3 3 1 2 4-2 2v4l-3 1-1 3H9l-1-3-3-1v-4l-2-2 2-4 3-1z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="more-icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+<symbol id="sign-out-icon" viewBox="0 0 24 24"><path d="M11 4H5v16h6m2-8h8m-4-4 4 4-4 4"/></symbol>
+</svg>
+<div class="board">
+<header class="study"><div><div class="eyebrow">YourTube · Windows design study</div><h1>Switch accounts</h1></div><p class="sample">Interactive mockup · Sample accounts</p></header>
+<section class="window" aria-label="YourTube mockup">
+<header class="titlebar"><span class="brand"><svg aria-hidden="true"><use href="#play"/></svg></span>YourTube<span class="caption-buttons" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14"/></svg><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></span></header>
+<div class="workspace">
+<nav class="rail" aria-label="YourTube navigation">
+<span><svg aria-hidden="true"><use href="#home"/></svg>Home</span>
+<button type="button" data-view="Subscriptions"><svg aria-hidden="true"><use href="#subscriptions"/></svg>Subscriptions</button>
+<button type="button" data-view="History" aria-current="page"><svg aria-hidden="true"><use href="#history"/></svg>History</button>
+<span><svg aria-hidden="true"><use href="#download"/></svg>Downloads</span>
+<span><svg aria-hidden="true"><use href="#settings"/></svg>Settings</span>
+</nav>
+<main class="content"><header class="feed-header" id="feed-header"><h2 id="view">History</h2><p id="byline"></p></header><div class="feed" id="feed"></div>
+<section class="signed-out" id="signed-out" hidden><h2>Sign in to YourTube</h2><p>Sign in to see your History and Subscriptions.</p><div class="actions"><button type="button" id="sign-in" class="primary">Sign in</button></div></section></main>
+</div>
+<footer class="footer">
+<button type="button" class="launcher" id="account-button" aria-expanded="true" aria-controls="picker"></button>
+<section class="picker" id="picker" aria-labelledby="picker-heading">
+<h2 id="picker-heading">Accounts</h2><div class="account-list" id="account-list"></div>
+<hr class="divider"><button type="button" class="add" id="add"><svg aria-hidden="true"><use href="#plus"/></svg>Add another account</button>
+</section>
+</footer>
+</section>
+<p class="note"><strong>Try switching or signing out.</strong> Use an account’s ⋯ to sign out of just that account. All account actions are simulated.</p>
+<div class="sr-only" id="announcement" role="status" aria-atomic="true"></div>
+</div>
+<dialog id="add-dialog" aria-labelledby="add-heading" aria-describedby="add-description">
+<h2 id="add-heading">Add another account</h2><p id="add-description">In the app, this would continue in your browser. Here you can add a sample account without signing in to Google.</p>
+<div class="actions"><button type="button" id="cancel" autofocus>Cancel</button><button type="button" class="primary" id="simulate">Add demo account</button></div>
+</dialog>
+<dialog id="sign-out-dialog" aria-labelledby="sign-out-heading" aria-describedby="sign-out-description">
+<h2 id="sign-out-heading"></h2><p id="sign-out-description"></p>
+<div class="actions"><button type="button" id="keep-account" autofocus>Cancel</button><button type="button" class="danger" id="confirm-sign-out">Sign out</button></div>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+const icon = id => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
+const art = ['../thumb-0.jpg','../thumb-1.jpg','../thumb-2.jpg','../thumb-3.jpg','../thumb-4.jpg','../thumb-5.jpg','../thumb-6.jpg','../thumb-7.jpg','../thumb-8.jpg'];
+const accounts = [
+  { name:'Alex Morgan', address:'alex.morgan@example.com', initials:'AM', theme:'personal',
+    History:[[0,'A slow weekend in Kyoto','Field Notes'],[2,'Riding the night train north','Window Seat'],[3,'A guide to street photography','City Archive']],
+    Subscriptions:[[2,'The night train to Sapporo','Window Seat'],[0,'Three quiet streets in Kyoto','Field Notes'],[3,'Packing light for a photo walk','City Archive']] },
+  { name:'Studio Notes', address:'studio.notes@example.com', initials:'SN', theme:'studio',
+    History:[[1,'How to light a small studio','Studio Practice'],[7,'Editing an interview','Cut Room'],[8,'Planning a one-camera shoot','Small Crew']],
+    Subscriptions:[[1,'Building a quieter workspace','Studio Practice'],[8,'A simpler way to storyboard','Small Crew'],[7,'The first pass is supposed to be rough','Cut Room']] }
+];
+const demo = { name:'Family Room', address:'family.room@example.com', initials:'FR', theme:'family',
+  History:[[4,'A guide to backyard birds','Outside Together'],[5,'Saturday morning baking','Kitchen Club'],[6,'Finding constellations','Night School']],
+  Subscriptions:[[6,'What you can see after sunset','Night School'],[4,'The little garden where we started','Outside Together'],[5,'Our easiest bread recipe','Kitchen Club']] };
+let active = accounts[0];
+const firstAccount = active;
+let recent = [active];
+let pendingSignOut = null;
+let view = 'History';
+const avatar = account => `<span class="avatar ${account.theme}" aria-hidden="true">${account.initials}</span>`;
+function render() {
+  $('account-button').hidden = !active;
+  $('feed-header').hidden = !active;
+  $('signed-out').hidden = !!active;
+  $('account-button').innerHTML = active ? `${avatar(active)}<span>${active.name}</span>${icon('chevron')}` : '';
+  $('account-button').setAttribute('aria-label', active ? `Accounts, ${active.name} active` : 'Accounts');
+  $('account-list').innerHTML = accounts.map((account, index) => {
+    const current = account === active;
+    return `<div class="account-line"><button class="row" type="button" aria-label="${current ? `${account.name}, active account` : `Switch to ${account.name}`}" ${current ? 'aria-current="true"' : ''}>
+      ${avatar(account)}<span class="identity"><strong>${account.name}</strong><small title="${account.address}">${account.address}</small></span>
+      ${current ? `<span class="active">${icon('check')}Active</span>` : ''}</button>
+      <button class="more" type="button" aria-label="More options for ${account.name}" title="More options for ${account.name}" aria-expanded="false" aria-controls="account-actions-${index}">${icon('more-icon')}</button>
+      <div class="account-actions" id="account-actions-${index}" hidden><button type="button">${icon('sign-out-icon')}Sign out</button></div></div>`;
+  }).join('');
+  [...$('account-list').children].forEach((line, i) => {
+    const [row, more, actions] = line.children;
+    row.onclick = () => select(accounts[i]);
+    more.onclick = () => {
+      const open = actions.hidden;
+      closeOptions();
+      if (!open) return;
+      actions.hidden = false;
+      more.setAttribute('aria-expanded', 'true');
+      actions.firstElementChild.focus();
+    };
+    actions.firstElementChild.onclick = () => requestSignOut(accounts[i], more);
+  });
+  $('add').hidden = accounts.includes(demo);
+  $('view').textContent = view;
+  $('byline').textContent = active ? `${view === 'History' ? 'Watch history' : 'Latest videos'} for ${active.name}` : '';
+  document.querySelectorAll('[data-view]').forEach(button => {
+    button.disabled = !active;
+    if (active && button.dataset.view === view) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  $('feed').innerHTML = (active?.[view] ?? []).map(([image,title,creator]) => `<article><img src="${art[image]}" alt=""><div class="video-copy"><h2>${title}</h2><p>${creator}</p></div></article>`).join('');
+}
+function closeOptions(restoreFocus = false) {
+  const more = $('account-list').querySelector('.more[aria-expanded=true]');
+  if (!more) return false;
+  $(more.getAttribute('aria-controls')).hidden = true;
+  more.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) more.focus();
+  return true;
+}
+function showPicker(open, restoreFocus = false) {
+  if (!open) closeOptions();
+  $('picker').hidden = !open;
+  $('account-button').setAttribute('aria-expanded', String(open));
+  if (restoreFocus) $('account-button').focus();
+}
+function select(account) {
+  if (active !== account) {
+    active = account;
+    recent = [account, ...recent.filter(item => item !== account)];
+    render();
+    $('announcement').textContent = `${account.name} is now active. ${view} updated.`;
+  }
+  showPicker(false, true);
+}
+function fallbackFor(account) {
+  return recent.find(item => item !== account) ?? accounts.find(item => item !== account);
+}
+function requestSignOut(account, more) {
+  pendingSignOut = { account, more };
+  closeOptions(true);
+  const fallback = fallbackFor(account);
+  $('sign-out-heading').textContent = `Sign out of ${account.name}?`;
+  $('sign-out-description').textContent = account !== active ? `This signs out only ${account.name} from YourTube. ${active.name} stays active.` :
+    fallback ? `${fallback.name} will become active. Your other accounts will stay signed in.` :
+    'This is the last signed-in account. You’ll return to the sign-in screen.';
+  $('sign-out-dialog').showModal();
+}
+function cancelSignOut() {
+  $('sign-out-dialog').close();
+  pendingSignOut.more.focus();
+  pendingSignOut = null;
+}
+$('keep-account').onclick = cancelSignOut;
+$('sign-out-dialog').addEventListener('cancel', event => { event.preventDefault(); cancelSignOut(); });
+$('confirm-sign-out').onclick = () => {
+  const { account } = pendingSignOut;
+  pendingSignOut = null;
+  $('sign-out-dialog').close();
+  if (active === account) active = fallbackFor(account) ?? null;
+  recent = recent.filter(item => item !== account);
+  accounts.splice(accounts.indexOf(account), 1);
+  render();
+  showPicker(false, !!active);
+  if (!active) $('sign-in').focus();
+  $('announcement').textContent = `${account.name} signed out. ${active ? `${active.name} is active.` : 'No accounts are signed in.'}`;
+};
+$('account-button').onclick = () => showPicker($('picker').hidden);
+document.querySelectorAll('[data-view]').forEach(button => button.onclick = () => {
+  view = button.dataset.view;
+  render();
+});
+document.addEventListener('click', event => {
+  if ($('picker').hidden || document.querySelector('dialog[open]') || event.target.closest('dialog')) return;
+  if (!event.target.closest('.footer')) showPicker(false);
+  else if (!event.target.closest('.more, .account-actions')) closeOptions();
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || document.querySelector('dialog[open]') || $('picker').hidden) return;
+  if (!closeOptions(true)) showPicker(false, true);
+});
+function openSignIn(addAccount) {
+  $('add-heading').textContent = addAccount ? 'Add another account' : 'Sign in to YourTube';
+  $('add-description').textContent = addAccount ? 'In the app, this would continue in your browser. Here you can add a sample account without signing in to Google.' : 'Try signing in with a sample account. No Google sign-in occurs in this mockup.';
+  $('simulate').textContent = addAccount ? 'Add demo account' : 'Sign in to demo account';
+  $('add-dialog').showModal();
+}
+$('add').onclick = () => openSignIn(true);
+$('sign-in').onclick = () => openSignIn(false);
+$('cancel').onclick = () => $('add-dialog').close();
+$('simulate').onclick = () => {
+  $('add-dialog').close();
+  const account = active ? demo : firstAccount;
+  if (!active) view = 'History';
+  accounts.push(account);
+  select(account);
+};
+render();
+</script>
+</body>
+</html>

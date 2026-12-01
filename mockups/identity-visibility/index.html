@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YourTube · Manage identities</title>
+<style>
+:root{color-scheme:dark;font-family:'Segoe UI',system-ui,sans-serif;background:#171d19;color:#f1f5ef;--panel:#242d26;--line:#435347;--muted:#b4c1b7;--accent:#c2dab2;--selected:#334437}
+*{box-sizing:border-box}body{margin:0}main{max-width:1080px;margin:auto;padding:clamp(14px,4vw,44px)}h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,4vw,36px);letter-spacing:-.035em;line-height:1.1}.intro{margin:12px 0 28px;max-width:68ch;color:var(--muted);line-height:1.5}.kicker{color:var(--accent);font-size:12px;letter-spacing:.09em;text-transform:uppercase;font-weight:700;margin-bottom:9px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}.study>header{min-height:86px}.study h2{font-size:19px}.study header p{color:var(--muted);font-size:14px;margin-top:5px;line-height:1.4}.stage{position:relative;isolation:isolate;background:radial-gradient(ellipse at 80% 12%,#364339,#1a211c 58%);border:1px solid #39463d;border-radius:14px;padding:16px 12px 10px;min-height:504px;display:flex;flex-direction:column;justify-content:end;gap:8px}.picker{background:var(--panel);border:1px solid #516156;border-radius:13px;padding:10px;box-shadow:0 12px 28px #10151166}.picker h3{font-size:17px;padding:5px 10px 9px}.row,.person,.trigger{display:flex;align-items:center;gap:10px;min-width:0}.row{border:1px solid transparent;border-radius:8px;padding:5px;position:relative}.row.active{background:var(--selected);border-color:#48604b}.person{flex:1;text-align:left;padding:5px;min-width:0}.text{flex:1;min-width:0}.text b,.text small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.text b{font-size:14px}.text small{font-size:13px;color:var(--muted);margin-top:3px}.avatar{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--accent);color:#26342a;font-size:14px;font-weight:700}.identity .avatar,.edit .avatar,.trigger .avatar{width:32px;height:32px}.studio{background:#d3c1de;color:#332841}.tag{white-space:nowrap;border:1px solid #56705b;border-radius:5px;padding:3px 6px;background:#29382d;font-size:11px;font-weight:650}.tag.muted{color:var(--muted);background:transparent}
+button{font:inherit;color:inherit;background:none;border:0;border-radius:6px;cursor:pointer}button:hover{background:#ffffff0d}button:focus-visible{outline:2px solid #d1ebbf;outline-offset:2px}button:disabled{cursor:default}.more,.close{width:32px;height:32px;flex:none;font-size:20px}.menu{position:absolute;right:7px;top:calc(100% - 5px);z-index:2;background:#29352d;border:1px solid #576b5c;border-radius:8px;padding:4px;box-shadow:0 8px 20px #1119}.menu button{padding:8px 10px;font-size:13px;white-space:nowrap}.identity-group{padding:6px 4px 4px 23px}.label{font-size:13px;color:var(--muted);margin:1px 5px 5px}.identity{width:100%;padding:6px 5px}.footer{border-top:1px solid var(--line);margin-top:7px;padding:7px 4px 0;color:var(--muted);font-size:13px}.footer button{padding:6px}.trigger{align-self:start;padding:4px 8px;font-size:15px}.trigger span:last-child{font-size:12px;color:var(--muted)}.feedback{color:var(--muted);font-size:13px;min-height:38px;margin-top:8px;line-height:1.4}.edit{border:1px solid var(--line);background:#202a23;border-radius:8px;padding:8px;margin:7px 0}.editbar{display:flex;align-items:center;justify-content:space-between;gap:6px}.editbar h3{padding:0}.editrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;padding:7px 0}.editrow+.editrow{border-top:1px solid #ffffff0c}.actions{display:flex;justify-content:end;gap:5px;flex-wrap:wrap}.action{font-size:12px;border:1px solid #536757;padding:5px 7px;white-space:nowrap;background:#2b3c30}.guard{font-size:11px;color:var(--muted);padding:5px 0}.editnote{color:var(--muted);font-size:12px;padding-top:7px}.modal{position:absolute;inset:0;width:calc(100% - 24px);max-width:410px;max-height:96%;margin:auto;padding:14px;background:var(--panel);color:inherit;border:1px solid #647869;border-radius:12px;box-shadow:0 0 0 100vmax #101711ba;z-index:3}.stage{overflow:hidden}.modal h3{font-size:17px}.modal .edit{border:0;background:none;padding:0;margin:13px 0 0}.section-label{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:10px 0 1px}.done{display:block;margin:12px 0 0 auto;padding:6px 16px;background:var(--accent);color:#202d21;font-weight:650}.done:hover{background:#d4e7ca}.reset{font-size:13px;border:1px solid var(--line);padding:6px 10px;margin-top:10px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}
+@media(max-width:780px){.grid{grid-template-columns:minmax(0,1fr)}.study>header{min-height:64px}.stage{min-height:460px}}
+@media(max-width:410px){.stage{padding-inline:7px}.picker{padding:7px}.row,.person{gap:6px}.identity-group{padding-left:11px}.editrow{grid-template-columns:auto minmax(0,1fr)}.actions{grid-column:2;justify-content:start}.stage{min-height:480px}}
+.study{max-width:510px}
+</style>
+</head>
+<body><main>
+<p class="kicker">YourTube / Windows design study</p>
+<h1>Manage identities in a separate dialog</h1>
+<p class="intro">With these sample accounts, hide <strong>Studio Notes</strong> and choose <strong>Done</strong> to see the picker with no identity subrows. Reopen <strong>⋯ → Manage identities</strong> to bring it back.</p>
+<section class="study" aria-label="Interactive mockup"><div class="stage"></div><p class="feedback" aria-live="polite"></p><button type="button" class="reset">Reset this mockup</button></section>
+</main>
+<script>
+const identities = [ { id:'studio', name:'Studio Notes', letter:'S' }, { id:'alex', name:'Alex Morgan', letter:'A' } ];
+const byId = id => identities.find(identity => identity.id === id);
+const alex = byId('alex');
+const jamie = { name:'Jamie Chen', letter:'J' };
+const avatar = i => `<span class="avatar ${i.id === 'studio' ? 'studio' : ''}" aria-hidden="true">${i.letter}</span>`;
+const action = (text, cmd, id = '', label = text, css = 'action') => `<button type="button" class="${css}" data-action="${cmd}" data-id="${id}" aria-label="${label}">${text}</button>`;
+{
+  const study = document.querySelector('.study');
+  const stage = study.querySelector('.stage');
+  const feedback = study.querySelector('.feedback');
+  stage.innerHTML = `<section class="picker" aria-label="Accounts"></section><button type="button" class="trigger" data-action="picker" aria-expanded="true"></button><dialog class="modal" aria-label="Manage identities for Alex Morgan"></dialog>`;
+  const picker = stage.querySelector('.picker');
+  const trigger = stage.querySelector('.trigger');
+  const dialog = stage.querySelector('dialog');
+  let state;
+  const initial = () => ({ visible:new Set(['studio','alex']), preferred:'alex', selected:'alex', login:'alex', picker:true, menu:false, editing:false });
+  const say = text => { feedback.textContent = text; };
+  const focus = (cmd,id = '') => stage.querySelector(`[data-action="${cmd}"][data-id="${id}"]`)?.focus();
+  const badges = i => `${i.id === state.preferred ? '<span class="tag muted">Default</span>' : ''}${state.login === 'alex' && i.id === state.selected ? '<span class="tag">✓ Selected</span>' : ''}`;
+  function editRow(i) {
+    const shown = state.visible.has(i.id);
+    const isDefault = state.preferred === i.id;
+    return `<div class="editrow" data-identity="${i.id}">${avatar(i)}<span class="text"><b>${i.name}</b><small>${isDefault ? 'Default' : shown ? 'Shown in picker' : 'Hidden from picker'}</small></span><div class="actions">${shown && !isDefault ? action('Make default','default',i.id,`Make ${i.name} default`) : ''}${shown && state.visible.size === 1 ? '<span class="guard">Only visible identity</span>' : shown ? action('Hide','hide',i.id,`Hide ${i.name}`) : action('Show','show',i.id,`Show ${i.name}`)}</div></div>`;
+  }
+  function editor() {
+    const shown = identities.filter(i => state.visible.has(i.id));
+    const hidden = identities.filter(i => !state.visible.has(i.id));
+    return `<div class="editbar"><h3>Manage identities</h3>${action('×','done','','Close identity manager','close')}</div><p class="editnote">Alex Morgan · Google login</p><p class="editnote">Default is used when you switch to this Google login.</p><div class="edit"><p class="section-label">Shown in account picker</p>${shown.map(editRow).join('')}${hidden.length ? `<p class="section-label">Hidden from account picker</p>${hidden.map(editRow).join('')}` : ''}</div>${action('Done','finish','','Done','done')}`;
+  }
+  function account(i,id) {
+    const active = state.login === id;
+    return `<div class="row ${active ? 'active' : ''}"><button type="button" class="person" data-action="login" data-id="${id}" aria-label="Switch to ${i.name}" ${active ? 'aria-current="true"' : ''}>${avatar(i)}<span class="text"><b>${i.name}</b><small>Google login</small></span>${active ? '<span class="tag">✓ Active</span>' : ''}</button>${id === 'alex' ? `<button type="button" class="more" data-action="menu" data-id="" aria-label="More options for Alex Morgan" aria-expanded="${state.menu}">⋯</button>${state.menu ? `<div class="menu">${action('Manage identities','manage','','Manage identities','')}</div>` : ''}` : '<span class="more" aria-hidden="true"></span>'}</div>`;
+  }
+  function render() {
+    const chosen = state.login === 'alex' ? byId(state.selected) : jamie;
+    trigger.innerHTML = `${avatar(chosen)}${chosen.name}<span aria-hidden="true">${state.picker ? '⌃' : '⌄'}</span>`;
+    trigger.setAttribute('aria-expanded',state.picker);
+    picker.hidden = !state.picker;
+    picker.inert = trigger.inert = state.editing;
+    picker.innerHTML = `<h3>Accounts</h3>${account(alex,'alex')}${state.login === 'alex' && state.visible.size > 1 ? `<div class="identity-group"><p class="label">YouTube identities</p>${identities.filter(i => state.visible.has(i.id)).map(i => `<button type="button" class="person identity" data-action="identity" data-id="${i.id}" aria-pressed="${i.id === state.selected}">${avatar(i)}<span class="text"><b>${i.name}</b></span>${badges(i)}</button>`).join('')}</div>` : ''}${account(jamie,'jamie')}<div class="footer"><button type="button" data-action="add"><span aria-hidden="true">+</span> Add another account</button></div>`;
+    if (state.editing) dialog.innerHTML = editor();
+  }
+  function openEditor(moveFocus) {
+    state.menu = false;
+    state.editing = true;
+    render();
+    dialog.show();
+    if (moveFocus) focus('done');
+  }
+  function finish() {
+    state.editing = false;
+    dialog.close();
+    render(); focus('menu');
+  }
+  dialog.addEventListener('cancel', e => { e.preventDefault(); finish(); });
+  stage.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (state.menu) { state.menu = false; render(); focus('menu'); }
+    else if (state.editing) finish();
+    else if (state.picker) { state.picker = false; render(); trigger.focus(); }
+    else return;
+    e.preventDefault();
+  });
+  stage.addEventListener('click', e => {
+    const button = e.target.closest('[data-action]');
+    if (!button) return;
+    const {action:cmd,id} = button.dataset;
+    switch (cmd) {
+      case 'picker': state.picker = !state.picker; state.menu = state.editing = false; render(); return;
+      case 'menu': state.menu = !state.menu; render(); focus(state.menu ? 'manage' : 'menu'); return;
+      case 'manage': openEditor(true); return;
+      case 'done': case 'finish': finish(); return;
+      case 'default': state.preferred = id; say(`${byId(id).name} is the default for this Google login.`); break;
+      case 'hide': {
+        if (state.visible.size <= 1) return;
+        state.visible.delete(id);
+        const remaining = state.visible.values().next().value;
+        const changedSelection = state.selected === id && state.login === 'alex';
+        if (state.preferred === id) state.preferred = remaining;
+        if (state.selected === id) state.selected = state.preferred;
+        say(`${byId(id).name} hidden. ${byId(state.preferred).name} is the only visible identity and is now the default.${changedSelection ? ` You’re now using ${byId(state.selected).name}.` : ''}`);
+        break;
+      }
+      case 'show': state.visible.add(id); say(`${byId(id).name} is back in the picker. The default hasn’t changed.`); break;
+      case 'identity': state.selected = id; state.picker = state.menu = false; say(`Now using ${byId(id).name}.`); render(); trigger.focus(); return;
+      case 'login': if (state.login !== id && id === 'alex') state.selected = state.preferred; state.login = id; state.picker = state.menu = state.editing = false; render(); trigger.focus(); return;
+      case 'add': say('Adding accounts is outside this mockup.'); return;
+    }
+    render();
+    if (cmd === 'hide') focus('show',id);
+    if (cmd === 'show') focus('hide',id);
+    if (cmd === 'default') focus('hide',id);
+  });
+  study.querySelector('.reset').onclick = () => { if (dialog.open) dialog.close(); state = initial(); say(''); openEditor(true); };
+  state = initial(); openEditor(false);
+}
+</script>
+</body></html>
