@@ -16,28 +16,12 @@ internal static class HomeShelfLayout
     private const double ViewportAllowance = 13; // 218-DIP viewport minus its 205-DIP item slot.
     // The 240-DIP item slot minus the card's 6-DIP padding and label's 3-DIP margin on each side.
     private const double TitleWidth = 222;
-    public static void Apply(GridView feed, IReadOnlyList<HistoryVideo> videos, double textScale)
-    {
-        var caption = textScale > 1 ? Math.Ceiling(FullCaptionHeight * textScale) :
-            FitsOneLinePerTitle(videos) ? FullCaptionHeight - TitleLineHeight : FullCaptionHeight;
-        var height = NonCaptionHeight + caption;
-        if (feed.Height == height) return;
-        feed.Height = height;
-        ApplyItemHeight(feed);
-        if (feed.ItemsPanelRoot is ItemsWrapGrid panel)
-            foreach (var child in panel.Children)
-                if (child is GridViewItem { ContentTemplateRoot: Grid card } && card.RowDefinitions.Count == 2)
-                    card.RowDefinitions[1].Height = new GridLength(caption);
-    }
+    public static double CaptionHeight(IReadOnlyList<HistoryVideo> videos, double textScale) =>
+        textScale > 1 ? Math.Ceiling(FullCaptionHeight * textScale) :
+        FitsOneLinePerTitle(videos) ? FullCaptionHeight - TitleLineHeight : FullCaptionHeight;
 
-    public static double CaptionHeight(GridView feed) => feed.Height - NonCaptionHeight;
-
-    public static void ApplyItemHeight(GridView feed)
-    {
-        // Resize the existing panel; replacing it would disturb the shelf's scroll and input wiring.
-        if (feed.ItemsPanelRoot is ItemsWrapGrid panel && panel.ItemHeight != feed.Height - ViewportAllowance)
-            panel.ItemHeight = feed.Height - ViewportAllowance;
-    }
+    public static double ViewportHeight(double captionHeight) => NonCaptionHeight + captionHeight;
+    public static double ItemHeight(double captionHeight) => ViewportHeight(captionHeight) - ViewportAllowance;
 
     public static TextBlock CreateTitle(string title) => new()
     {

@@ -49,6 +49,8 @@ internal static class WiringTests
         StateTests.Verify(Regex.IsMatch(code, @"Closed \+= \(_, _\) =>\s*\{\s*closed = true;\s*SetPlaybackDisplayRequest\(false\);"),
             "window close releases the display request before playback teardown");
         var libraryCode = File.ReadAllText(Path.Combine(app, "LibraryView.cs"));
+        var homeCode = File.ReadAllText(Path.Combine(app, "HomeView.cs"));
+        var homeRowCode = File.ReadAllText(Path.Combine(app, "HomeShelfRow.cs"));
         var searchCode = File.ReadAllText(Path.Combine(app, "SearchView.cs"));
         var seekCode = File.ReadAllText(Path.Combine(app, "SeekPreview.cs"));
         var ffmpegCode = File.ReadAllText(Path.Combine(app, "FfmpegSettings.cs"));
@@ -604,7 +606,7 @@ internal static class WiringTests
             code.Contains("if (!ReferenceEquals(watchStatusIdentity, watchIdentity))") &&
             code.ReplaceLineEndings("\n").Contains("watchStatusIdentity = watchIdentity;\n            ResetWatchStatus();"),
             "watch status resets on account changes or sign-out, not when the same account opens Settings");
-        foreach (Match lookup in Regex.Matches(code + libraryCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
+        foreach (Match lookup in Regex.Matches(code + libraryCode + homeCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
             StateTests.Verify(names.TryGetValue(lookup.Groups["name"].Value, out var type) && type == lookup.Groups["type"].Value, "typed native control lookup matches XML: " + lookup.Groups["name"].Value);
         var library = Named("HistoryList");
         StateTests.Verify(Regex.IsMatch(libraryCode, @"var progress = .*BrowseView\.Subscriptions.*video\.PercentWatched") &&
@@ -619,10 +621,22 @@ internal static class WiringTests
             libraryCode.Contains("railScroll.HorizontalScrollBarVisibility = compact ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled"),
             "the narrow navigation rail keeps all four destinations reachable instead of clipping trailing buttons");
         var home = Named("HomeShelvesList");
-        StateTests.Verify(home.Name.LocalName == "ListView" && home.Parent == library.Parent &&
+        var homeRows = home.Descendants().SingleOrDefault(e => e.Name.LocalName == "ItemsRepeater");
+        StateTests.Verify(home.Name.LocalName == "ScrollView" &&
+            (string?)home.Attribute("ContentOrientation") == "Vertical" && homeRows?.Descendants().Any(e =>
+                e.Name.LocalName == "StackLayout" && (string?)e.Attribute("Orientation") == "Vertical") == true,
+            "Home uses a bounded vertical ScrollView with virtualized rows");
+        var homeRowTemplate = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Key") == "HomeShelfTemplate");
+        var homeRowView = homeRowTemplate?.Descendants().SingleOrDefault(e => e.Name.LocalName == "ScrollView");
+        StateTests.Verify((string?)homeRowView?.Attribute("ContentOrientation") == "Horizontal" &&
+            (string?)homeRowView.Attribute("HorizontalScrollBarVisibility") == "Hidden" &&
+            homeRowView.Elements().SingleOrDefault()?.Name.LocalName == "ItemsRepeater" && homeRowView.Descendants().Any(e =>
+                e.Name.LocalName == "StackLayout" && (string?)e.Attribute("Orientation") == "Horizontal"),
+            "each Home shelf virtualizes cards inside its own horizontal ScrollView");
+        StateTests.Verify(home.Parent == library.Parent &&
             (string?)home.Attribute("Grid.Row") == (string?)library.Attribute("Grid.Row") &&
             (string?)home.Attribute("Visibility") == "Collapsed" &&
-            code.Contains("C<ListView>(\"HomeShelvesList\").Visibility = ToVisibility(home && !search.Active)") &&
+            code.Contains("C<ScrollView>(\"HomeShelvesList\").Visibility = ToVisibility(home && !search.Active)") &&
             code.Contains("C<GridView>(\"HistoryList\").Visibility = ToVisibility(!home && !search.Active)"),
             "Home and the flat feed are mutually exclusive in the same finite viewport below shared feed status");
         StateTests.Verify(Named("BrowseSearch").Parent == Named("BrowseHeader") &&
@@ -634,59 +648,51 @@ internal static class WiringTests
             (string?)Named("SearchResultsList").Attribute("ItemTemplate") == (string?)library.Attribute("ItemTemplate"),
             "search is beside the browse title and reuses native cards in the finite feed viewport");
         StateTests.Verify(!names.ContainsKey("HomeLoadMoreButton") &&
-            Named("HomeRetryButton").Ancestors().Any(e => e.Parent == home && e.Name.LocalName == "ListView.Footer") &&
+            Named("HomeRetryButton").Parent == homeRows?.Parent && Named("HomeRetryButton").ElementsBeforeSelf().Contains(homeRows) &&
             code.Contains("ToVisibility(home && controller.AppendFailed)"),
             "Home pagination needs no button unless the next-page request failed");
-        StateTests.Verify(libraryCode.Contains("found.ViewChanged += ViewChanged") &&
-            libraryCode.Contains("candidate.ScrollableHeight - candidate.VerticalOffset <= candidate.ViewportHeight / 2") &&
+        StateTests.Verify(homeCode.Contains("page.ViewChanged +=") &&
+            libraryCode.Contains("scrollable - offset <= viewport / 2") &&
             libraryCode.Contains("AppendFailed: false") && libraryCode.Contains("await current.LoadHistoryAsync(append: true)"),
             "scrolling near the end of Home requests its continuation but does not automatically retry failures");
-        StateTests.Verify(libraryCode.Contains("feed.LayoutUpdated +=") && libraryCode.Contains("candidate.ScrollableHeight == 0") &&
-            libraryCode.Contains("QueuePage(underfilled: true)"), "a laid-out Home feed too short to scroll continues even without mouse or keyboard input");
+        StateTests.Verify(homeCode.Contains("page.LayoutUpdated += (_, _) => queuePage(true)") && libraryCode.Contains("scrollable == 0"), "a laid-out Home feed too short to scroll continues even without mouse or keyboard input");
         StateTests.Verify(code.Contains("ToVisibility(browsing && busy && !current.Appending)") &&
             Regex.Matches(code, @"controller is (?:not )?\{ CanPlayFeed: true \}").Count >= 2 &&
-            libraryCode.Contains("CanPlayFeed: true, View: BrowseView.Home"),
+            homeCode.Contains("CanPlayFeed: true, View: BrowseView.Home"),
             "a pending automatic Home request cannot expose a sign-out Cancel button or block playback of existing cards");
-        var shelfTemplate = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Key") == "HomeShelfTemplate");
-        var shelfCards = shelfTemplate?.Descendants().SingleOrDefault(e => e.Name.LocalName == "GridView");
-        StateTests.Verify(shelfCards is not null && (string?)home.Attribute("ItemTemplate") == "{StaticResource HomeShelfTemplate}" &&
-            (string?)shelfCards.Attribute("ItemTemplate") == (string?)library.Attribute("ItemTemplate") &&
-            (string?)shelfCards.Attribute("IsItemClickEnabled") == "True" && (string?)shelfCards.Attribute("ScrollViewer.HorizontalScrollMode") == "Enabled" &&
-            (string?)shelfCards.Attribute("ScrollViewer.VerticalScrollMode") == "Disabled" && shelfCards.Descendants().Any(e =>
-                e.Name.LocalName == "ItemsWrapGrid" && (string?)e.Attribute("Orientation") == "Vertical" && (string?)e.Attribute("MaximumRowsOrColumns") == "1"),
-            "each Home shelf renders shared native cards in a single horizontal scroll row");
-        var homeLayout = Path.Combine(app, "HomeShelfLayout.cs");
-        StateTests.Verify(File.Exists(homeLayout) && File.ReadAllText(homeLayout).Contains("feed.ItemsPanelRoot is ItemsWrapGrid panel") &&
-            libraryCode.Contains("HomeShelfLayout.Apply(feed, shelf.Videos, libraryTextSettings.TextScaleFactor)") &&
-            libraryCode.IndexOf("HomeShelfLayout.Apply(feed, shelf.Videos, libraryTextSettings.TextScaleFactor)", StringComparison.Ordinal) <
-                libraryCode.IndexOf("feed.ItemsSource = shelf.Videos", StringComparison.Ordinal) &&
-            libraryCode.Contains("HomeShelfLayout.ApplyItemHeight(feed)") &&
-            libraryCode.Contains("shelfCaptionHeight: HomeShelfLayout.CaptionHeight(feed)") &&
+        var homeLayoutCode = File.ReadAllText(Path.Combine(app, "HomeShelfLayout.cs"));
+        StateTests.Verify(homeRowView?.Descendants().Any(e => e.Name.LocalName == "Button") == true &&
+            homeRowCode.IndexOf("ApplyTextScale(textScale);", StringComparison.Ordinal) <
+                homeRowCode.IndexOf("cards.ItemsSource = shelf.Videos", StringComparison.Ordinal) &&
+            homeRowCode.Contains("view.Height = HomeShelfLayout.ViewportHeight(captionHeight)") &&
+            homeRowCode.Contains("card.Height = HomeShelfLayout.ItemHeight(captionHeight)") &&
             libraryCode.Contains("new GridLength(shelfCaptionHeight ?? HomeShelfLayout.FullCaptionHeight)"),
             "Home measures the entire shelf before binding cards and shortens the viewport, item slots and captions together without changing other feeds");
-        var homeLayoutCode = File.ReadAllText(homeLayout);
-        StateTests.Verify(libraryCode.Contains("libraryTextSettings.TextScaleFactorChanged += OnLibraryTextScaleChanged") &&
-            libraryCode.Contains("libraryTextSettings.TextScaleFactorChanged -= OnLibraryTextScaleChanged") &&
-            libraryCode.Contains("HomeShelfLayout.Apply(feed, shelf.Videos, libraryTextSettings.TextScaleFactor)") &&
-            homeLayoutCode.Contains("panel.Children") && homeLayoutCode.Contains(".RowDefinitions[1].Height") &&
+        StateTests.Verify(homeCode.Contains("libraryTextSettings.TextScaleFactorChanged += OnLibraryTextScaleChanged") &&
+            homeCode.Contains("libraryTextSettings.TextScaleFactorChanged -= OnLibraryTextScaleChanged") &&
+            homeRowCode.Contains("foreach (var card in realized.Keys) ResizeCard(card)") && homeRowCode.Contains(".RowDefinitions[1].Height") &&
             homeLayoutCode.Contains("probe.DesiredSize.Width > TitleWidth") && !homeLayoutCode.Contains("probe.IsTextTrimmed") &&
             !homeLayoutCode.Contains("ItemsSource"),
             "Windows text size changes resize realized Home captions without rebinding, and title fit uses native measured width before arrangement");
-        StateTests.Verify((string?)shelfCards?.Attribute("ScrollViewer.HorizontalScrollBarVisibility") == "Hidden" &&
-            libraryCode.Contains("arrows.Bind(feed, () => homeScroller)") && libraryCode.Contains("shelfArrows.SetTitle(shelf?.Title)") &&
-            !libraryCode.Contains("ForwardHomeShelfWheel"),
-            "Home shelves hide the scrollbar and use shared arrows and wheel routing, relabeled on recycle");
+        StateTests.Verify(homeCode.Contains("new ShelfScrollHost(page)") && homeCode.Contains("homeScrollHost?.Dispose()") &&
+            homeRowCode.Contains("arrows.Bind(view, host)") && homeRowCode.Contains("arrows.SetTitle(null)"),
+            "Home uses the shared ScrollView host and relabels recycled arrows");
+        StateTests.Verify(homeCode.Contains("rows.ElementClearing +=") && homeCode.Contains("binding.Clear()") &&
+            homeRowCode.Contains("cards.ElementClearing +=") && homeRowCode.Contains("clearCard(button)") && homeCode.Contains("CancelLibraryImage, OpenHomeVideoAsync"),
+            "recycling either level retires Home card image work");
         StateTests.Verify((string?)Named("PlayerQueue").Attribute("ScrollViewer.HorizontalScrollBarVisibility") == "Hidden" &&
             code.Contains("playerQueueArrows.Bind(C<ListView>(\"PlayerQueue\"),") &&
             code.Contains("playerQueueArrows.SetTitle(playback.Queue.Count == 0 ? null : \"Up next\")"),
             "Theater's Up next shelf uses the shared controls and hides arrows for an empty queue");
         StateTests.Verify(code.Contains("RenderHomeShelves(signedIn && home ? controller.HomeShelves : [])") &&
-            libraryCode.Contains("header.Text = shelf.Title") && libraryCode.Contains("feed.ItemsSource = shelf.Videos") &&
-            libraryCode.Contains("homeShelves.Add(shelves[i])") && Regex.IsMatch(libraryCode, @"if \(!keepsPrefix\)\s*\{[^}]*homeShelves\.Clear\(\)"),
+            homeRowCode.Contains("heading.Text = shelf.Title") && homeRowCode.Contains("cards.ItemsSource = shelf.Videos") &&
+            homeCode.Contains("homeShelves.Add(shelves[i])") && Regex.IsMatch(homeCode, @"if \(!keepsPrefix\)\s*\{[^}]*homeShelves\.Clear\(\)"),
             "Home displays the ordered controller shelves and preserves existing rows on append");
-        StateTests.Verify(libraryCode.Contains("current.HomeShelves.Any(candidate => ReferenceEquals(candidate, shelf))") &&
-            libraryCode.Contains("shelf.Videos.Any(candidate => ReferenceEquals(candidate, video))") &&
-            libraryCode.Contains("await OpenVideoAsync(video)") && libraryCode.Contains("RestoreHomeFocus(origin)"),
+        StateTests.Verify(homeCode.Contains("current.HomeShelves.Any(candidate => ReferenceEquals(candidate, shelf))") &&
+            homeCode.Contains("shelf.Videos.Any(candidate => ReferenceEquals(candidate, video))") &&
+            homeCode.Contains("await OpenVideoAsync(video)") && libraryCode.Contains("RestoreHomeFocus(origin)") &&
+            homeCode.Contains("rows.GetOrCreateElement(index)") && homeRowCode.Contains("cards.GetOrCreateElement(index)") &&
+            homeRowCode.Contains("button.Click += handler") && homeRowCode.Contains("button.Click -= handler"),
             "only current shelf cards open the native player, and Back targets the originating shelf");
         StateTests.Verify(Named("SettingsButton").Ancestors().Contains(Named("LibraryNavigation")), "Settings belongs to the same rail as the browse feeds");
         StateTests.Verify(libraryCode.Contains("else button.ClearValue(Control.ForegroundProperty);") && !libraryCode.Contains("button.Foreground = active ?"),
@@ -714,7 +720,7 @@ internal static class WiringTests
             code.Contains("RenderAccountAvatar(signedIn ? controller.SelectedAccount : null)") &&
             code.Contains("ReferenceEquals(account, avatarAccount)") &&
             code.Contains("avatarRequest?.Cancel()"), "the account picture starts hidden and follows the selected identity without stale completions");
-        StateTests.Verify(!names.ContainsKey("LoadMoreButton") && libraryCode.Contains("WireFeedPaging(feed, home: false)") &&
+        StateTests.Verify(!names.ContainsKey("LoadMoreButton") && libraryCode.Contains("WireFeedPaging(feed)") &&
             Named("FeedRetryButton").Ancestors().Any(e => e.Parent == library && e.Name.LocalName == "GridView.Footer") &&
             code.Contains("ToVisibility(!home && controller.AppendFailed)"),
             "Subscriptions and History page automatically through their grid and show a footer action only when paging is paused");

@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const library = readFileSync(new URL('../apps/windows/YourTube.App/LibraryView.cs', import.meta.url), 'utf8');
+const home = readFileSync(new URL('../apps/windows/YourTube.App/HomeView.cs', import.meta.url), 'utf8');
+const renderer = library.split('private void BindLibraryCard(')[1].split('private async Task LoadLibraryImageAsync(')[0];
 
 test('Home shelves and library cards share the inline publication age and exact-date tooltip', () => {
-  const shelfRenderer = library.split('private void RenderShelfCard(')[1].split('private async void OpenHomeVideoAsync(')[0];
-  assert.match(shelfRenderer, /RenderLibraryCard\(feed, args, resize: false,/);
-  const renderer = library.split('private void RenderLibraryCard(')[1].split('private async Task LoadLibraryImageAsync(')[0];
+  assert.match(home, /=> BindLibraryCard\(feed, button, card, video, caption\)/);
+  assert.match(library, /BindLibraryCard\(feed, container, host, video\)/);
   assert.match(renderer, /video\.PublishedAge/);
   assert.match(renderer, /video\.PublishedDate/);
   assert.match(renderer, /ToolTipService\.SetToolTip\(ageLabel,/);
@@ -16,7 +17,6 @@ test('Home shelves and library cards share the inline publication age and exact-
 });
 
 test('History enriches missing ages in the shared card without replacing the bound video', () => {
-  const renderer = library.split('private void RenderLibraryCard(')[1].split('private async Task LoadLibraryImageAsync(')[0];
   assert.match(renderer, /BrowseView\.History/);
   assert.match(renderer, /historyPublicationDates\.LoadAsync\(video\.VideoId, request\.Token\)/);
   assert.match(renderer, /ReferenceEquals\(identity, controller\?\.SelectedAccount\)/);
@@ -26,8 +26,7 @@ test('History enriches missing ages in the shared card without replacing the bou
 });
 
 test('Subscription cards can format a supplied date without a public metadata lookup', () => {
-  const renderer = library.split('private void RenderLibraryCard(')[1].split('private async Task LoadLibraryImageAsync(')[0];
   assert.match(renderer, /SetPublication\(video\.PublishedAge \?\? \(video\.PublishedDate is \{ \} date \? HistoryPublicationDates\.FormatAge\(date, today\) : null\), video\.PublishedDate\)/);
-  assert.match(renderer, /var identity = resize && controller\?\.View == BrowseView\.History/);
+  assert.match(renderer, /var identity = shelfCaptionHeight is null && controller\?\.View == BrowseView\.History/);
   assert.match(renderer, /var publication = identity is not null && video\.PublishedAge is null && video\.PublishedDate is null/);
 });

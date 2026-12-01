@@ -1,17 +1,14 @@
 using System.Collections.ObjectModel;
-using EveryoneSoftware.WindowsCommon;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage.Streams;
 using Windows.System;
-using Windows.UI.ViewManagement;
 using YourTube.Core;
 
 namespace YourTube.App;
@@ -20,75 +17,47 @@ internal sealed partial class MainWindow
 {
     private readonly LibraryThumbnails libraryThumbnails = new();
     private readonly HistoryPublicationDates historyPublicationDates = new();
-    private readonly Dictionary<SelectorItem, (GridView Feed, CancellationTokenSource Request)> libraryImages = new();
-    private readonly ObservableCollection<HomeShelf> homeShelves = new();
-    private readonly HashSet<GridView> loadedHomeFeeds = new();
-    private readonly UISettings libraryTextSettings = new();
-    private ScrollViewer? homeScroller;
+    private readonly Dictionary<FrameworkElement, (FrameworkElement Feed, CancellationTokenSource Request)> libraryImages = new();
     private readonly ObservableCollection<HistoryVideo> libraryVideos = new();
     private HistoryVideo? libraryOrigin;
-    private HomeShelf? homeOrigin;
     private bool? compactLibrary;
 
     private void WireLibrary()
     {
         var feed = C<GridView>("HistoryList");
         feed.ItemsSource = libraryVideos;
-        WireFeedPaging(feed, home: false);
+        WireFeedPaging(feed);
         C<Grid>("BrowseAndSettings").SizeChanged += (_, args) => ArrangeLibraryNavigation(args.NewSize.Width);
         feed.SizeChanged += (_, _) => SizeLibraryCards(feed);
         feed.Loaded += (_, _) => SizeLibraryCards(feed);
         feed.ContainerContentChanging += (_, args) => RenderLibraryCard(feed, args);
-        var shelves = C<ListView>("HomeShelvesList");
-        shelves.ItemsSource = homeShelves;
-        shelves.ContainerContentChanging += (_, args) => RenderHomeShelf(args);
-        WireFeedPaging(shelves, home: true);
-        libraryTextSettings.TextScaleFactorChanged += OnLibraryTextScaleChanged;
-        Closed += (_, _) => libraryTextSettings.TextScaleFactorChanged -= OnLibraryTextScaleChanged;
+        WireHome();
     }
 
-    private void OnLibraryTextScaleChanged(UISettings sender, object args) => DispatcherQueue.TryEnqueue(() =>
-    {
-        if (closed) return;
-        var scale = libraryTextSettings.TextScaleFactor;
-        foreach (var feed in loadedHomeFeeds)
-            if (feed.Tag is HomeShelf shelf) HomeShelfLayout.Apply(feed, shelf.Videos, scale);
-    });
-
-    private void WireFeedPaging(ListViewBase feed, bool home)
+    private void WireFeedPaging(ListViewBase feed)
     {
         ScrollViewer? scroller = null;
         double offset = 0;
-        bool queued = false;
+        var queuePage = CreateFeedPaging(
+            view => feed.Visibility == Visibility.Visible && (view is BrowseView.History or BrowseView.Subscriptions),
+            () => scroller is { } candidate ? (candidate, candidate.ViewportHeight, candidate.ScrollableHeight, candidate.VerticalOffset) : null);
         feed.Loaded += (_, _) =>
         {
             feed.ApplyTemplate();
             if (FindFeedScroller(feed) is not { } found || ReferenceEquals(scroller, found)) return;
             Detach();
             scroller = found;
-            if (home) homeScroller = found;
             offset = found.VerticalOffset;
             found.ViewChanged += ViewChanged;
         };
         feed.Unloaded += (_, _) => Detach();
-        feed.LayoutUpdated += (_, _) => QueuePage(underfilled: true);
-        // A downward gesture may not change the offset at the end of a short page.
-        feed.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, args) =>
-        {
-            var wheel = args.GetCurrentPoint(feed).Properties;
-            if (!wheel.IsHorizontalMouseWheel && wheel.MouseWheelDelta < 0 && (args.KeyModifiers & VirtualKeyModifiers.Shift) == 0)
-                QueuePage();
-        }), handledEventsToo: true);
-        feed.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, args) =>
-        {
-            if (args.Key is VirtualKey.Down or VirtualKey.PageDown or VirtualKey.End) QueuePage();
-        }), handledEventsToo: true);
+        feed.LayoutUpdated += (_, _) => queuePage(true);
+        ObservePagingInput(feed, queuePage);
 
         void Detach()
         {
             if (scroller is not null) scroller.ViewChanged -= ViewChanged;
             scroller = null;
-            if (home) homeScroller = null;
         }
 
         void ViewChanged(object? sender, ScrollViewerViewChangedEventArgs args)
@@ -96,18 +65,39 @@ internal sealed partial class MainWindow
             if (scroller is null) return;
             var movedDown = scroller.VerticalOffset > offset;
             offset = scroller.VerticalOffset;
-            if (movedDown) QueuePage();
+            if (movedDown) queuePage(false);
         }
+    }
 
-        static bool NearEnd(ScrollViewer candidate, bool underfilled) => candidate.ViewportHeight > 0 &&
-            (underfilled ? candidate.ScrollableHeight == 0 :
-                candidate.ScrollableHeight - candidate.VerticalOffset <= candidate.ViewportHeight / 2);
-        bool IsActive(BrowseView view) => !closed && !settingsVisible && !downloadsVisible && !search.Active && playback.Selected is null &&
-            feed.Visibility == Visibility.Visible && (home ? view == BrowseView.Home : view is BrowseView.History or BrowseView.Subscriptions);
-
-        void QueuePage(bool underfilled = false)
+    private static void ObservePagingInput(FrameworkElement feed, Action<bool> queuePage)
+    {
+        // A downward gesture may not change the offset at the end of a short page.
+        feed.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, args) =>
         {
-            if (queued || scroller is not { } candidate || !NearEnd(candidate, underfilled) ||
+            var wheel = args.GetCurrentPoint(feed).Properties;
+            if (!wheel.IsHorizontalMouseWheel && wheel.MouseWheelDelta < 0 && (args.KeyModifiers & VirtualKeyModifiers.Shift) == 0)
+                queuePage(false);
+        }), handledEventsToo: true);
+        feed.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, args) =>
+        {
+            if (args.Key is VirtualKey.Down or VirtualKey.PageDown or VirtualKey.End) queuePage(false);
+        }), handledEventsToo: true);
+    }
+
+    private Action<bool> CreateFeedPaging(Func<BrowseView, bool> isVisibleRoute,
+        Func<(FrameworkElement Scroller, double Viewport, double Scrollable, double Offset)?> measure)
+    {
+        bool queued = false;
+        return QueuePage;
+
+        static bool NearEnd(double viewport, double scrollable, double offset, bool underfilled) => viewport > 0 &&
+            (underfilled ? scrollable == 0 : scrollable - offset <= viewport / 2);
+        bool IsActive(BrowseView view) => !closed && !settingsVisible && !downloadsVisible && !search.Active && playback.Selected is null &&
+            isVisibleRoute(view);
+
+        void QueuePage(bool underfilled)
+        {
+            if (queued || measure() is not { } candidate || !NearEnd(candidate.Viewport, candidate.Scrollable, candidate.Offset, underfilled) ||
                 controller is not { Busy: false, Phase: SessionPhase.SignedIn, AppendFailed: false,
                     SelectedAccount: { } account, Continuation: { } cursor } current || !IsActive(current.View)) return;
             var view = current.View;
@@ -116,7 +106,8 @@ internal sealed partial class MainWindow
             queued = DispatcherQueue.TryEnqueue(async () =>
             {
                 queued = false;
-                if (!ReferenceEquals(candidate, scroller) || !NearEnd(candidate, underfilled) ||
+                if (measure() is not { } latest || !ReferenceEquals(candidate.Scroller, latest.Scroller) ||
+                    !NearEnd(latest.Viewport, latest.Scrollable, latest.Offset, underfilled) ||
                     !ReferenceEquals(current, controller) || current is not { Busy: false, Phase: SessionPhase.SignedIn, AppendFailed: false } ||
                     current.View != view || !IsActive(view) || !ReferenceEquals(account, current.SelectedAccount) ||
                     !ReferenceEquals(videos, current.Videos) || cursor != current.Continuation) return;
@@ -201,20 +192,6 @@ internal sealed partial class MainWindow
         });
     }
 
-    private void RenderHomeShelves(IReadOnlyList<HomeShelf> shelves)
-    {
-        // Continuations append new shelf objects to the existing snapshot, so don't reset its scroller.
-        var keepsPrefix = homeShelves.Count <= shelves.Count && homeShelves.Select((shelf, i) => ReferenceEquals(shelf, shelves[i])).All(same => same);
-        if (!keepsPrefix)
-        {
-            libraryOrigin = null;
-            homeOrigin = null;
-            CancelLibraryImages();
-            homeShelves.Clear();
-        }
-        for (var i = homeShelves.Count; i < shelves.Count; i++) homeShelves.Add(shelves[i]);
-    }
-
     private void RenderLibraryVideos(IReadOnlyList<HistoryVideo>? videos)
     {
         if (ReferenceEquals(displayedVideos, videos)) return;
@@ -231,56 +208,6 @@ internal sealed partial class MainWindow
             for (var i = libraryVideos.Count; i < videos.Count; i++) libraryVideos.Add(videos[i]);
     }
 
-    private void RenderHomeShelf(ContainerContentChangingEventArgs args)
-    {
-        if (args.ItemContainer.ContentTemplateRoot is not Grid host ||
-            host.Children[0] is not ContentControl headerHost || host.Children[1] is not GridView feed) return;
-        var shelf = !closed && !args.InRecycleQueue ? args.Item as HomeShelf : null;
-        if (ReferenceEquals(feed.Tag, shelf)) return;
-
-        feed.Tag = null;
-        feed.ItemsSource = null;
-        CancelLibraryImages(feed);
-        feed.ContainerContentChanging -= RenderShelfCard;
-        feed.ItemClick -= OpenHomeVideoAsync;
-        if (host.Tag is not ValueTuple<TextBlock, HorizontalShelf> binding)
-        {
-            var heading = new TextBlock
-            {
-                Margin = new Thickness(6, 0, 0, 0), FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
-            };
-            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-            var arrows = new HorizontalShelf(heading);
-            feed.Loaded += (_, _) =>
-            {
-                loadedHomeFeeds.Add(feed);
-                if (feed.Tag is HomeShelf bound) HomeShelfLayout.Apply(feed, bound.Videos, libraryTextSettings.TextScaleFactor);
-                HomeShelfLayout.ApplyItemHeight(feed);
-            };
-            feed.Unloaded += (_, _) => loadedHomeFeeds.Remove(feed);
-            arrows.Bind(feed, () => homeScroller);
-            headerHost.Content = arrows.Header;
-            binding = (heading, arrows);
-            host.Tag = binding;
-        }
-        var (header, shelfArrows) = binding;
-        header.Text = "";
-        shelfArrows.SetTitle(shelf?.Title);
-        AutomationProperties.SetName(feed, "");
-        if (shelf is null) return;
-
-        header.Text = shelf.Title;
-        AutomationProperties.SetName(feed, shelf.Title);
-        HomeShelfLayout.Apply(feed, shelf.Videos, libraryTextSettings.TextScaleFactor);
-        feed.Tag = shelf;
-        feed.ContainerContentChanging += RenderShelfCard;
-        feed.ItemClick += OpenHomeVideoAsync;
-
-        feed.ItemsSource = shelf.Videos;
-        args.Handled = true;
-    }
-
     private static ScrollViewer? FindFeedScroller(DependencyObject parent)
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
@@ -292,56 +219,22 @@ internal sealed partial class MainWindow
         return null;
     }
 
-
-    private void RenderShelfCard(ListViewBase sender, ContainerContentChangingEventArgs args)
-    {
-        var feed = (GridView)sender;
-        HomeShelfLayout.ApplyItemHeight(feed);
-        RenderLibraryCard(feed, args, resize: false, shelfCaptionHeight: HomeShelfLayout.CaptionHeight(feed));
-    }
-
-    private async void OpenHomeVideoAsync(object sender, ItemClickEventArgs args)
-    {
-        if (closed || settingsVisible || downloadsVisible || search.Active || playback.Selected is not null ||
-            controller is not { CanPlayFeed: true, View: BrowseView.Home } current ||
-            sender is not GridView { Tag: HomeShelf shelf } || args.ClickedItem is not HistoryVideo video ||
-            !current.HomeShelves.Any(candidate => ReferenceEquals(candidate, shelf)) ||
-            !shelf.Videos.Any(candidate => ReferenceEquals(candidate, video))) return;
-        libraryOrigin = video;
-        homeOrigin = shelf;
-        await OpenVideoAsync(video);
-    }
-
-    private void RestoreHomeFocus(HistoryVideo? origin)
-    {
-        var shelves = C<ListView>("HomeShelvesList");
-        if (homeOrigin is { } shelf && origin is not null && homeShelves.Any(candidate => ReferenceEquals(candidate, shelf)) &&
-            shelf.Videos.Any(candidate => ReferenceEquals(candidate, origin)))
-        {
-            shelves.ScrollIntoView(shelf);
-            shelves.UpdateLayout();
-            if (shelves.ContainerFromItem(shelf) is ListViewItem { ContentTemplateRoot: Grid host } &&
-                host.Children[1] is GridView feed && ReferenceEquals(feed.Tag, shelf))
-            {
-                feed.ScrollIntoView(origin);
-                feed.UpdateLayout();
-                if (feed.ContainerFromItem(origin) is Control item && item.Focus(FocusState.Programmatic)) return;
-            }
-        }
-        C<Button>("HomeButton").Focus(FocusState.Programmatic);
-    }
-
-    private void RenderLibraryCard(GridView feed, ContainerContentChangingEventArgs args, bool resize = true, double? shelfCaptionHeight = null)
+    private void RenderLibraryCard(GridView feed, ContainerContentChangingEventArgs args)
     {
         var container = args.ItemContainer;
-        if (libraryImages.Remove(container, out var previous)) previous.Request.Cancel();
+        CancelLibraryImage(container);
         AutomationProperties.SetName(container, "");
         if (container.ContentTemplateRoot is not Grid host) return;
         host.Children.Clear();
         host.RowDefinitions.Clear();
         if (closed || args.InRecycleQueue || args.Item is not HistoryVideo video) return;
-        if (resize) SizeLibraryCards(feed);
+        SizeLibraryCards(feed);
+        BindLibraryCard(feed, container, host, video);
+        args.Handled = true;
+    }
 
+    private void BindLibraryCard(FrameworkElement feed, FrameworkElement container, Grid host, HistoryVideo video, double? shelfCaptionHeight = null)
+    {
         var sage = new SolidColorBrush(ColorHelper.FromArgb(255, 192, 215, 174));
         var muted = new SolidColorBrush(ColorHelper.FromArgb(255, 172, 184, 174));
         var image = new Image { Stretch = Stretch.UniformToFill };
@@ -389,11 +282,9 @@ internal sealed partial class MainWindow
         host.Children.Add(cover);
         Grid.SetRow(labels, 1);
         host.Children.Add(labels);
-        var identity = resize && controller?.View == BrowseView.History ? controller.SelectedAccount : null;
+        var identity = shelfCaptionHeight is null && controller?.View == BrowseView.History ? controller.SelectedAccount : null;
         var today = DateOnly.FromDateTime(DateTime.Today);
         SetPublication(video.PublishedAge ?? (video.PublishedDate is { } date ? HistoryPublicationDates.FormatAge(date, today) : null), video.PublishedDate);
-        args.Handled = true;
-
         var request = new CancellationTokenSource();
         libraryImages.Add(container, (feed, request));
         _ = LoadCardDetailsAsync();
@@ -445,7 +336,7 @@ internal sealed partial class MainWindow
         }
     }
 
-    private async Task LoadLibraryImageAsync(SelectorItem container, Image image, string videoId, CancellationTokenSource request)
+    private async Task LoadLibraryImageAsync(FrameworkElement container, Image image, string videoId, CancellationTokenSource request)
     {
         try
         {
@@ -472,6 +363,11 @@ internal sealed partial class MainWindow
         return bitmap;
     }
 
+    private void CancelLibraryImage(FrameworkElement container)
+    {
+        if (libraryImages.Remove(container, out var entry)) entry.Request.Cancel();
+    }
+
     private void CancelLibraryImages(GridView? feed = null)
     {
         foreach (var (container, entry) in libraryImages.Where(pair => feed is null || ReferenceEquals(pair.Value.Feed, feed)).ToArray())
@@ -483,6 +379,7 @@ internal sealed partial class MainWindow
 
     private void DisposeLibrary()
     {
+        DisposeHome();
         CancelLibraryImages();
         libraryThumbnails.Dispose();
         historyPublicationDates.Dispose();

@@ -409,7 +409,7 @@ internal sealed partial class MainWindow : Window
             var videosStatus = C<TextBlock>("VideosStatusText");
             videosStatus.Visibility = ToVisibility(!home && !subscriptions);
             AutomationProperties.SetName(C<GridView>("HistoryList"), subscriptions ? $"Videos: {controller.SelectedSubscriptionChannel?.Name ?? "All Subscriptions"}" : "Watch history");
-            C<ListView>("HomeShelvesList").Visibility = ToVisibility(home && !search.Active);
+            C<ScrollView>("HomeShelvesList").Visibility = ToVisibility(home && !search.Active);
             C<GridView>("HistoryList").Visibility = ToVisibility(!home && !search.Active);
             RenderSearch();
             C<Grid>("HistoryPanel").Visibility = ToVisibility(!settingsVisible && !downloadsVisible && signedIn && playback.Selected is null);

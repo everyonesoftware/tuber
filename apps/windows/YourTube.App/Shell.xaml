@@ -37,12 +37,21 @@
       <Grid RowSpacing="4" Margin="0,0,0,14">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <ContentControl HorizontalContentAlignment="Stretch" IsTabStop="False"/>
-        <GridView Grid.Row="1" Height="218" Padding="0,0,0,8" SelectionMode="None" IsItemClickEnabled="True"
-                  ItemTemplate="{StaticResource LibraryCardTemplate}" ItemContainerStyle="{StaticResource LibraryCardContainer}"
-                  ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                  ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
-          <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Vertical" MaximumRowsOrColumns="1" ItemWidth="240" ItemHeight="205"/></ItemsPanelTemplate></GridView.ItemsPanel>
-        </GridView>
+        <ScrollView Grid.Row="1" Height="218" ContentOrientation="Horizontal" HorizontalScrollMode="Enabled"
+                    HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Hidden"
+                    ZoomMode="Disabled" IsTabStop="False">
+          <ItemsRepeater VerticalAlignment="Top">
+            <ItemsRepeater.Layout><StackLayout Orientation="Horizontal"/></ItemsRepeater.Layout>
+            <ItemsRepeater.ItemTemplate>
+              <DataTemplate>
+                <Button Width="240" Height="205" Padding="0" BorderThickness="0" Background="Transparent"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsEnabled="False">
+                  <Grid Padding="6"/>
+                </Button>
+              </DataTemplate>
+            </ItemsRepeater.ItemTemplate>
+          </ItemsRepeater>
+        </ScrollView>
       </Grid>
     </DataTemplate>
   </Grid.Resources>
@@ -146,12 +155,16 @@
           <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" ItemWidth="230" ItemHeight="212"/></ItemsPanelTemplate></GridView.ItemsPanel>
           <GridView.Footer><Button x:Name="FeedRetryButton" Content="Retry loading more videos" Margin="0,0,0,16" HorizontalAlignment="Center" Visibility="Collapsed"/></GridView.Footer>
         </GridView>
-        <ListView x:Name="HomeShelvesList" Grid.Column="1" Padding="0,0,8,0" SelectionMode="None" Visibility="Collapsed"
-                  ItemTemplate="{StaticResource HomeShelfTemplate}"
-                  ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Home shelves">
-          <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="IsTabStop" Value="False"/></Style></ListView.ItemContainerStyle>
-          <ListView.Footer><Button x:Name="HomeRetryButton" Content="Retry loading more rows" Margin="0,0,0,16" HorizontalAlignment="Center" Visibility="Collapsed"/></ListView.Footer>
-        </ListView>
+        <ScrollView x:Name="HomeShelvesList" Grid.Column="1" Visibility="Collapsed" ContentOrientation="Vertical"
+                    HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Enabled"
+                    ZoomMode="Disabled" IsTabStop="False" XYFocusKeyboardNavigation="Enabled" AutomationProperties.Name="Home shelves">
+          <StackPanel Margin="0,0,8,0">
+            <ItemsRepeater x:Name="HomeRows" ItemTemplate="{StaticResource HomeShelfTemplate}">
+              <ItemsRepeater.Layout><StackLayout Orientation="Vertical"/></ItemsRepeater.Layout>
+            </ItemsRepeater>
+            <Button x:Name="HomeRetryButton" Content="Retry loading more rows" Margin="0,0,0,16" HorizontalAlignment="Center" Visibility="Collapsed"/>
+          </StackPanel>
+        </ScrollView>
         <Grid x:Name="SearchResultsPanel" Grid.Column="1" RowSpacing="8" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <TextBlock x:Name="SearchResultsStatus" TextWrapping="Wrap" Foreground="{StaticResource Muted}" AutomationProperties.LiveSetting="Polite"/>
