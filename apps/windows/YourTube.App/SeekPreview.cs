@@ -62,7 +62,7 @@ internal sealed partial class MainWindow
         hoveredChapterIndex = -1;
         var slider = C<Slider>("PlayerSeek");
         double width = C<Border>("PlayerSeekHitArea").ActualWidth;
-        var layout = C<StackPanel>("PlayerTransport").Visibility == Visibility.Visible
+        var layout = C<Grid>("PlayerSeekSurface").Visibility == Visibility.Visible
             ? ChapterTrackLayout.Create(seekChapters, slider.Maximum, width) : [];
         track.Visibility = ToVisibility(layout.Length > 0);
         track.Opacity = slider.IsEnabled ? 1 : .5;

@@ -105,6 +105,51 @@ internal static class WiringTests
         var captionCode = File.ReadAllText(Path.Combine(app, "PlaybackCaptions.cs"));
         var directMenus = new[] { ("PlayerSpeedButton", "Playback speed"), ("PlayerQualityButton", "Video quality"), ("PlayerCaptionsButton", "Subtitles / CC") };
         var playerRow = Named("PlayerFullscreen").Parent!;
+        StateTests.Verify(new[] { ("PlayerLikeButton", "Like video"), ("PlayerWatchLaterButton", "Save to Watch Later") }.All(entry =>
+                names.TryGetValue(entry.Item1, out var type) && type == "Button" && Named(entry.Item1).Parent == playerRow &&
+                Named(entry.Item1).Attribute("Content") is null && Named(entry.Item1).Elements().Any(e => e.Name.LocalName is "FontIcon" or "PathIcon" or "Grid") &&
+                (string?)Named(entry.Item1).Attribute("AutomationProperties.Name") == entry.Item2 &&
+                (string?)Named(entry.Item1).Attribute("AutomationProperties.ItemStatus") == "Unknown" &&
+                (string?)Named(entry.Item1).Attribute("ToolTipService.ToolTip") == entry.Item2 &&
+                (bool?)Named(entry.Item1).Attribute("IsEnabled") == false),
+            "Like and Save to Watch Later start unknown and disabled as accessible native buttons in the shared transport row");
+        StateTests.Verify(names.TryGetValue("PlayerVideoAccountStatus", out var accountStatus) && accountStatus == "TextBlock" &&
+            Named("PlayerVideoAccountStatus").Parent == Named("PlayerTransport") &&
+            (string?)Named("PlayerVideoAccountStatus").Attribute("AutomationProperties.LiveSetting") == "Polite" &&
+            (string?)Named("PlayerVideoAccountStatus").Attribute("Visibility") == "Collapsed",
+            "player account-action feedback is an initially hidden polite live region in the shared transport");
+        var accountActionPath = Path.Combine(app, "PlaybackAccountActions.cs");
+        var accountActionCode = File.Exists(accountActionPath) ? File.ReadAllText(accountActionPath) : "";
+        StateTests.Verify(code.Contains("WireVideoAccountActions();") &&
+            accountActionCode.Contains("UseVideoAccountActionAsync(VideoAccountAction.Like)") &&
+            accountActionCode.Contains("UseVideoAccountActionAsync(VideoAccountAction.WatchLater)") &&
+            Regex.IsMatch(accountActionCode, @"(?s)else if \(known is null\)\s*\{[^}]*GetVideoAccountStateAsync\(context.Video.VideoId, requested, token\).*?else.*?SetVideoAccountActionAsync\(context.Video.VideoId, requested, desired, token\)"),
+            "either native button reads unknown state without writing, and only explicitly toggles a known state for its captured video");
+        StateTests.Verify(Regex.IsMatch(code, @"UpdateVideoAccountContext\(showTheater && !showChannelDetails \? selected : null\);") &&
+            Regex.IsMatch(code, @"closingTheater = true;\s*RetireVideoAccountContext\(\);") &&
+            Regex.IsMatch(windowClose, @"RetireVideoAccountContext\(\);[\s\S]*?FinishWindowCloseAsync") &&
+            Regex.IsMatch(code, @"Closed \+= \(_, _\) =>\s*\{\s*closed = true;[\s\S]*?RetireVideoAccountContext\(\);"),
+            "leaving the visible Theater or closing it or the window retires account actions before close drains");
+        StateTests.Verify(Regex.IsMatch(accountActionCode, @"(?s)videoAccountContext = null;.*?previous\.Lifetime\.Cancel\(\);") &&
+            accountActionCode.Contains("ReferenceEquals(controller.SelectedAccount, context.Account)") &&
+            accountActionCode.Contains("controller.ActiveLoginId == context.LoginId") &&
+            accountActionCode.Contains("ReferenceEquals(playback.Selected, context.Video)") &&
+            Regex.IsMatch(accountActionCode, @"(?s)catch \(YouTubeException\).*?if \(!OwnsVideoAccountContext\(context\)\) return;.*?context.State = action switch") &&
+            accountActionCode.Contains("VideoAccountAction.Like => previous with { IsLiked = result?.IsLiked }") &&
+            accountActionCode.Contains("VideoAccountAction.WatchLater => previous with { IsInWatchLater = result?.IsInWatchLater }") &&
+            accountActionCode.Contains("|| context.Busy) return;") && accountActionCode.Contains("bool enabled = context is not null;") &&
+            accountActionCode.Contains("Retry checking") &&
+            accountActionCode.Contains("value == true") && accountActionCode.Contains("AutomationProperties.SetItemStatus"),
+            "only the requested action changes on success or failure, and the busy guard keeps keyboard focus without accepting duplicate clicks");
+        StateTests.Verify(names.TryGetValue("PlayerTransportScroll", out var accountTransportScroll) && accountTransportScroll == "ScrollViewer" &&
+            playerRow.Parent!.Parent == Named("PlayerTransportScroll") && Named("PlayerTransportScroll").Parent == Named("PlayerTransport") &&
+            (string?)Named("PlayerTransportScroll").Attribute("HorizontalScrollMode") == "Enabled" &&
+            (string?)Named("PlayerTransportScroll").Attribute("HorizontalScrollBarVisibility") == "Auto" &&
+            (string?)Named("PlayerTransportScroll").Attribute("VerticalScrollMode") == "Disabled" &&
+            code.Contains("row.Width = Math.Max(row.MinWidth, stageWidth - padding.Left - padding.Right);") &&
+            code.Contains("videoAccountContext is { UserOperation: true }"),
+            "extreme widths keep every transport action reachable in one native row, and an explicit account operation keeps its feedback visible");
+        Console.WriteLine("PASS: shared native Like and Watch Later controls, unknown-state retry, confirmed feedback, and playback ownership wiring.");
         var share = playerRow.Elements().SingleOrDefault(e => (string?)e.Attribute("AutomationProperties.Name") == "Share video");
         StateTests.Verify(share?.Name.LocalName == "Button" && share.Attribute("Content") is null &&
             share.Elements().Any(e => e.Name.LocalName is "PathIcon" or "FontIcon" or "SymbolIcon") &&
@@ -163,7 +208,7 @@ internal static class WiringTests
         Console.WriteLine("PASS: native video share template, transport lifecycle, playback snapshot and explicit clipboard wiring.");
         StateTests.Verify(!names.ContainsKey("PlayerSettingsGear") &&
             playerRow.Elements().Select(e => (string?)e.Attribute(x + "Name")).SequenceEqual(
-                new[] { "PlayerDownloadButton", "PlayerSpeedButton", "PlayerQualityButton", "PlayerCaptionsButton", (string?)share!.Attribute(x + "Name"), "PlayerFullscreen" }) &&
+                new[] { "PlayerLikeButton", "PlayerWatchLaterButton", "PlayerDownloadButton", "PlayerSpeedButton", "PlayerQualityButton", "PlayerCaptionsButton", (string?)share!.Attribute(x + "Name"), "PlayerFullscreen" }) &&
             directMenus.All(entry => playerRow.Elements().Any(button => (string?)button.Attribute(x + "Name") == entry.Item1 &&
                 button.Name.LocalName == "Button" && (string?)button.Attribute("AutomationProperties.Name") == entry.Item2 &&
                 (string?)button.Attribute("ToolTipService.ToolTip") == entry.Item2 && button.Attribute("Content") is null &&
@@ -179,7 +224,7 @@ internal static class WiringTests
         StateTests.Verify((string?)playerRow.Parent!.Attribute(x + "Name") == "PlayerTransportRow" &&
             (string?)leadingControls.Attribute(x + "Name") == "PlayerLeadingControls" &&
             (string?)playerRow.Attribute(x + "Name") == "PlayerTrailingControls" && Regex.IsMatch(code,
-                @"(?s)private void ResizePlayerTransport\(double stageWidth\).*?var spacing = stageWidth < 460 \? 4d : 10d;\s*C<Grid>\(""PlayerTransportRow""\)\.ColumnSpacing = spacing;\s*C<Grid>\(""PlayerLeadingControls""\)\.ColumnSpacing = spacing;\s*C<StackPanel>\(""PlayerTrailingControls""\)\.Spacing = spacing;.*?if \(slot.Width == slotWidth\) return;"),
+                @"(?s)private void ResizePlayerTransport\(double stageWidth\).*?var spacing = stageWidth < 536 \? 4d : 10d;\s*C<Grid>\(""PlayerTransportRow""\)\.ColumnSpacing = spacing;\s*C<Grid>\(""PlayerLeadingControls""\)\.ColumnSpacing = spacing;\s*C<StackPanel>\(""PlayerTrailingControls""\)\.Spacing = spacing;.*?bool compact = stageWidth < 484;.*?if \(slot.Width == slotWidth\) return;"),
             "narrow stages keep the original spacing and the row updates even when the reserved volume slot stays the same size");
         StateTests.Verify(code.Contains("WirePlayerFlyout(PlayerFlyout(\"PlayerCaptionsButton\"), PopulateCaptionFlyout);") &&
             captionCode.Contains("playbackResolver.GetCaptionTracks(catalog)") && captionCode.Contains("Captions unavailable") &&
@@ -364,9 +409,14 @@ internal static class WiringTests
             "startup clock observation must not wait indefinitely for the History seek-completion gate");
         StateTests.Verify(overlayUpdate.Contains("overlay.Visibility = ToVisibility(theaterActive);") &&
             overlayUpdate.Contains("var transport = C<StackPanel>(\"PlayerTransport\");") &&
-            overlayUpdate.Contains("transport.Visibility = ToVisibility(ready);") &&
-            Regex.IsMatch(overlayUpdate, @"playerClock\?\.Stop\(\);\s*UpdatePlayerControlsVisibility\(\);\s*return;"),
-            "the close action remains available while playback loads or has failed, independently of transport readiness");
+            overlayUpdate.Contains("transport.Visibility = ToVisibility(ready || videoAccountContext is not null);") &&
+            overlayUpdate.Contains("seekSurface.Visibility = ToVisibility(ready);") &&
+            overlayUpdate.Contains("C<Grid>(\"PlayerLeadingControls\").Visibility = ToVisibility(ready);") &&
+            Regex.IsMatch(overlayUpdate, @"(?s)foreach \(var name in new\[\] \{ ""PlayerDownloadButton"", ""PlayerSpeedButton"", ""PlayerQualityButton"",\s*""PlayerCaptionsButton"", ""PlayerShareButton"", ""PlayerFullscreen"" \}\)\s*C<Button>\(name\)\.Visibility = ToVisibility\(ready\);") &&
+            Named("PlayerSeek").Parent == Named("PlayerSeekSurface") &&
+            Named("PlayerError").Parent == Named("TheaterDetails") && Named("PlayerRetryButton").Ancestors().Contains(Named("TheaterDetails")) &&
+            Regex.IsMatch(overlayUpdate, @"(?s)if \(!ready\).*?playerRunning = false;.*?playerClock\?\.Stop\(\);\s*UpdatePlayerControlsVisibility\(\);\s*return;"),
+            "the same account row remains available during loading and failure without exposing media controls or retiring close");
         var closeTheater = Regex.Match(code, @"private async Task CloseVideoAsync\(\)[\s\S]*?\r?\n    \}").Value;
         StateTests.Verify(code.Contains("C<Button>(\"PlayerCloseButton\").Click += async (_, _) => await CloseVideoAsync();") &&
             Regex.IsMatch(closeTheater, @"await FlushWatchProgressAsync\(budget\.Token\);[\s\S]*?playback\.Back\(\);\s*RestoreLibraryFocus\(origin\);\s*QueueSubscriptionFeedRefresh\(origin\);"),
@@ -550,12 +600,12 @@ internal static class WiringTests
             "rebuilding at a new duration remaps stationary hover and both parts of that chapter grow by 20 percent");
         StateTests.Verify(Regex.IsMatch(seekCode, @"if \(layout\.Length == 0\)\s*\{[^}]*HideSeekPreview\(\);[^}]*return;"),
             "an unavailable seek track clears stale hover rather than exposing the native visuals");
-        StateTests.Verify(Regex.IsMatch(seekCode, @"var layout = C<StackPanel>\(""PlayerTransport""\)\.Visibility == Visibility\.Visible\s*\? ChapterTrackLayout\.Create") &&
+        StateTests.Verify(Regex.IsMatch(seekCode, @"var layout = C<Grid>\(""PlayerSeekSurface""\)\.Visibility == Visibility\.Visible\s*\? ChapterTrackLayout\.Create") &&
             seekCode.Contains("if (!slider.IsEnabled) HideSeekPreview();") && seekCode.Contains("if (!seek.IsEnabled || width <= 0"),
             "visible transport keeps the custom track during quality changes, but disabled seeking cannot show a hover preview");
         StateTests.Verify(Regex.IsMatch(overlayUpdate,
-            @"var transport = C<StackPanel>\(""PlayerTransport""\);\s*(?://[^\r\n]*\s*)?bool transportJustShown = ready && transport\.Visibility != Visibility\.Visible;\s*transport\.Visibility = ToVisibility\(ready\);") &&
-            Regex.IsMatch(overlayUpdate, @"seek\.Maximum = Math\.Max\(duration, 1\);\s*if \(transportJustShown \|\| seekabilityChanged \|\| durationChanged\) UpdateChapterTrack\(\);"),
+            @"bool seekJustShown = ready && seekSurface\.Visibility != Visibility\.Visible;") &&
+            Regex.IsMatch(overlayUpdate, @"seek\.Maximum = Math\.Max\(duration, 1\);\s*if \(seekJustShown \|\| seekabilityChanged \|\| durationChanged\) UpdateChapterTrack\(\);"),
             "reopening the same video redraws the cleared seek track even when duration, seekability and size are unchanged");
         StateTests.Verify(names.ContainsKey("PlayerSeekThumbnail") && Named("PlayerSeekThumbnail").Ancestors().Contains(Named("PlayerSeekPreview")) &&
             (string?)Named("PlayerSeekThumbnail").Attribute("Visibility") == "Collapsed" &&
@@ -668,7 +718,7 @@ internal static class WiringTests
             code.Contains("if (!ReferenceEquals(watchStatusIdentity, watchIdentity))") &&
             code.ReplaceLineEndings("\n").Contains("watchStatusIdentity = watchIdentity;\n            ResetWatchStatus();"),
             "watch status resets on account changes or sign-out, not when the same account opens Settings");
-        foreach (Match lookup in Regex.Matches(code + libraryCode + homeCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher + shareCode, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
+        foreach (Match lookup in Regex.Matches(code + libraryCode + homeCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher + shareCode + accountActionCode, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
             StateTests.Verify(names.TryGetValue(lookup.Groups["name"].Value, out var type) && type == lookup.Groups["type"].Value, "typed native control lookup matches XML: " + lookup.Groups["name"].Value);
         var library = Named("HistoryList");
         StateTests.Verify(Regex.IsMatch(libraryCode, @"var progress = .*BrowseView\.Subscriptions.*video\.PercentWatched") &&

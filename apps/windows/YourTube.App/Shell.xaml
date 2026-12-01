@@ -376,6 +376,7 @@
             </StackPanel.Resources>
             <StackPanel.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#E6000000" Offset="0.55"/><GradientStop Color="#F5000000" Offset="1"/></LinearGradientBrush></StackPanel.Background>
             <TextBlock x:Name="PlayerQualityStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
+            <TextBlock x:Name="PlayerVideoAccountStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
             <StackPanel x:Name="PlayerDownloadFeedback" Visibility="Collapsed" Spacing="3">
               <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -384,7 +385,7 @@
               </Grid>
               <ProgressBar x:Name="PlayerDownloadProgress" Minimum="0" Maximum="100" AutomationProperties.Name="Download progress" Visibility="Collapsed"/>
             </StackPanel>
-            <Grid>
+            <Grid x:Name="PlayerSeekSurface">
               <Slider x:Name="PlayerSeek" Minimum="0" Maximum="1" StepFrequency="0.1" SmallChange="5" LargeChange="10" IsThumbToolTipEnabled="False"
                       Foreground="{ThemeResource SliderTrackValueFill}" Background="{ThemeResource SliderTrackFill}"
                       Opacity="0" UseSystemFocusVisuals="False" IsHitTestVisible="False" AutomationProperties.Name="Playback position"/>
@@ -398,7 +399,9 @@
               </Canvas>
               <Border x:Name="PlayerSeekHitArea" Background="Transparent" ManipulationMode="None" AutomationProperties.AccessibilityView="Raw"/>
             </Grid>
-            <Grid x:Name="PlayerTransportRow" ColumnSpacing="10">
+            <ScrollViewer x:Name="PlayerTransportScroll" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="False">
+            <Grid x:Name="PlayerTransportRow" MinWidth="402" ColumnSpacing="10">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <Grid x:Name="PlayerLeadingControls" ColumnSpacing="10">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -420,6 +423,20 @@
                 </TextBlock>
               </Grid>
               <StackPanel x:Name="PlayerTrailingControls" Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                <Button x:Name="PlayerLikeButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Like video" AutomationProperties.Name="Like video" AutomationProperties.ItemStatus="Unknown">
+                  <Grid>
+                    <FontIcon Glyph="&#xE8E1;" FontSize="18"/>
+                    <Border x:Name="PlayerLikeIndicator" Height="2" Width="12" Margin="0,0,0,-4" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                            Background="{ThemeResource SliderTrackValueFill}" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                  </Grid>
+                </Button>
+                <Button x:Name="PlayerWatchLaterButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Save to Watch Later" AutomationProperties.Name="Save to Watch Later" AutomationProperties.ItemStatus="Unknown">
+                  <Grid>
+                    <FontIcon Glyph="&#xE823;" FontSize="18"/>
+                    <Border x:Name="PlayerWatchLaterIndicator" Height="2" Width="12" Margin="0,0,0,-4" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                            Background="{ThemeResource SliderTrackValueFill}" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                  </Grid>
+                </Button>
                 <Button x:Name="PlayerDownloadButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Download video" AutomationProperties.Name="Download video">
                   <FontIcon Glyph="&#xE896;" FontSize="18"/>
                   <Button.Flyout><Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterStyle="{StaticResource DownloadFormatsPresenter}"/></Button.Flyout>
@@ -447,6 +464,7 @@
                 <Button x:Name="PlayerFullscreen" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Fullscreen" AutomationProperties.Name="Fullscreen"><FontIcon Glyph="&#xE740;" FontSize="18"/></Button>
               </StackPanel>
             </Grid>
+            </ScrollViewer>
             </StackPanel>
             <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
               <Border x:Name="PlayerSeekPreview" Visibility="Collapsed" IsHitTestVisible="False" Width="200"

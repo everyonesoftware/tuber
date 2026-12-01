@@ -11,6 +11,7 @@
   <ItemGroup><Compile Include="../YourTube.App/SessionLogins.cs" Link="SessionLogins.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../YourTube.App/SessionIdentities.cs" Link="SessionIdentities.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../YourTube.App/SessionChannelSubscriptions.cs" Link="SessionChannelSubscriptions.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../YourTube.App/SessionVideoActions.cs" Link="SessionVideoActions.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../YourTube.App/LoginDiskGuards.cs" Link="LoginDiskGuards.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../YourTube.App/DownloadQualitySelection.cs" Link="DownloadQualitySelection.cs" /></ItemGroup>
 </Project>

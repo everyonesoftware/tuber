@@ -132,6 +132,7 @@ internal sealed partial class MainWindow : Window
         WirePlaybackDownload();
         WireVideoShare();
         WireChannelSubscriptions();
+        WireVideoAccountActions();
         WireDownloads();
         C<Button>("PlayerCloseButton").Click += async (_, _) => await CloseVideoAsync();
         C<Button>("PlayerRetryButton").Click += async (_, _) => { if (!closingTheater && !playerFlyoutsClosing) { SyncPlaybackContext(); await playback.RetryAsync(); } };
@@ -221,6 +222,7 @@ internal sealed partial class MainWindow : Window
             CancelPickerAvatars(ref identityManagerAvatars);
             CancelChannelImages();
             RetireSubscriptionContext();
+            RetireVideoAccountContext();
             CancelWatchRequest();
             BindWatchSeekSource(null);
             playerClock?.Stop();
@@ -604,6 +606,7 @@ internal sealed partial class MainWindow : Window
             });
         using var budget = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
         closingTheater = true;
+        RetireVideoAccountContext();
         theaterWatchDeadline = budget.Token;
         try
         {
@@ -626,6 +629,7 @@ internal sealed partial class MainWindow : Window
         {
             ShowPlayerBrowserNotice(null);
             PlayerProgressFlyout.Hide();
+            C<ScrollViewer>("PlayerTransportScroll").ChangeView(0, null, null, disableAnimation: true);
             if (theater.VerticalOffset > 0) theater.ChangeView(null, 0, null, disableAnimation: true);
             CancelWatchRequest();
             watchSelection = selected;
@@ -707,6 +711,7 @@ internal sealed partial class MainWindow : Window
         C<Button>("PlayerOpenYouTubeButton").IsEnabled = selected is not null;
         C<ProgressRing>("PlayerBusyRing").IsActive = playback.Busy;
         C<ProgressRing>("PlayerBusyRing").Visibility = ToVisibility(playback.Busy);
+        UpdateVideoAccountContext(showTheater && !showChannelDetails ? selected : null);
         UpdatePlayerOverlay();
         if (playerProgressOpen) RenderPlaybackProgress();
     }
@@ -941,12 +946,16 @@ internal sealed partial class MainWindow : Window
     private void ResizePlayerTransport(double stageWidth)
     {
         if (stageWidth <= 0) return;
-        // Give the time label room even when the full-width volume slider is revealed.
-        var spacing = stageWidth < 460 ? 4d : 10d;
+        // Account actions add two buttons; compact the existing row before crowding the time label.
+        var spacing = stageWidth < 536 ? 4d : 10d;
         C<Grid>("PlayerTransportRow").ColumnSpacing = spacing;
         C<Grid>("PlayerLeadingControls").ColumnSpacing = spacing;
         C<StackPanel>("PlayerTrailingControls").Spacing = spacing;
-        bool compact = stageWidth < 420;
+        // Only scroll once the compact row can no longer fit; never split or drop actions.
+        var row = C<Grid>("PlayerTransportRow");
+        var padding = C<StackPanel>("PlayerTransport").Padding;
+        row.Width = Math.Max(row.MinWidth, stageWidth - padding.Left - padding.Right);
+        bool compact = stageWidth < 484;
         var slotWidth = compact ? 48d : 78d;
         var slot = C<Grid>("PlayerVolumeSlot");
         if (slot.Width == slotWidth) return;
@@ -1042,7 +1051,7 @@ internal sealed partial class MainWindow : Window
         var overlay = C<Grid>("PlayerOverlay");
         if (overlay.Visibility != Visibility.Visible) return;
         bool interacting = openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || playerShareOpen || downloadPicking || seekPointer is not null ||
-            volumeHovered || volumePointer is not null;
+            volumeHovered || volumePointer is not null || videoAccountContext is { UserOperation: true };
         if (!interacting && root.XamlRoot is { } xamlRoot &&
             FocusManager.GetFocusedElement(xamlRoot) is Control { FocusState: FocusState.Keyboard } focused)
         {
@@ -1316,9 +1325,21 @@ internal sealed partial class MainWindow : Window
         var overlay = C<Grid>("PlayerOverlay");
         overlay.Visibility = ToVisibility(theaterActive);
         var transport = C<StackPanel>("PlayerTransport");
-        // Teardown clears the visuals even when the next video has the same duration and layout.
-        bool transportJustShown = ready && transport.Visibility != Visibility.Visible;
-        transport.Visibility = ToVisibility(ready);
+        var seekSurface = C<Grid>("PlayerSeekSurface");
+        // The seek surface can reappear without the shared row having been collapsed.
+        bool seekJustShown = ready && seekSurface.Visibility != Visibility.Visible;
+        transport.Visibility = ToVisibility(ready || videoAccountContext is not null);
+        if (seekSurface.Visibility != ToVisibility(ready))
+        {
+            seekSurface.Visibility = ToVisibility(ready);
+            C<Grid>("PlayerLeadingControls").Visibility = ToVisibility(ready);
+            foreach (var name in new[] { "PlayerDownloadButton", "PlayerSpeedButton", "PlayerQualityButton",
+                                        "PlayerCaptionsButton", "PlayerShareButton", "PlayerFullscreen" })
+                C<Button>(name).Visibility = ToVisibility(ready);
+            // A short account-only row should not require scrolling past empty columns.
+            C<Grid>("PlayerTransportRow").MinWidth = ready ? 402 : 66;
+            ResizePlayerTransport(C<Grid>("PlayerStage").ActualWidth);
+        }
         if (!ready)
         {
             SetPlaybackDisplayRequest(false);
@@ -1383,7 +1404,7 @@ internal sealed partial class MainWindow : Window
                     double position = Math.Clamp(view.Position.TotalSeconds, 0, duration);
                     bool durationChanged = seek.Maximum != Math.Max(duration, 1);
                     seek.Maximum = Math.Max(duration, 1);
-                    if (transportJustShown || seekabilityChanged || durationChanged) UpdateChapterTrack();
+                    if (seekJustShown || seekabilityChanged || durationChanged) UpdateChapterTrack();
                     // WinUI's Slider snaps user input to StepFrequency.
                     seek.Value = position;
                     var time = C<TextBlock>("PlayerTime");
@@ -1491,6 +1512,7 @@ internal sealed partial class MainWindow : Window
         playerFlyoutsClosing = true;
         RetireSubscriptionContext();
         HidePlayerFlyouts();
+        RetireVideoAccountContext();
         identityManagerDialog?.Hide();
         C<Button>("PlayerSpeedButton").IsEnabled = false;
         C<Button>("PlayerQualityButton").IsEnabled = false;

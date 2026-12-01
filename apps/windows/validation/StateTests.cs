@@ -298,6 +298,12 @@ internal sealed class TestApi : IYouTubeApi
     public Task<VideoChannelSubscription?> GetVideoChannelSubscriptionAsync(YouTubeSession session, YouTubeAccount account, string videoId, CancellationToken token) => VideoSubscription(account, videoId, token);
     public Func<YouTubeAccount, VideoChannelSubscription, bool, CancellationToken, Task> WriteSubscription = (_, _, _, _) => throw new InvalidOperationException("Unexpected subscription write");
     public Task SetChannelSubscriptionAsync(YouTubeSession session, YouTubeAccount account, VideoChannelSubscription channel, bool subscribed, CancellationToken token) => WriteSubscription(account, channel, subscribed, token);
+    public Func<YouTubeAccount, string, CancellationToken, Task<VideoAccountState>> VideoAccount = (_, _, _) => throw new InvalidOperationException("Unexpected video account state read");
+    public Func<YouTubeAccount, string, VideoAccountAction, CancellationToken, Task<bool?>> VideoAccountValue = (_, _, _, _) => throw new InvalidOperationException("Unexpected scoped video account state read");
+    public Task<VideoAccountState> GetVideoAccountStateAsync(YouTubeSession session, YouTubeAccount account, string videoId, CancellationToken token) => VideoAccount(account, videoId, token);
+    public Task<bool?> GetVideoAccountValueAsync(YouTubeSession session, YouTubeAccount account, string videoId, VideoAccountAction action, CancellationToken token) => VideoAccountValue(account, videoId, action, token);
+    public Func<YouTubeAccount, string, VideoAccountAction, bool, CancellationToken, Task> WriteVideoAccount = (_, _, _, _, _) => throw new InvalidOperationException("Unexpected video account action");
+    public Task SetVideoAccountActionAsync(YouTubeSession session, YouTubeAccount account, string videoId, VideoAccountAction action, bool enabled, CancellationToken token) => WriteVideoAccount(account, videoId, action, enabled, token);
     public Func<YouTubeAccount, string?, Task<HomePage>> Home = (_, _) => Task.FromResult(new HomePage([], null, null));
     public Func<YouTubeSession, YouTubeAccount, string?, CancellationToken, Task<HomePage>>? HomeBySession;
     public Task<HomePage> GetHomeAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => HomeBySession?.Invoke(session, account, continuation, token) ?? Home(account, continuation);

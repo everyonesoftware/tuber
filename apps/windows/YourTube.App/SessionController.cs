@@ -37,6 +37,9 @@ internal interface IYouTubeApi
     Task<SubscriptionsPage> GetSubscriptionChannelAsync(YouTubeSession session, YouTubeAccount account, SubscribedChannel channel, string? continuation, CancellationToken cancellationToken);
     Task<VideoChannelSubscription?> GetVideoChannelSubscriptionAsync(YouTubeSession session, YouTubeAccount account, string videoId, CancellationToken cancellationToken);
     Task SetChannelSubscriptionAsync(YouTubeSession session, YouTubeAccount account, VideoChannelSubscription channel, bool subscribed, CancellationToken cancellationToken);
+    Task<VideoAccountState> GetVideoAccountStateAsync(YouTubeSession session, YouTubeAccount account, string videoId, CancellationToken cancellationToken);
+    Task<bool?> GetVideoAccountValueAsync(YouTubeSession session, YouTubeAccount account, string videoId, VideoAccountAction action, CancellationToken cancellationToken);
+    Task SetVideoAccountActionAsync(YouTubeSession session, YouTubeAccount account, string videoId, VideoAccountAction action, bool enabled, CancellationToken cancellationToken);
     Task<HomePage> GetHomeAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken cancellationToken);
     Task<YouTubeClient.WatchRecord> RecordWatchStartAsync(YouTubeSession session, YouTubeAccount account, string videoId, TimeSpan duration, TimeSpan position, CancellationToken cancellationToken);
     Task RecordWatchProgressAsync(YouTubeSession session, YouTubeAccount account, YouTubeClient.WatchRecord record, TimeSpan start, TimeSpan end, CancellationToken cancellationToken);
