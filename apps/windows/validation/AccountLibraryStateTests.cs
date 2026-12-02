@@ -57,7 +57,7 @@ internal static class AccountLibraryStateTests
 
         await view.LoadHistoryAsync(append: false);
         Verify(view.Continuation == "liked-2", "successful nonempty Likes refresh restores a pageable snapshot");
-        refreshedLikes = new([], null, "No liked videos were returned.");
+        refreshedLikes = new([], null, "No liked videos yet.");
         await view.LoadHistoryAsync(append: false);
         Verify(view.Status == refreshedLikes.Message && view.Videos.Count == 0 && view.Continuation is null, "confirmed empty Likes refresh clears the old cards and cursor");
 

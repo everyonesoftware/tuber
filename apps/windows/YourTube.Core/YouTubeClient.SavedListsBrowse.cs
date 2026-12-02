@@ -12,6 +12,7 @@ public sealed partial class YouTubeClient
     private const int MaxLibraryBrowseBytes = 4 * 1024 * 1024;
     private const int MaxLibraryBrowseItems = 512;
     private const string LibraryCursorPrefix = "yourtube-library:";
+    private static readonly JsonElement EmptyLibraryRows = JsonElement.Parse("[]");
     private readonly ConditionalWeakTable<YouTubeAccount, LibraryCursors> libraryCursors = new();
 
     public Task<SavedListsPage> GetSavedListsPageAsync(YouTubeSession session, YouTubeAccount account,
@@ -100,13 +101,27 @@ public sealed partial class YouTubeClient
     {
         var surface = LibraryPath(response, "contents", "tvBrowseRenderer", "content", "tvSurfaceContentRenderer", "content");
         // The pinned TV playlist fixture uses the right column; the left column is metadata/actions.
-        if (playlistId is not null && LibraryField(surface, "twoColumnRenderer").ValueKind != JsonValueKind.Undefined)
+        var columns = playlistId is null ? default : LibraryField(surface, "twoColumnRenderer");
+        if (columns.ValueKind != JsonValueKind.Undefined)
         {
-            var playlist = LibraryPath(surface, "twoColumnRenderer", "rightColumn", "playlistVideoListRenderer");
+            var right = LibraryField(columns, "rightColumn");
+            // Only a blank Likes column qualifies. An unknown renderer or competing body isn't an empty playlist.
+            if (playlistId == LikedVideosPlaylistId && right.ValueKind == JsonValueKind.Object && !right.EnumerateObject().MoveNext() &&
+                MissingLibraryFields(surface, "gridRenderer", "sectionListRenderer", "continuations") &&
+                MissingLibraryFields(columns, "continuations") &&
+                MissingLibraryFields(response, "continuationContents", "onResponseReceivedActions", "onResponseReceivedEndpoints", "onResponseReceivedCommands"))
+            {
+                ValidateLibraryPlaylist(columns, LikedVideosPlaylistId);
+                return new(EmptyLibraryRows, null);
+            }
+            var playlist = LibraryField(right, "playlistVideoListRenderer");
             return ReadLibraryBody(playlist, ReadLibraryRows(playlist, "contents"), playlistId);
         }
         return LibrarySurfaceBody(surface, playlistId);
     }
+
+    private static bool MissingLibraryFields(JsonElement body, params string[] keys) =>
+        keys.All(key => LibraryField(body, key).ValueKind == JsonValueKind.Undefined);
 
     private static LibraryBody LibrarySurfaceBody(JsonElement surface, string? playlistId)
     {
@@ -424,7 +439,7 @@ public sealed partial class YouTubeClient
                     IsUnavailableLibraryVideo(row))) throw Invalid();
             ct.ThrowIfCancellationRequested();
             return new HistoryPage(videos, IssueLibraryCursor(account, browseId, next), videos.Count != 0 || next is not null ? null : requireSavedList
-                ? "No videos were returned for this saved list." : "No liked videos were returned.");
+                ? "No videos were returned for this saved list." : "No liked videos yet.");
         }
         catch (Exception error) when (!requireSavedList && cursor is null && !ct.IsCancellationRequested &&
             error is (YouTubeException { Code: "invalid_response" } or JsonException or InvalidOperationException))

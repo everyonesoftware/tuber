@@ -103,13 +103,56 @@ public sealed class SavedListsBrowseTests
         var empty = await client.GetLikedVideosAsync(Session, Brand);
         Assert.Empty(empty.Videos);
         Assert.Null(empty.Continuation);
-        Assert.Equal("No liked videos were returned.", empty.Message);
+        Assert.Equal("No liked videos yet.", empty.Message);
         Assert.Equal(7, transport.Requests.Count);
         foreach (var request in transport.Requests.Skip(2))
         {
             using var payload = AssertBrowse(request, Brand);
             Assert.Equal("VLLL", payload.RootElement.GetProperty("browseId").GetString());
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LikesWithAnEmptyRightColumnShowsAnEmptyState(bool brand)
+    {
+        // Synthetic replay of the reported LK-C shape; the website confirmed the playlist was empty.
+        using var transport = TvTransport(Surface("""
+            {"twoColumnRenderer":{"leftColumn":{"entityMetadataRenderer":{"title":{"simpleText":"Fixture"}}},"rightColumn":{}}}
+            """));
+        using var http = new HttpClient(transport);
+        var account = brand ? Brand : Owner;
+        var page = await new YouTubeClient(http).GetLikedVideosAsync(Session, account);
+        Assert.Empty(page.Videos);
+        Assert.Null(page.Continuation);
+        Assert.Equal("No liked videos yet.", page.Message);
+        using var payload = AssertBrowse(Assert.Single(transport.Requests.Skip(2)), account);
+        Assert.Equal("VLLL", payload.RootElement.GetProperty("browseId").GetString());
+    }
+
+    [Theory]
+    [InlineData("{\"unknownRenderer\":{}}", "")]
+    [InlineData("{\"playlistVideoListRenderer\":{}}", "")]
+    [InlineData("null", "")]
+    [InlineData("{}", ",\"gridRenderer\":{\"items\":[]}")]
+    public async Task LikesDoesNotTreatMalformedOrCompetingBodiesAsEmpty(string column, string sibling)
+    {
+        using var transport = TvTransport(Surface("{\"twoColumnRenderer\":{\"rightColumn\":" + column + "}" + sibling + "}"));
+        using var http = new HttpClient(transport);
+        var error = await Assert.ThrowsAsync<YouTubeException>(() => new YouTubeClient(http).GetLikedVideosAsync(Session, Brand));
+        Assert.Equal("invalid_response", error.Code);
+        Assert.Contains("Likes diagnostic: LK-C", error.Message);
+    }
+
+    [Fact]
+    public async Task EmptyRightColumnStillRequiresAListBodyForSavedLists()
+    {
+        using var transport = TvTransport(Surface("""{"twoColumnRenderer":{"rightColumn":{}}}"""));
+        using var http = new HttpClient(transport);
+        var client = new YouTubeClient(http);
+        Assert.Equal("invalid_response", (await Assert.ThrowsAsync<YouTubeException>(() =>
+            client.GetSavedListVideosAsync(Session, Brand, new(Custom, "List")))).Code);
     }
 
     [Fact]

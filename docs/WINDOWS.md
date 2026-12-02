@@ -95,6 +95,8 @@ In both windowed Theater and fullscreen, move the mouse out of the video or hold
 
 If opening or refreshing **Likes** fails with an unsupported response, share only the `LK-…` code after **Likes diagnostic**. The code identifies the failing parser stage and uses only fixed labels and JSON value types. A failed refresh can leave the previous cards visible; it does not confirm they are still liked. A successful empty refresh clears those cards. The diagnostic makes no additional requests and does not log or upload anything.
 
+With a YouTube identity whose Liked videos playlist is empty, verify that opening and refreshing **Likes** shows **No liked videos yet.**
+
 Open **Likes** to see the selected YouTube identity's liked videos. Open **Saved Lists** to see that identity's lists, then select one to view and play its videos. Use **Back to saved lists** to return to the index and **Refresh** to check YouTube for changes. These are account views, not local Downloads. On installed Windows, compare both views against YouTube for the same identity, then repeat after switching identities. Check paging, opening a video, returning focus to its card, and returning to the list index. Automated fixtures are not signed-in acceptance.
 
 ### Like or save the playing video

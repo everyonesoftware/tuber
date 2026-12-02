@@ -517,7 +517,7 @@ internal sealed partial class SessionController
                 var stopped = SetContinuation(continuation, page.Continuation, added);
                 Status = stopped ? "YouTube repeated a video page. Refresh to try again." : page.Message ?? (Videos.Count > 0 ? "" : view switch
                 {
-                    BrowseView.Likes => "No liked videos were returned for this account.",
+                    BrowseView.Likes => "No liked videos yet.",
                     BrowseView.SavedLists => "No videos were returned for this saved list.",
                     _ => "No history cards were returned for this account."
                 });
