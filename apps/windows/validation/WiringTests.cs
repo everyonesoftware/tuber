@@ -980,16 +980,22 @@ internal static class WiringTests
             brand.Descendants().Any(e => e.Name.LocalName == "FontIcon") &&
             brand.Elements().Any(e => (string?)e.Attribute("Text") == "YourTube"),
             "the app has no separate top bar; its brand is left aligned in the native title bar");
-        var accountFooter = Named("ShellFooter");
         var accountButton = Named("AccountButton");
-        StateTests.Verify(accountFooter.Parent == xml.Root && (string?)accountFooter.Attribute("Grid.Row") == "2" &&
-            accountButton.Parent == accountFooter && (string?)accountButton.Attribute("HorizontalAlignment") == "Left" &&
+        StateTests.Verify(!names.ContainsKey("ShellFooter") &&
+            xml.Root!.Elements().Single(e => e.Name.LocalName == "Grid.RowDefinitions").Elements()
+                .Select(e => (string?)e.Attribute("Height")).SequenceEqual(new[] { "Auto", "*" }),
+            "the native shell has only a title bar and a full-height workspace, with no bottom row");
+        StateTests.Verify(accountButton.Parent is { } railLayout && railLayout.Parent == Named("NavigationRail") &&
+            Named("NavigationRailScroll").Parent == railLayout &&
+            (string?)accountButton.Attribute("Grid.Row") == "1" &&
+            (string?)accountButton.Attribute("HorizontalAlignment") == "Left" &&
+            libraryCode.Contains("Grid.SetRow(account, compact ? 0 : 1);") &&
+            libraryCode.Contains("Grid.SetColumn(account, compact ? 1 : 0);") &&
             (string?)accountButton.Descendants().SingleOrDefault(e => e.Name.LocalName == "Flyout")?.Attribute("Placement") == "TopEdgeAlignedLeft" &&
-            code.Contains("C<Grid>(\"ShellFooter\").Visibility = ToVisibility(!showTheater);") &&
-            !fullscreenChange.Contains("ShellFooter") &&
+            code.Contains("C<Grid>(\"BrowseAndSettings\").Visibility = ToVisibility(!fullscreen && !showTheater);") &&
             fullscreenChange.Contains("Grid.SetRow(theater, enabled ? 0 : 1);") &&
             (string?)theater.Attribute("Grid.Row") == "1" && !names.ContainsKey("AccountChooser"),
-            "the account menu opens upward from the bottom left outside Theater and stays hidden during fullscreen transitions");
+            "the account menu is pinned outside the navigation scroller, moves beside compact navigation and stays out of Theater");
         StateTests.Verify(names.TryGetValue("AccountAvatar", out var avatarType) && avatarType == "Ellipse" &&
             Named("AccountAvatar").Ancestors().Contains(accountButton) &&
             (string?)Named("AccountAvatar").Attribute("Visibility") == "Collapsed" &&
@@ -1000,7 +1006,12 @@ internal static class WiringTests
             Named("FeedRetryButton").Ancestors().Any(e => e.Parent == library && e.Name.LocalName == "GridView.Footer") &&
             code.Contains("ToVisibility(videoGrid && controller.AppendFailed)"),
             "Subscriptions and History page automatically through their grid and show a footer action only when paging is paused");
-        StateTests.Verify(Named("FeedStatus").Ancestors().Contains(Named("LibraryContent")) && (string?)Named("ShellStatus").Attribute("Visibility") == "Collapsed", "feed feedback is inline and the shell has no permanent status footer");
+        StateTests.Verify(Named("FeedStatus").Ancestors().Contains(Named("LibraryContent")) &&
+            Named("ShellStatus").Parent == Named("WorkspaceContent") &&
+            (string?)Named("ShellStatus").Attribute("Visibility") == "Collapsed" &&
+            Named("CancelButton").Ancestors().Contains(Named("ShellStatus")) &&
+            (string?)Named("SettingsPanel").Attribute("Grid.Row") == "1",
+            "feed feedback stays inline and session status and cancellation are above the workspace pages only when needed");
         StateTests.Verify(library.Name.LocalName == "GridView" && library.Descendants().Any(e =>
             e.Name.LocalName == "ItemsWrapGrid" && (string?)e.Attribute("Orientation") == "Horizontal") &&
             (string?)library.Attribute("IsItemClickEnabled") == "True" && names["SettingsHost"] == "ContentControl",

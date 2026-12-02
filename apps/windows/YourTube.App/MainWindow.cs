@@ -667,7 +667,6 @@ internal sealed partial class MainWindow : Window
         C<Grid>("BrowseAndSettings").Visibility = ToVisibility(!fullscreen && !showTheater);
         theater.Visibility = ToVisibility(showTheater && !showChannelDetails);
         C<ScrollViewer>("ChannelDetailsPanel").Visibility = ToVisibility(showChannelDetails);
-        C<Grid>("ShellFooter").Visibility = ToVisibility(!showTheater);
         C<Grid>("HistoryPanel").Visibility = ToVisibility(selected is null && !settingsVisible && !downloadsVisible && controller?.Phase == SessionPhase.SignedIn);
         var source = playback.Active;
         if (!ReferenceEquals(source, boundSession))
