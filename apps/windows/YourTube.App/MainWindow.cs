@@ -402,13 +402,13 @@ internal sealed partial class MainWindow : Window
             SetLibraryDestination(C<Button>("HistoryButton"), "History", signedIn, !settingsVisible && !downloadsVisible && controller.View == BrowseView.History);
             SetLibraryDestination(C<Button>("SubscriptionsButton"), "Subscriptions", signedIn, !settingsVisible && !downloadsVisible && subscriptions);
             SetLibraryDestination(C<Button>("LikesButton"), "Likes", signedIn, !settingsVisible && !downloadsVisible && controller.View == BrowseView.Likes);
-            SetLibraryDestination(C<Button>("SavedListsButton"), "Saved Lists", signedIn, !settingsVisible && !downloadsVisible && controller.View == BrowseView.SavedLists);
+            SetLibraryDestination(C<Button>("SavedListsButton"), "Playlists", signedIn, !settingsVisible && !downloadsVisible && controller.View == BrowseView.SavedLists);
             C<TextBlock>("ViewHeading").Text = controller.View switch
             {
                 BrowseView.Home => "Home",
                 BrowseView.Subscriptions => "Subscriptions",
                 BrowseView.Likes => "Likes",
-                BrowseView.SavedLists => selectedList?.Title ?? "Saved Lists",
+                BrowseView.SavedLists => selectedList?.Title ?? "Playlists",
                 _ => "History"
             };
             C<Border>("SubscriptionRail").Visibility = ToVisibility(subscriptions && controller.SelectedAccount is not null);

@@ -31,7 +31,7 @@ public sealed partial class YouTubeClient
         if (lists.Count == 0 && rows.GetArrayLength() != 0 && next is null && !rows.EnumerateArray().All(IsLikedListRow)) throw Invalid();
         cancellationToken.ThrowIfCancellationRequested();
         return new SavedListsPage(lists, IssueLibraryCursor(account, SavedListsBrowseId, next),
-            lists.Count == 0 && next is null ? "No saved lists were returned." : null);
+            lists.Count == 0 && next is null ? "No playlists were returned." : null);
     }, cancellationToken);
 
     private async Task<JsonElement> BrowseLibraryAsync(YouTubeSession session, YouTubeAccount account,
@@ -439,7 +439,7 @@ public sealed partial class YouTubeClient
                     IsUnavailableLibraryVideo(row))) throw Invalid();
             ct.ThrowIfCancellationRequested();
             return new HistoryPage(videos, IssueLibraryCursor(account, browseId, next), videos.Count != 0 || next is not null ? null : requireSavedList
-                ? "No videos were returned for this saved list." : "No liked videos yet.");
+                ? "No videos were returned for this playlist." : "No liked videos yet.");
         }
         catch (Exception error) when (!requireSavedList && cursor is null && !ct.IsCancellationRequested &&
             error is (YouTubeException { Code: "invalid_response" } or JsonException or InvalidOperationException))

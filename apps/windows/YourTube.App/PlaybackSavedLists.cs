@@ -24,7 +24,7 @@ internal sealed partial class MainWindow
     private SavedListOpening? savedListOpening;
     private bool playerSaveOpen;
     private Flyout PlayerSaveFlyout => (Flyout)C<Button>("PlayerSaveButton").Flyout;
-    private const string UnconfirmedCreate = "YouTube may have created the list with this video, and its visibility may differ from what you chose. Check the list and its visibility before creating another.";
+    private const string UnconfirmedCreate = "YouTube may have created the playlist with this video, and its visibility may differ from what you chose. Check the playlist and its visibility before creating another.";
 
     private bool OwnsSavedListOpening(SavedListOpening opening) => playerSaveOpen &&
         ReferenceEquals(savedListOpening, opening) && OwnsVideoAccountContext(opening.Context);
@@ -211,7 +211,7 @@ internal sealed partial class MainWindow
             var context = opening.Context;
             opening.Busy = true;
             UpdateCommands(opening);
-            SetStatus(status, WithNotice(warning, "Loading saved lists…"));
+            SetStatus(status, WithNotice(warning, "Loading playlists…"));
             try
             {
                 var result = await context.Controller.GetSavedListsAsync(context.Video.VideoId, token);
@@ -230,7 +230,7 @@ internal sealed partial class MainWindow
                 UpdateCommands(opening);
                 rows.Children.Clear();
                 retry.Visibility = Visibility.Visible;
-                SetStatus(status, WithNotice(warning, "Could not load saved lists."));
+                SetStatus(status, WithNotice(warning, "Could not load playlists."));
                 if (restoreRowFocus) retry.Focus(FocusState.Programmatic);
             }
         }
@@ -249,7 +249,7 @@ internal sealed partial class MainWindow
             opening.Busy = true;
             UpdateCommands(opening);
             SetStatus(status, warning);
-            AutomationProperties.SetItemStatus(row, "Updating saved list");
+            AutomationProperties.SetItemStatus(row, "Updating playlist");
             SetSavedListUpdate(opening, true, rowIcon);
             try
             {
@@ -278,7 +278,7 @@ internal sealed partial class MainWindow
             bool priorWarning = context.SavedListCreateUnconfirmed;
             opening.Busy = true;
             UpdateCommands(opening);
-            SetStatus(editorStatus, "Creating saved list…");
+            SetStatus(editorStatus, "Creating playlist…");
             SetSavedListUpdate(opening, true);
             context.SavedListCreateUnconfirmed = true;
             try
@@ -288,7 +288,7 @@ internal sealed partial class MainWindow
                 if (result is null) { Dismiss(); return; }
                 context.SavedListCreateUnconfirmed = false;
                 ShowEditor(false);
-                ShowLists(opening, result, "Saved list created and video saved.");
+                ShowLists(opening, result, "Playlist created and video saved.");
                 FocusPickerAction();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -333,7 +333,7 @@ internal sealed partial class MainWindow
             }
             retry.Visibility = Visibility.Collapsed;
             UpdateCommands(opening);
-            SetStatus(status, WithNotice(notice, lists.Count == 0 ? "No editable saved lists yet." : null));
+            SetStatus(status, WithNotice(notice, lists.Count == 0 ? "No editable playlists yet." : null));
             if (focusRow is not null) focusRow.Focus(FocusState.Programmatic);
             else if (restoreRetryFocus || focusListId is not null) FocusPickerAction();
         }
@@ -391,7 +391,7 @@ internal sealed partial class MainWindow
         AutomationProperties.SetItemStatus(row, membership);
         AutomationProperties.SetHelpText(row, list.ContainsVideo switch
         {
-            true => "Remove this video from the list", false => "Save this video to the list", _ => "Check whether this video is saved to the list"
+            true => "Remove this video from the playlist", false => "Save this video to the playlist", _ => "Check whether this video is saved to the playlist"
         });
         return row;
     }

@@ -16,7 +16,7 @@ internal sealed partial class SessionController
             if (!active()) return null;
             var previous = before.FirstOrDefault(row => row.Id == listId)?.ContainsVideo;
             if (previous is null)
-                throw new YouTubeException("saved_list_unavailable", "YouTube did not provide this saved list’s status. Refresh the list before trying again.");
+                throw new YouTubeException("saved_list_unavailable", "YouTube did not provide this playlist’s status. Refresh the playlist before trying again.");
             if (previous == enabled) return before;
 
             var write = DispatchSavedListWrite(owner, active, ct, () => api.SetSavedListMembershipAsync(session, account, videoId, listId, enabled, ct));
@@ -32,7 +32,7 @@ internal sealed partial class SessionController
                 if (after.FirstOrDefault(row => row.Id == listId)?.ContainsVideo == enabled) return after;
             }
             catch (YouTubeException) when (!ct.IsCancellationRequested) { }
-            throw new YouTubeException("saved_list_unconfirmed", "YouTube did not confirm the change. Refresh the saved lists before trying again.");
+            throw new YouTubeException("saved_list_unconfirmed", "YouTube did not confirm the change. Refresh the playlists before trying again.");
         }, cancellationToken);
 
     public Task<IReadOnlyList<SavedList>?> CreateSavedListAsync(string videoId, string title, SavedListVisibility visibility,
@@ -51,7 +51,7 @@ internal sealed partial class SessionController
             catch (YouTubeException error) when (!ct.IsCancellationRequested && error.Code != "invalid_argument") { }
             catch (OperationCanceledException) when (ct.IsCancellationRequested && active()) { }
             // Only a server-provided ID can identify the new list. Titles need not be unique.
-            throw new YouTubeException("saved_list_create_unconfirmed", "YouTube may have created the list. Check its visibility and whether the video was saved before creating it again.");
+            throw new YouTubeException("saved_list_create_unconfirmed", "YouTube may have created the playlist. Check its visibility and whether the video was saved before creating it again.");
         }, cancellationToken);
 
     private T? DispatchSavedListWrite<T>(long owner, Func<bool> active, CancellationToken ct, Func<T> send) where T : Task
@@ -96,7 +96,7 @@ internal sealed partial class SessionController
         catch (Exception) when (!Active()) { return null; }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            throw new YouTubeException("saved_lists_timeout", "YouTube saved lists timed out. Refresh the list to check its status.");
+            throw new YouTubeException("saved_lists_timeout", "The YouTube playlist request timed out. Refresh the playlists to check their status.");
         }
         catch (Exception error) when (IsIdentityStorageFailure(error))
         {

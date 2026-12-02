@@ -91,17 +91,17 @@ In windowed Theater, the player fits the available width and height without crop
 
 In both windowed Theater and fullscreen, move the mouse out of the video or hold still for three seconds while playing to fade the controls, including the upper-right **X**. Move the mouse over the video or tap with touch or pen to reveal hidden controls without pausing. Pausing, keyboard focus on a player control, an open player menu and an active seek drag keep them available. Check fade and reveal again after leaving fullscreen. The **X** also stays available while the video is loading or if playback fails. Open a video from each of **Home**, **Subscriptions**, and **History**, then close it with the **X** using both mouse and keyboard. Verify playback stops and focus returns to the original card, including when closing from fullscreen.
 
-### Likes and Saved Lists in the sidebar
+### Likes and Playlists in the sidebar
 
 If opening or refreshing **Likes** fails with an unsupported response, share only the `LK-…` code after **Likes diagnostic**. The code identifies the failing parser stage and uses only fixed labels and JSON value types. A failed refresh can leave the previous cards visible; it does not confirm they are still liked. A successful empty refresh clears those cards. The diagnostic makes no additional requests and does not log or upload anything.
 
 With a YouTube identity whose Liked videos playlist is empty, verify that opening and refreshing **Likes** shows **No liked videos yet.**
 
-Open **Likes** to see the selected YouTube identity's liked videos. Open **Saved Lists** to see that identity's lists, then select one to view and play its videos. Use **Back to saved lists** to return to the index and **Refresh** to check YouTube for changes. These are account views, not local Downloads. On installed Windows, compare both views against YouTube for the same identity, then repeat after switching identities. Check paging, opening a video, returning focus to its card, and returning to the list index. Automated fixtures are not signed-in acceptance.
+Open **Likes** to see the selected YouTube identity's liked videos. Open **Playlists** to see that identity's playlists, then select one to view and play its videos. Use **Back to playlists** to return to the index and **Refresh** to check YouTube for changes. These are account views, not local Downloads. On installed Windows, compare both views against YouTube for the same identity, then repeat after switching identities. Check paging, opening a video, returning focus to its card, and returning to the playlist index. Automated fixtures are not signed-in acceptance.
 
 ### Like or save the playing video
 
-Use **Like** and **Save** in the player's bottom row. **Save** opens **Save to…**, showing the selected identity's editable YouTube playlists as Saved Lists. Select a list, including **Watch Later** if available, to add or remove the video. **New saved list** asks for a title and visibility (Private by default); **Create** includes the playing video in that list. These actions do not download a file.
+Use **Like** and **Save** in the player's bottom row. **Save** opens **Save to…**, showing the selected identity's editable YouTube playlists. Select a playlist, including **Watch Later** if available, to add or remove the video. **New playlist** asks for a title and visibility (Private by default); **Create** includes the playing video in that playlist. These actions do not download a file.
 
 While a video starts, the bottom row is hidden and there is no Like lookup message. Click Like or choose a list in Save: a band of color should roll upward at a fixed height inside the existing icon, without reversing or making the icon grow. The icon becomes solid only after confirmed membership; removing the last known membership returns it to an outline. With Windows animations off, check for a static band while a change is pending. Test an unconfirmed change and leaving Theater or dismissing the Save picker during an edit: the band should stop, and reopening the picker should recheck rather than replay the write.
 

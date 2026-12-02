@@ -419,7 +419,7 @@ internal sealed partial class SessionController
             var label = view switch
             {
                 BrowseView.Home => "Home videos", BrowseView.Subscriptions => "subscriptions", BrowseView.Likes => "liked videos",
-                BrowseView.SavedLists => savedList is null ? "saved lists" : "saved videos", _ => "history"
+                BrowseView.SavedLists => savedList is null ? "playlists" : "playlist videos", _ => "history"
             };
             Appending = append;
             Busy = true; Status = append ? $"Loading more {label}…" : $"Loading {label}…"; Changed?.Invoke();
@@ -500,8 +500,8 @@ internal sealed partial class SessionController
                     var fresh = lists.Lists.Where(row => seen.Add(row.Id)).ToArray();
                     if (!append || fresh.Length > 0) SavedLists = before.Concat(fresh).ToArray();
                     var stopped = SetContinuation(continuation, lists.Continuation, fresh.Length > 0);
-                    Status = stopped ? "YouTube repeated a saved lists page. Refresh to try again." : lists.Message ??
-                        (SavedLists.Count == 0 ? "No saved lists were returned for this account." : "");
+                    Status = stopped ? "YouTube repeated a page of playlists. Refresh to try again." : lists.Message ??
+                        (SavedLists.Count == 0 ? "No playlists were returned for this account." : "");
                 });
                 return;
             }
@@ -518,7 +518,7 @@ internal sealed partial class SessionController
                 Status = stopped ? "YouTube repeated a video page. Refresh to try again." : page.Message ?? (Videos.Count > 0 ? "" : view switch
                 {
                     BrowseView.Likes => "No liked videos yet.",
-                    BrowseView.SavedLists => "No videos were returned for this saved list.",
+                    BrowseView.SavedLists => "No videos were returned for this playlist.",
                     _ => "No history cards were returned for this account."
                 });
             });

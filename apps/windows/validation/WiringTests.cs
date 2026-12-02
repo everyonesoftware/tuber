@@ -34,12 +34,17 @@ internal static class WiringTests
         var card = named("SavedListPicker");
         var editor = named("SavedListEditor");
         var choices = named("SavedListVisibility");
+        StateTests.Verify(card.Ancestors().Any(e => (string?)e.Attribute("AutomationProperties.Name") == "Save to playlist") &&
+            (string?)named("SavedListRetry").Attribute("Content") == "Reload playlists" &&
+            (string?)named("SavedListNew").Attribute("Content") == "New playlist" &&
+            editor.Descendants().Any(e => (string?)e.Attribute("Text") == "New playlist") &&
+            save.Contains("Could not load playlists.") && save.Contains("No editable playlists yet."),
+            "the Save picker uses playlist wording in its controls, accessible name and feedback");
         StateTests.Verify(button.Descendants().Any(element => element.Name.LocalName == "Flyout" &&
                 (string?)element.Attribute("FlyoutPresenterStyle") == "{StaticResource DownloadFormatsPresenter}") &&
             card.Parent == editor.Parent && card.Ancestors().Any(element => element.Name.LocalName == "DataTemplate") &&
             (string?)editor.Attribute("Visibility") == "Collapsed" &&
             (string?)named("SavedListTitle").Attribute("Header") == "Title" &&
-            (string?)named("SavedListNew").Attribute("Content") == "New saved list" &&
             (string?)named("SavedListCancel").Attribute("Content") == "Cancel" &&
             (string?)named("SavedListCreate").Attribute("Content") == "Create" &&
             (string?)choices.Attribute("SelectedIndex") == "0" &&
@@ -59,7 +64,7 @@ internal static class WiringTests
         StateTests.Verify(save.Contains("list.Visibility is { } privacy") && save.Contains("list.Title") &&
             save.Contains("Membership unknown") && save.Contains("Saved") && save.Contains("Not saved") && !save.Contains("new Image"),
             "provider rows show title, privacy when known and all three membership states without fabricated images");
-        StateTests.Verify(save.Contains("its visibility may differ from what you chose. Check the list and its visibility before creating another."),
+        StateTests.Verify(save.Contains("its visibility may differ from what you chose. Check the playlist and its visibility before creating another."),
             "uncertain creation warns that YouTube may have used different visibility and prompts verification before another attempt");
         StateTests.Verify(code.Contains("WireSavedLists();") &&
             Regex.IsMatch(code, @"bool interacting = [^;]*\bplayerSaveOpen\b") &&
@@ -79,7 +84,7 @@ internal static class WiringTests
     private static void VerifyAccountLibraryRoutes(XElement navigation, XNamespace x, string window,
         string library, string search, string app)
     {
-        var expected = new[] { "Home", "Subscriptions", "History", "Likes", "Saved Lists", "Downloads", "Settings" };
+        var expected = new[] { "Home", "Subscriptions", "History", "Likes", "Playlists", "Downloads", "Settings" };
         var buttons = navigation.Elements().ToArray();
         var labels = buttons.Select(button => (string?)button.Descendants().Single(e => e.Name.LocalName == "TextBlock").Attribute("Text"));
         StateTests.Verify(labels.SequenceEqual(expected), "the native rail presents all seven destinations in order");
@@ -95,6 +100,12 @@ internal static class WiringTests
         XElement Named(string name) => xml.Descendants().Single(e => (string?)e.Attribute(x + "Name") == name);
         var grid = Named("HistoryList");
         var lists = Named("SavedListsIndex");
+        StateTests.Verify((string?)lists.Attribute("AutomationProperties.Name") == "Playlists" &&
+            (string?)Named("SavedListsBackButton").Attribute("Content") == "Back to playlists" &&
+            (string?)Named("SavedListsPageButton").Attribute("Content") == "Load more playlists" &&
+            window.Contains("SetLibraryDestination(C<Button>(\"SavedListsButton\"), \"Playlists\"") &&
+            window.Contains("BrowseView.SavedLists => selectedList?.Title ?? \"Playlists\""),
+            "playlist navigation, header, paging and accessible labels use the same terminology");
         StateTests.Verify(lists.Name.LocalName == "ListView" && lists.Parent == grid.Parent &&
             (string?)lists.Attribute("Grid.Column") == (string?)grid.Attribute("Grid.Column") &&
             (string?)lists.Attribute("Visibility") == "Collapsed" &&
@@ -108,7 +119,7 @@ internal static class WiringTests
             saved.Contains("current.SavedLists") && saved.Contains("Text = item.Title") &&
             saved.Contains("current.SavedLists.Any(item => ReferenceEquals(item, list))") &&
             saved.Contains("current.SelectSavedListAsync(list)") && saved.Contains("current.SelectSavedListAsync(null)") &&
-            saved.Contains("current.LoadHistoryAsync(append: true)") && saved.Contains("current.AppendFailed ? \"Retry loading more saved lists\"") &&
+            saved.Contains("current.LoadHistoryAsync(append: true)") && saved.Contains("current.AppendFailed ? \"Retry loading more playlists\"") &&
             saved.Contains("Busy: false, Continuation: not null"),
             "Saved Lists renders actual selected-account titles and navigates and pages through guarded controller operations");
         StateTests.Verify(window.Contains("IsVideoGridRoute") && library.Contains("view is BrowseView.Likes or BrowseView.History or BrowseView.Subscriptions") &&
@@ -161,7 +172,7 @@ internal static class WiringTests
         var createDisclosure = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "SavedListCreateDisclosure");
         StateTests.Verify(createDisclosure?.Name.LocalName == "TextBlock" &&
             (string?)createDisclosure.Attribute("TextWrapping") == "Wrap" &&
-            (string?)createDisclosure.Attribute("Text") == "Creating a list adds this video to it. With Public or Unlisted visibility, other people may see the video in the list." &&
+            (string?)createDisclosure.Attribute("Text") == "Creating a playlist adds this video to it. With Public or Unlisted visibility, other people may see the video in the playlist." &&
             createDisclosure.ElementsAfterSelf().Contains(Named("SavedListVisibility")) &&
             createDisclosure.Parent == Named("SavedListEditor"),
             "the Create form discloses current-video membership and visibility before the privacy choice and commit");

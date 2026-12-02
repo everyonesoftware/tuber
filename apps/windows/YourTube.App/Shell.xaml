@@ -33,7 +33,7 @@
 
     <DataTemplate x:Key="PlayerSavedListsTemplate">
       <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
-                    HorizontalContentAlignment="Stretch" IsTabStop="False" AutomationProperties.Name="Save to saved lists">
+                    HorizontalContentAlignment="Stretch" IsTabStop="False" AutomationProperties.Name="Save to playlist">
         <StackPanel Padding="8,5" Spacing="10">
           <StackPanel x:Name="SavedListPicker" Spacing="8">
             <Grid ColumnSpacing="8">
@@ -44,14 +44,14 @@
             </Grid>
             <TextBlock x:Name="SavedListStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             <StackPanel x:Name="SavedListRows" Spacing="4"/>
-            <Button x:Name="SavedListRetry" Content="Reload saved lists" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
+            <Button x:Name="SavedListRetry" Content="Reload playlists" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-            <Button x:Name="SavedListNew" Content="New saved list" HorizontalAlignment="Stretch" IsEnabled="False"/>
+            <Button x:Name="SavedListNew" Content="New playlist" HorizontalAlignment="Stretch" IsEnabled="False"/>
           </StackPanel>
           <StackPanel x:Name="SavedListEditor" Visibility="Collapsed" Spacing="10">
-            <TextBlock Text="New saved list" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
+            <TextBlock Text="New playlist" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
             <TextBox x:Name="SavedListTitle" Header="Title" PlaceholderText="Choose a title"/>
-            <TextBlock x:Name="SavedListCreateDisclosure" TextWrapping="Wrap" Text="Creating a list adds this video to it. With Public or Unlisted visibility, other people may see the video in the list."/>
+            <TextBlock x:Name="SavedListCreateDisclosure" TextWrapping="Wrap" Text="Creating a playlist adds this video to it. With Public or Unlisted visibility, other people may see the video in the playlist."/>
             <ComboBox x:Name="SavedListVisibility" Header="Visibility" HorizontalAlignment="Stretch" SelectedIndex="0">
               <ComboBoxItem Content="Private"/><ComboBoxItem Content="Unlisted"/><ComboBoxItem Content="Public"/>
             </ComboBox>
@@ -167,7 +167,7 @@
         <Button x:Name="SubscriptionsButton" Style="{StaticResource RailButton}" IsEnabled="False"><StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Glyph="&#xE714;" FontSize="15"/><TextBlock Text="Subscriptions" Style="{StaticResource RailLabel}"/></StackPanel></Button>
         <Button x:Name="HistoryButton" Style="{StaticResource RailButton}" IsEnabled="False"><StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Glyph="&#xE81C;" FontSize="15"/><TextBlock Text="History" Style="{StaticResource RailLabel}"/></StackPanel></Button>
         <Button x:Name="LikesButton" Style="{StaticResource RailButton}" IsEnabled="False"><StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Glyph="&#xE8E1;" FontSize="15"/><TextBlock Text="Likes" Style="{StaticResource RailLabel}"/></StackPanel></Button>
-        <Button x:Name="SavedListsButton" Style="{StaticResource RailButton}" IsEnabled="False"><StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Glyph="&#xE8FD;" FontSize="15"/><TextBlock Text="Saved Lists" Style="{StaticResource RailLabel}"/></StackPanel></Button>
+        <Button x:Name="SavedListsButton" Style="{StaticResource RailButton}" IsEnabled="False"><StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Glyph="&#xE8FD;" FontSize="15"/><TextBlock Text="Playlists" Style="{StaticResource RailLabel}"/></StackPanel></Button>
         <Button x:Name="DownloadsButton" Style="{StaticResource RailButton}" AutomationProperties.Name="Downloads"><StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Glyph="&#xE896;" FontSize="15"/><TextBlock Text="Downloads" Style="{StaticResource RailLabel}"/></StackPanel></Button>
         <Button x:Name="SettingsButton" Style="{StaticResource RailButton}" AutomationProperties.Name="Settings">
           <StackPanel Orientation="Horizontal" Spacing="9">
@@ -220,7 +220,7 @@
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel Spacing="2">
-            <Button x:Name="SavedListsBackButton" Content="Back to Saved Lists" Margin="0,0,0,4" Visibility="Collapsed"/>
+            <Button x:Name="SavedListsBackButton" Content="Back to playlists" Margin="0,0,0,4" Visibility="Collapsed"/>
             <TextBlock x:Name="ViewHeading" Text="History" FontSize="22" FontWeight="Bold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
             <TextBlock x:Name="VideosStatusText" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
           </StackPanel>
@@ -255,10 +255,10 @@
         </GridView>
         <ListView x:Name="SavedListsIndex" Grid.Column="1" Padding="0,0,8,0" Visibility="Collapsed" SelectionMode="None"
                   IsItemClickEnabled="True" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollMode="Disabled"
-                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Saved lists">
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Playlists">
           <ListView.ItemTemplate><DataTemplate><Grid/></DataTemplate></ListView.ItemTemplate>
           <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Vertical"/></ItemsPanelTemplate></ListView.ItemsPanel>
-          <ListView.Footer><Button x:Name="SavedListsPageButton" Content="Load more saved lists" Margin="0,8,0,16" HorizontalAlignment="Center" Visibility="Collapsed"/></ListView.Footer>
+          <ListView.Footer><Button x:Name="SavedListsPageButton" Content="Load more playlists" Margin="0,8,0,16" HorizontalAlignment="Center" Visibility="Collapsed"/></ListView.Footer>
         </ListView>
         <ScrollView x:Name="HomeShelvesList" Grid.Column="1" Visibility="Collapsed" ContentOrientation="Vertical"
                     HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Enabled"

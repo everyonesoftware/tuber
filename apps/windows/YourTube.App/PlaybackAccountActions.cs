@@ -159,9 +159,9 @@ internal sealed partial class MainWindow
         bool working = savedListOpening is { Updating: true } opening && ReferenceEquals(opening.Context, context);
         bool? saved = context?.IsSaved;
         saveArtwork.SetState(saved, working, volumeMotionSettings.AnimationsEnabled);
-        AutomationProperties.SetItemStatus(button, working ? "Updating saved lists" : saved switch
+        AutomationProperties.SetItemStatus(button, working ? "Updating playlists" : saved switch
         {
-            true => "Saved to a list", false => "Not saved to a list", _ => "Membership unknown"
+            true => "Saved to a playlist", false => "Not saved to a playlist", _ => "Membership unknown"
         });
     }
 }

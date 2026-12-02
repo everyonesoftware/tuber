@@ -57,7 +57,7 @@ internal sealed partial class MainWindow
         C<Button>("SavedListsBackButton").Visibility = ToVisibility(onRoute && selected is not null && hasAccount);
         var paging = C<Button>("SavedListsPageButton");
         paging.Visibility = ToVisibility(index && hasAccount && current.Continuation is not null);
-        paging.Content = current.AppendFailed ? "Retry loading more saved lists" : "Load more saved lists";
+        paging.Content = current.AppendFailed ? "Retry loading more playlists" : "Load more playlists";
 
         var items = onRoute && hasAccount ? current.SavedLists : null;
         if (ReferenceEquals(displayedSavedLists, items)) return;
