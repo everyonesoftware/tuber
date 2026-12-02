@@ -22,7 +22,7 @@
     <EmbeddedResource Include="Fixtures/*" LogicalName="Fixture.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../YourTube.App/Shell.xaml" LogicalName="PlayerShell.xaml" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" />
-    <PackageReference Include="EveryoneSoftware.WindowsCommon" Version="[0.1.11]" />
+    <PackageReference Include="EveryoneSoftware.WindowsCommon" Version="[0.1.12]" />
     <ProjectReference Include="../YourTube.Playback/YourTube.Playback.csproj" />
     <ProjectReference Include="../YourTube.Core/YourTube.Core.csproj" />
     <Compile Include="../YourTube.App/NativePlaybackSource.cs" Link="NativePlaybackSource.cs" />

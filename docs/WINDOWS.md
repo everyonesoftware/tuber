@@ -53,7 +53,7 @@ If loading more **History** videos fails with an unsupported response, share onl
 
 ### Home acceptance (first Windows implementation)
 
-With a physical mouse, wheel rapidly into the top of Home, then reverse one notch. The first downward notch should move the page. Repeat at the bottom and with Shift+wheel at both shelf ends. Mouse-wheel steps are immediate; native touchpad panning and inertia are unchanged.
+With a physical mouse, wheel rapidly into the top of Home, then reverse one notch. The first downward notch should move the page smoothly, without waiting for the previous scroll. Repeat at the bottom, during mid-page scrolling, and with Shift+wheel at both shelf ends. Fast notches in one direction should extend the scroll. Repeat with Windows animations disabled: movement should still respond without animation. Native touchpad panning and inertia are unchanged.
 
 After sign-in, select a YouTube identity to load **Home**. Compare the Recommended and Shorts shelves with that identity’s YouTube TV Home feed when they’re available. Scrolling near the bottom automatically requests the next set of shelves when available. If that request fails, use **Retry loading more rows**. If YouTube does not supply Shorts, YourTube does not make up a shelf or fetch a separate Shorts feed. The page shows video cards, not channel or playlist tiles.
 
