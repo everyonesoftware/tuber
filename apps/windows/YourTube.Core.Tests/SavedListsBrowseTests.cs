@@ -166,6 +166,27 @@ public sealed class SavedListsBrowseTests
     }
 
     [Fact]
+    public async Task LikesSingleUnknownObjectReportsOnlyAllowlistedMarkers()
+    {
+        using var transport = TvTransport(
+            Surface("""{"twoColumnRenderer":{"rightColumn":{"genericPromoRenderer":{"title":{"runs":[{"text":"No videos in this playlist yet"}]},"privateKey":"privateValue"}}}}"""),
+            Surface("""{"twoColumnRenderer":{"rightColumn":{"privateRenderer":{"title":{"simpleText":"privateValue"},"navigationEndpoint":{"browseEndpoint":{"browseId":"privateId"}}}}}}"""),
+            Surface("""{"twoColumnRenderer":{"rightColumn":{"genericPromoRenderer":{"title":"\uD800"}}}}"""),
+            Surface("""{"twoColumnRenderer":{"rightColumn":{"privateRenderer":{"unrelated":"No liked videos yet."}}}}"""),
+            Surface("""{"twoColumnRenderer":{"rightColumn":{"trackingParams":"privateTracking","genericPromoRenderer":{}}}}"""),
+            Surface("""{"twoColumnRenderer":{"rightColumn":{"trackingParams":{"title":"No liked videos yet."}}}}"""));
+        using var http = new HttpClient(transport);
+        var client = new YouTubeClient(http);
+        foreach (var suffix in new[] { "/U:1o/QR:g/QZ:e", "/U:1o/QR:u/QZ:n", "/U:1o/QR:g/QZ:n", "/U:1o/QR:u/QZ:x", "/QT:v/U:1o/QR:g/QZ:x", "/QT:o" })
+        {
+            var error = await Assert.ThrowsAsync<YouTubeException>(() => client.GetLikedVideosAsync(Session, Brand));
+            Assert.Equal("invalid_response", error.Code);
+            Assert.Equal("YouTube returned an unsupported response. Likes diagnostic: LK-C/F:o/T:o/S:o/W:o/Q:o" + suffix, error.Message);
+        }
+        Assert.Equal(8, transport.Requests.Count);
+    }
+
+    [Fact]
     public async Task EmptyRightColumnStillRequiresAListBodyForSavedLists()
     {
         using var transport = TvTransport(Surface("""{"twoColumnRenderer":{"rightColumn":{}}}"""));

@@ -506,14 +506,16 @@ public sealed partial class YouTubeClient
             if (unknown.Length == 5) parts.Add("U:many");
             else
             {
-                var kinds = unknown.Where(field => !field.NameEquals("trackingParams"))
-                    .Select(field => field.Value.ValueKind switch
+                var contentFields = unknown.Where(field => !field.NameEquals("trackingParams")).ToArray();
+                var kinds = contentFields.Select(field => field.Value.ValueKind switch
                     {
                         JsonValueKind.Object => 'o', JsonValueKind.Array => 'a', JsonValueKind.Null => 'n', _ => 'v'
                     }).ToArray();
                 if (kinds.Length != 0)
                     parts.Add("U:" + string.Concat("oanv".Select(kind => (Kind: kind, Count: kinds.Count(value => value == kind)))
                         .Where(bucket => bucket.Count != 0).Select(bucket => $"{bucket.Count}{bucket.Kind}")));
+                if (contentFields is [{ Value.ValueKind: JsonValueKind.Object } only])
+                    AddLikesSingleColumnMarkers(parts, only);
             }
             Add("SK", At(surface, "continuations"));
             Add("WK", At(columns, "continuations"));
@@ -530,6 +532,31 @@ public sealed partial class YouTubeClient
             }
         }
         return new YouTubeException("invalid_response", "YouTube returned an unsupported response. Likes diagnostic: " + string.Join('/', parts));
+    }
+
+    private static void AddLikesSingleColumnMarkers(List<string> parts, JsonProperty field)
+    {
+        parts.Add(field.NameEquals("genericPromoRenderer") ? "QR:g" : "QR:u");
+        bool emptyCopy = false, textSeen = false;
+        foreach (var key in new[] { "title", "text", "message", "subtitle", "description", "bodyText", "headline" })
+        {
+            var text = At(field.Value, key);
+            var candidate = text.ValueKind == JsonValueKind.String ? text : At(text, "simpleText");
+            var runs = At(text, "runs");
+            if (candidate.ValueKind != JsonValueKind.String && runs.ValueKind == JsonValueKind.Array && runs.GetArrayLength() == 1)
+                candidate = At(runs[0], "text");
+            if (candidate.ValueKind != JsonValueKind.String) continue;
+            textSeen = true;
+            try
+            {
+                emptyCopy |= candidate.ValueEquals("No videos in this playlist yet") ||
+                    candidate.ValueEquals("No videos in this playlist yet.") || candidate.ValueEquals("This playlist has no videos") ||
+                    candidate.ValueEquals("This playlist has no videos.") || candidate.ValueEquals("No liked videos yet") ||
+                    candidate.ValueEquals("No liked videos yet.");
+            }
+            catch (InvalidOperationException) { /* Never report malformed provider text. */ }
+        }
+        parts.Add(emptyCopy ? "QZ:e" : textSeen ? "QZ:n" : "QZ:x");
     }
 
     private static bool IsUnavailableLibraryVideo(JsonElement item) =>
