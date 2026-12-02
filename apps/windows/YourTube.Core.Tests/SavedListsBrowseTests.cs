@@ -93,7 +93,7 @@ public sealed class SavedListsBrowseTests
         using var http = new HttpClient(transport);
         var client = new YouTubeClient(http);
         Assert.Equal(FirstVideo, Assert.Single((await client.GetLikedVideosAsync(Session, Brand)).Videos).VideoId);
-        foreach (var diagnostic in new[] { "LK-R", "LK-C/F:o/T:o/S:o/W:o/Q:o", "LK-I/F:o/T:o/S:o/W:o/Q:o/P:o/V:a" })
+        foreach (var diagnostic in new[] { "LK-R", "LK-C/F:o/T:o/S:o/W:o/Q:o/U:1v", "LK-I/F:o/T:o/S:o/W:o/Q:o/P:o/V:a" })
         {
             var error = await Assert.ThrowsAsync<YouTubeException>(() => client.GetLikedVideosAsync(Session, Brand));
             Assert.Equal("invalid_response", error.Code);
@@ -143,6 +143,26 @@ public sealed class SavedListsBrowseTests
         var error = await Assert.ThrowsAsync<YouTubeException>(() => new YouTubeClient(http).GetLikedVideosAsync(Session, Brand));
         Assert.Equal("invalid_response", error.Code);
         Assert.Contains("Likes diagnostic: LK-C", error.Message);
+    }
+
+    [Fact]
+    public async Task LikesDiagnosticDistinguishesBlankColumnsFromMetadataAndUnknownContent()
+    {
+        var blank = Surface("""{"twoColumnRenderer":{"rightColumn":{}}}""");
+        using var transport = TvTransport(
+            blank[..^1] + """, "onResponseReceivedActions":[{"privateAction":"privateValue"}]}""",
+            Surface("""{"twoColumnRenderer":{"playlistId":"privateId","rightColumn":{"trackingParams":"privateTracking","privateRenderer":{},"anotherPrivateRenderer":[]},"continuations":["privateCursor"]}}"""),
+            Surface("""{"twoColumnRenderer":{"playlistId":"\uD800","rightColumn":{}}}"""));
+        using var http = new HttpClient(transport);
+        var client = new YouTubeClient(http);
+        foreach (var diagnostic in new[] { "LK-C/F:o/T:o/S:o/W:o/Q:o/A:a", "LK-C/F:o/T:o/S:o/W:o/Q:o/QT:v/U:1o1a/WK:a/WI:x", "LK-C/F:o/T:o/S:o/W:o/Q:o/WI:x" })
+        {
+            var error = await Assert.ThrowsAsync<YouTubeException>(() => client.GetLikedVideosAsync(Session, Brand));
+            Assert.Equal("invalid_response", error.Code);
+            Assert.Equal("YouTube returned an unsupported response. Likes diagnostic: " + diagnostic, error.Message);
+            Assert.Null(error.InnerException);
+        }
+        Assert.Equal(5, transport.Requests.Count);
     }
 
     [Fact]

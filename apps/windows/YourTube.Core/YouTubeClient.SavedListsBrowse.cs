@@ -498,6 +498,37 @@ public sealed partial class YouTubeClient
                     .FirstOrDefault(value => value.ValueKind != JsonValueKind.Undefined));
             }
         }
+        if (stage == "C" && right.ValueKind == JsonValueKind.Object && playlist.ValueKind == JsonValueKind.Undefined)
+        {
+            Add("QT", At(right, "trackingParams"));
+            // Record only the kinds of up to four other fields, not their names, values or order.
+            var unknown = right.EnumerateObject().Take(5).ToArray();
+            if (unknown.Length == 5) parts.Add("U:many");
+            else
+            {
+                var kinds = unknown.Where(field => !field.NameEquals("trackingParams"))
+                    .Select(field => field.Value.ValueKind switch
+                    {
+                        JsonValueKind.Object => 'o', JsonValueKind.Array => 'a', JsonValueKind.Null => 'n', _ => 'v'
+                    }).ToArray();
+                if (kinds.Length != 0)
+                    parts.Add("U:" + string.Concat("oanv".Select(kind => (Kind: kind, Count: kinds.Count(value => value == kind)))
+                        .Where(bucket => bucket.Count != 0).Select(bucket => $"{bucket.Count}{bucket.Kind}")));
+            }
+            Add("SK", At(surface, "continuations"));
+            Add("WK", At(columns, "continuations"));
+            Add("A", At(response, "onResponseReceivedActions"));
+            Add("E", At(response, "onResponseReceivedEndpoints"));
+            Add("D", At(response, "onResponseReceivedCommands"));
+            var id = At(columns, "playlistId");
+            if (id.ValueKind != JsonValueKind.Undefined)
+            {
+                bool matches = false;
+                try { matches = id.ValueKind == JsonValueKind.String && id.ValueEquals(LikedVideosPlaylistId); }
+                catch (InvalidOperationException) { /* An undecodable string is not a match. */ }
+                parts.Add(matches ? "WI:m" : "WI:x");
+            }
+        }
         return new YouTubeException("invalid_response", "YouTube returned an unsupported response. Likes diagnostic: " + string.Join('/', parts));
     }
 
