@@ -1352,7 +1352,9 @@ internal sealed partial class MainWindow : Window
         var seekSurface = C<Grid>("PlayerSeekSurface");
         // The seek surface can reappear without the shared row having been collapsed.
         bool seekJustShown = ready && seekSurface.Visibility != Visibility.Visible;
-        transport.Visibility = ToVisibility(ready || videoAccountContext is not null);
+        bool accountOnly = theaterActive && playback.Error is not null && videoAccountContext is not null;
+        transport.Visibility = ToVisibility(ready || accountOnly);
+        if (transport.Visibility == Visibility.Collapsed && playerSaveOpen) HideSavedListFlyout();
         if (seekSurface.Visibility != ToVisibility(ready))
         {
             seekSurface.Visibility = ToVisibility(ready);

@@ -17,6 +17,8 @@ internal sealed partial class MainWindow
         public bool Busy { get; set; }
         public bool Loaded { get; set; }
         public bool RestoreLauncherFocus { get; set; }
+        public bool Updating { get; set; }
+        public RollingAccountIcon? PendingRow { get; set; }
     }
 
     private SavedListOpening? savedListOpening;
@@ -31,8 +33,26 @@ internal sealed partial class MainWindow
     {
         if (savedListOpening is not { } previous) return;
         savedListOpening = null;
+        StopSavedListUpdate(previous);
         previous.Lifetime.Cancel();
         previous.Lifetime.Dispose();
+    }
+
+    private void StopSavedListUpdate(SavedListOpening opening)
+    {
+        if (!opening.Updating) return;
+        // A dismissed edit may already have reached YouTube. Reopen the picker for a fresh read.
+        opening.Context.IsSaved = null;
+        SetSavedListUpdate(opening, false);
+    }
+
+    private void SetSavedListUpdate(SavedListOpening opening, bool updating, RollingAccountIcon? rowIcon = null)
+    {
+        if (!updating) opening.PendingRow?.SetState(null, working: false, animate: false);
+        opening.Updating = updating;
+        opening.PendingRow = rowIcon;
+        rowIcon?.SetState(null, working: updating, animate: volumeMotionSettings.AnimationsEnabled);
+        if (!closed) RenderVideoSave();
     }
 
     private void HideSavedListFlyout()
@@ -205,6 +225,8 @@ internal sealed partial class MainWindow
                 if (!OwnsSavedListOpening(opening)) return;
                 bool restoreRowFocus = FocusedSavedListId() is not null;
                 opening.Busy = opening.Loaded = false;
+                context.IsSaved = null;
+                SetSavedListUpdate(opening, false);
                 UpdateCommands(opening);
                 rows.Children.Clear();
                 retry.Visibility = Visibility.Visible;
@@ -213,7 +235,7 @@ internal sealed partial class MainWindow
             }
         }
 
-        async Task ToggleMembershipAsync(SavedListOpening opening, SavedList list, Button row)
+        async Task ToggleMembershipAsync(SavedListOpening opening, SavedList list, Button row, RollingAccountIcon rowIcon)
         {
             if (!OwnsSavedListOpening(opening) || editing || opening.Busy || !opening.Loaded || !rows.Children.Contains(row)) return;
             var context = opening.Context;
@@ -226,7 +248,9 @@ internal sealed partial class MainWindow
             var token = opening.Lifetime.Token;
             opening.Busy = true;
             UpdateCommands(opening);
-            SetStatus(status, WithNotice(warning, "Updating saved list…"));
+            SetStatus(status, warning);
+            AutomationProperties.SetItemStatus(row, "Updating saved list");
+            SetSavedListUpdate(opening, true, rowIcon);
             try
             {
                 var result = await context.Controller.SetSavedListMembershipAsync(context.Video.VideoId, list.Id, !contains, token);
@@ -255,6 +279,7 @@ internal sealed partial class MainWindow
             opening.Busy = true;
             UpdateCommands(opening);
             SetStatus(editorStatus, "Creating saved list…");
+            SetSavedListUpdate(opening, true);
             context.SavedListCreateUnconfirmed = true;
             try
             {
@@ -272,6 +297,7 @@ internal sealed partial class MainWindow
                 if (!OwnsSavedListOpening(opening)) return;
                 context.SavedListCreateUnconfirmed = priorWarning;
                 opening.Busy = false;
+                SetSavedListUpdate(opening, false);
                 UpdateCommands(opening);
                 SetStatus(editorStatus, WithNotice(priorWarning ? UnconfirmedCreate : null,
                     "YouTube could not use that title. Choose another title."));
@@ -290,6 +316,8 @@ internal sealed partial class MainWindow
 
         void ShowLists(SavedListOpening opening, IReadOnlyList<SavedList> lists, string? notice)
         {
+            opening.Context.UpdateSaveMembership(lists);
+            SetSavedListUpdate(opening, false);
             var focusListId = FocusedSavedListId();
             bool restoreRetryFocus = retry.FocusState != FocusState.Unfocused;
             opening.Loaded = true;
@@ -298,8 +326,8 @@ internal sealed partial class MainWindow
             Button? focusRow = null;
             foreach (var list in lists)
             {
-                var row = MakeSavedListRow(list);
-                row.Click += async (_, _) => await ToggleMembershipAsync(opening, list, row);
+                var row = MakeSavedListRow(list, out var rowIcon);
+                row.Click += async (_, _) => await ToggleMembershipAsync(opening, list, row, rowIcon);
                 rows.Children.Add(row);
                 if (list.Id == focusListId) focusRow = row;
             }
@@ -331,7 +359,7 @@ internal sealed partial class MainWindow
         _ => null
     };
 
-    private static Button MakeSavedListRow(SavedList list)
+    private Button MakeSavedListRow(SavedList list, out RollingAccountIcon rowIcon)
     {
         var grid = new Grid { ColumnSpacing = 8 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -348,9 +376,12 @@ internal sealed partial class MainWindow
         Grid.SetColumn(labels, 1);
         grid.Children.Add(labels);
         var mark = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
-        mark.Children.Add(new FontIcon { Glyph = "\uE8A4", FontSize = 16 });
-        if (list.ContainsVideo != false)
-            mark.Children.Add(new FontIcon { Glyph = list.ContainsVideo == true ? "\uE73E" : "\uE897", FontSize = 11 });
+        rowIcon = CreateRollingArtwork("Save");
+        rowIcon.View.Width = rowIcon.View.Height = 16;
+        rowIcon.SetState(list.ContainsVideo, working: false, animate: false);
+        mark.Children.Add(rowIcon.View);
+        if (list.ContainsVideo is null)
+            mark.Children.Add(new FontIcon { Glyph = "\uE897", FontSize = 11 });
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
         Grid.SetColumn(mark, 2);
         grid.Children.Add(mark);

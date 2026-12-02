@@ -1,5 +1,16 @@
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="Shell" RequestedTheme="Dark" Background="#1c211f">
   <Grid.Resources>
+    <ResourceDictionary>
+    <ResourceDictionary.ThemeDictionaries>
+      <ResourceDictionary x:Key="Default">
+        <SolidColorBrush x:Key="PlayerAccountAccentBrush" Color="#c0d7ae"/>
+        <SolidColorBrush x:Key="PlayerAccountCheckBrush" Color="#182016"/>
+      </ResourceDictionary>
+      <ResourceDictionary x:Key="HighContrast">
+        <SolidColorBrush x:Key="PlayerAccountAccentBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
+        <SolidColorBrush x:Key="PlayerAccountCheckBrush" Color="{ThemeResource SystemColorHighlightTextColor}"/>
+      </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
     <SolidColorBrush x:Key="Muted" Color="#acb8ae"/>
     <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#c0d7ae"/>
     <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#adc49b"/>
@@ -112,6 +123,29 @@
         </ScrollView>
       </Grid>
     </DataTemplate>
+    <DataTemplate x:Key="PlayerLikeArtworkTemplate">
+      <Grid Width="24" Height="24" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+        <Path x:Name="LikeConfirmed" Fill="{ThemeResource PlayerAccountAccentBrush}" Stroke="{ThemeResource PlayerAccountAccentBrush}"
+              StrokeThickness="1.55" StrokeLineJoin="Round" Visibility="Collapsed" Stretch="None"
+              Data="M7.8,10.2 L12,3.5 C12.4,2.8 13.6,3.1 13.6,4.1 V9.1 H18.7 A2,2 0 0 1 20.7,11.5 L19.3,18.9 A2,2 0 0 1 17.3,20.5 H10.8 L7.8,19.4 Z M4,10 H6.8 Q7.8,10 7.8,11 V19.5 Q7.8,20.5 6.8,20.5 H4 Q3,20.5 3,19.5 V11 Q3,10 4,10 Z"/>
+        <Path x:Name="LikeBand" Visibility="Collapsed" Stretch="None"
+              Data="M7.8,10.2 L12,3.5 C12.4,2.8 13.6,3.1 13.6,4.1 V9.1 H18.7 A2,2 0 0 1 20.7,11.5 L19.3,18.9 A2,2 0 0 1 17.3,20.5 H10.8 L7.8,19.4 Z M4,10 H6.8 Q7.8,10 7.8,11 V19.5 Q7.8,20.5 6.8,20.5 H4 Q3,20.5 3,19.5 V11 Q3,10 4,10 Z"/>
+        <Path x:Name="LikeOutline" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.55" StrokeLineJoin="Round" Stretch="None"
+              Data="M7.8,10.2 L12,3.5 C12.4,2.8 13.6,3.1 13.6,4.1 V9.1 H18.7 A2,2 0 0 1 20.7,11.5 L19.3,18.9 A2,2 0 0 1 17.3,20.5 H10.8 L7.8,19.4 Z M4,10 H6.8 Q7.8,10 7.8,11 V19.5 Q7.8,20.5 6.8,20.5 H4 Q3,20.5 3,19.5 V11 Q3,10 4,10 Z"/>
+      </Grid>
+    </DataTemplate>
+    <DataTemplate x:Key="PlayerSaveArtworkTemplate">
+      <Grid Width="24" Height="24" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+        <Path x:Name="SaveConfirmed" Fill="{ThemeResource PlayerAccountAccentBrush}" Stroke="{ThemeResource PlayerAccountAccentBrush}"
+              StrokeThickness="1.55" StrokeLineJoin="Round" Visibility="Collapsed" Stretch="None" Data="M5.6,4 H18.4 V20 L12,15.6 L5.6,20 Z"/>
+        <Path x:Name="SaveBand" Visibility="Collapsed" Stretch="None" Data="M5.6,4 H18.4 V20 L12,15.6 L5.6,20 Z"/>
+        <Path x:Name="SaveOutline" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.55" StrokeLineJoin="Round" Stretch="None"
+              Data="M5.6,4 H18.4 V20 L12,15.6 L5.6,20 Z"/>
+        <Path x:Name="SaveCheck" Stroke="{ThemeResource PlayerAccountCheckBrush}" StrokeThickness="2" StrokeLineJoin="Round"
+              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M9,10 L11,12 L15,8" Visibility="Collapsed" Stretch="None"/>
+      </Grid>
+    </DataTemplate>
+    </ResourceDictionary>
   </Grid.Resources>
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <Border x:Name="TitleBar" Grid.Row="0" Height="40" Background="Transparent" Padding="16,0,150,0">
@@ -423,7 +457,7 @@
             </StackPanel.Resources>
             <StackPanel.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#E6000000" Offset="0.55"/><GradientStop Color="#F5000000" Offset="1"/></LinearGradientBrush></StackPanel.Background>
             <TextBlock x:Name="PlayerQualityStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
-            <TextBlock x:Name="PlayerVideoAccountStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+            <TextBlock x:Name="PlayerVideoAccountStatus" TextWrapping="Wrap" HorizontalAlignment="Right" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
             <StackPanel x:Name="PlayerDownloadFeedback" Visibility="Collapsed" Spacing="3">
               <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -471,14 +505,10 @@
               </Grid>
               <StackPanel x:Name="PlayerTrailingControls" Grid.Column="1" Orientation="Horizontal" Spacing="10">
                 <Button x:Name="PlayerLikeButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Like video" AutomationProperties.Name="Like video" AutomationProperties.ItemStatus="Unknown">
-                  <Grid>
-                    <FontIcon Glyph="&#xE8E1;" FontSize="18"/>
-                    <Border x:Name="PlayerLikeIndicator" Height="2" Width="12" Margin="0,0,0,-4" VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                            Background="{ThemeResource SliderTrackValueFill}" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
-                  </Grid>
+                  <Grid x:Name="PlayerLikeArtwork" Width="18" Height="18" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                 </Button>
                 <Button x:Name="PlayerSaveButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Save" AutomationProperties.Name="Save">
-                  <FontIcon Glyph="&#xE8A4;" FontSize="18" AutomationProperties.AccessibilityView="Raw"/>
+                  <Grid x:Name="PlayerSaveArtwork" Width="18" Height="18" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                   <Button.Flyout><Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterStyle="{StaticResource DownloadFormatsPresenter}"/></Button.Flyout>
                 </Button>
                 <Button x:Name="PlayerDownloadButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Download video" AutomationProperties.Name="Download video">

@@ -17,16 +17,29 @@ internal sealed partial class MainWindow
         public HistoryVideo Video { get; } = video;
         public CancellationTokenSource Lifetime { get; } = new();
         public bool? IsLiked { get; set; }
+        public bool? IsSaved { get; set; }
         public bool Busy { get; set; }
         public bool UserOperation { get; set; }
         // A dismissal can interrupt confirmation after dispatch. Carry the warning, not the draft, to the next opening.
         public bool SavedListCreateUnconfirmed { get; set; }
+
+        public void UpdateSaveMembership(IReadOnlyList<SavedList> lists) => IsSaved =
+            lists.Any(list => list.ContainsVideo == true) ? true : lists.Any(list => list.ContainsVideo is null) ? null : false;
     }
 
     private VideoAccountContext? videoAccountContext;
+    private RollingAccountIcon likeArtwork = null!;
+    private RollingAccountIcon saveArtwork = null!;
+
+    private RollingAccountIcon CreateRollingArtwork(string action) =>
+        new((DataTemplate)root.Resources[$"Player{action}ArtworkTemplate"], action);
 
     private void WireVideoAccountActions()
     {
+        likeArtwork = CreateRollingArtwork("Like");
+        saveArtwork = CreateRollingArtwork("Save");
+        C<Grid>("PlayerLikeArtwork").Children.Add(likeArtwork.View);
+        C<Grid>("PlayerSaveArtwork").Children.Add(saveArtwork.View);
         C<Button>("PlayerLikeButton").Click += async (_, _) => await UseVideoLikeAsync(userOperation: true);
     }
 
@@ -45,6 +58,7 @@ internal sealed partial class MainWindow
             controller is not { Phase: SessionPhase.SignedIn, SelectedAccount: { } account } current) return;
         videoAccountContext = new(current, account, selected);
         C<Button>("PlayerSaveButton").IsEnabled = true;
+        RenderVideoSave();
         _ = UseVideoLikeAsync(userOperation: false);
     }
 
@@ -59,18 +73,30 @@ internal sealed partial class MainWindow
         {
             C<Button>("PlayerSaveButton").IsEnabled = false;
             RenderVideoLike(null);
+            RenderVideoSave();
         }
     }
 
     private async Task UseVideoLikeAsync(bool userOperation)
     {
-        if (videoAccountContext is not { } context || !OwnsVideoAccountContext(context) || context.Busy) return;
+        if (videoAccountContext is not { } context || !OwnsVideoAccountContext(context)) return;
+        if (context.Busy)
+        {
+            // A click can join the initial read, but unknown state must not send a write.
+            if (userOperation && !context.UserOperation)
+            {
+                context.UserOperation = true;
+                RenderVideoLike(null);
+                UpdatePlayerControlsVisibility();
+            }
+            return;
+        }
         var token = context.Lifetime.Token;
         var known = context.IsLiked;
         bool? desired = userOperation && known is { } value ? !value : null;
         context.Busy = true;
         context.UserOperation = userOperation;
-        RenderVideoLike(desired is null ? "Checking Like status…" : "Updating Like…");
+        RenderVideoLike(null);
         if (!OwnsVideoAccountContext(context)) return;
         if (userOperation) UpdatePlayerControlsVisibility();
         bool? liked = null;
@@ -87,7 +113,7 @@ internal sealed partial class MainWindow
             {
                 liked = (await context.Controller.SetVideoAccountActionAsync(context.Video.VideoId, VideoAccountAction.Like, desired.Value, token))?.IsLiked;
                 notice = liked != desired ? "YouTube did not confirm the Like change. Check its status before trying again."
-                    : liked == true ? "Video liked." : "Like removed.";
+                    : null;
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
@@ -97,11 +123,12 @@ internal sealed partial class MainWindow
                 : "YouTube did not confirm the Like change. Check its status before trying again.";
         }
         if (!OwnsVideoAccountContext(context)) return;
+        userOperation = context.UserOperation;
         context.IsLiked = liked;
         context.Busy = false;
         if (userOperation) lastPlayerActivity = Environment.TickCount64;
         context.UserOperation = false;
-        RenderVideoLike(notice);
+        RenderVideoLike(userOperation ? notice : null);
         UpdatePlayerControlsVisibility();
     }
 
@@ -110,17 +137,31 @@ internal sealed partial class MainWindow
         var button = C<Button>("PlayerLikeButton");
         var context = videoAccountContext;
         bool? value = context?.IsLiked;
-        var label = value == true ? "Remove like" : context is not null && value is null ? "Retry checking like status" : "Like video";
+        var label = value == true ? "Remove like" : value is null && context is not null
+            ? context.Busy ? "Check Like status" : "Retry checking like status" : "Like video";
         AutomationProperties.SetName(button, label);
-        AutomationProperties.SetItemStatus(button, value is null ? "Unknown" : value.Value ? "Liked" : "Not liked");
+        AutomationProperties.SetItemStatus(button, context?.UserOperation == true ? "Working" : value is null ? "Unknown" : value.Value ? "Liked" : "Not liked");
         ToolTipService.SetToolTip(button, label);
         // The command guard suppresses duplicate clicks without ejecting keyboard focus.
         button.IsEnabled = context is not null;
-        C<Border>("PlayerLikeIndicator").Visibility = ToVisibility(value == true);
+        likeArtwork.SetState(value, context?.UserOperation == true, volumeMotionSettings.AnimationsEnabled);
         var status = C<TextBlock>("PlayerVideoAccountStatus");
         status.Text = notice ?? "";
         status.Visibility = ToVisibility(notice is not null);
         if (notice is not null && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
             FrameworkElementAutomationPeer.CreatePeerForElement(status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private void RenderVideoSave()
+    {
+        var button = C<Button>("PlayerSaveButton");
+        var context = videoAccountContext;
+        bool working = savedListOpening is { Updating: true } opening && ReferenceEquals(opening.Context, context);
+        bool? saved = context?.IsSaved;
+        saveArtwork.SetState(saved, working, volumeMotionSettings.AnimationsEnabled);
+        AutomationProperties.SetItemStatus(button, working ? "Updating saved lists" : saved switch
+        {
+            true => "Saved to a list", false => "Not saved to a list", _ => "Membership unknown"
+        });
     }
 }

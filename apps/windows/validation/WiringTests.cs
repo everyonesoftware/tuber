@@ -209,7 +209,7 @@ internal static class WiringTests
         StateTests.Verify(playerRow.Elements().Any(button => (string?)button.Attribute(x + "Name") == "PlayerSaveButton" &&
                 button.Name.LocalName == "Button" && (string?)button.Attribute("AutomationProperties.Name") == "Save" &&
                 (string?)button.Attribute("ToolTipService.ToolTip") == "Save" && button.Attribute("Content") is null &&
-                button.Elements().Any(icon => icon.Name.LocalName is "PathIcon" or "FontIcon") &&
+                button.Elements().Any(icon => icon.Name.LocalName == "Grid" && (string?)icon.Attribute(x + "Name") == "PlayerSaveArtwork") &&
                 button.Descendants().Any(flyout => flyout.Name.LocalName == "Flyout" && (string?)flyout.Attribute("Placement") == "TopEdgeAlignedRight")),
             "Save is an accessible icon-only action in the existing transport row with a native upward flyout");
         VerifySavedListPicker(app, code, Named("PlayerSaveButton"), x, Named);
@@ -228,6 +228,40 @@ internal static class WiringTests
             "player account-action feedback is an initially hidden polite live region in the shared transport");
         var accountActionPath = Path.Combine(app, "PlaybackAccountActions.cs");
         var accountActionCode = File.Exists(accountActionPath) ? File.ReadAllText(accountActionPath) : "";
+        var saveArtworkCode = File.ReadAllText(Path.Combine(app, "PlaybackSavedLists.cs"));
+        StateTests.Verify(!accountActionCode.Contains("Checking Like status…") && !accountActionCode.Contains("Updating Like…") &&
+            Regex.IsMatch(accountActionCode, @"context\.UserOperation = userOperation;\s*RenderVideoLike\(null\);") &&
+            accountActionCode.Contains("RenderVideoLike(userOperation ? notice : null)") &&
+            accountActionCode.Contains("likeArtwork.SetState(value, context?.UserOperation == true") &&
+            !names.ContainsKey("PlayerLikeIndicator"),
+            "Like startup stays silent; explicit actions show the glyph pending before any await, and confirmed state replaces the pending glyph");
+        StateTests.Verify(new[] { "PlayerLikeArtwork", "PlayerSaveArtwork" }.All(name =>
+                (string?)Named(name).Attribute("Width") == "18" && (string?)Named(name).Attribute("Height") == "18" &&
+                (string?)Named(name).Attribute("IsHitTestVisible") == "False") &&
+            Regex.IsMatch(saveArtworkCode, @"(?s)SetSavedListUpdate\(opening, true, rowIcon\);.*?await context\.Controller\.SetSavedListMembershipAsync") &&
+            Regex.IsMatch(saveArtworkCode, @"(?s)void ShowLists\([^)]*\)\s*\{.*?opening\.Context\.UpdateSaveMembership\(lists\);.*?SetSavedListUpdate\(opening, false\);") &&
+            Regex.IsMatch(saveArtworkCode, @"(?s)savedListOpening = null;.*?StopSavedListUpdate\(previous\);.*?previous\.Lifetime\.Cancel\(\);"),
+            "Save animates the selected row and toolbar on explicit edits, renders membership only from returned rows, and retires artwork with the picker");
+        var rollingIcon = File.ReadAllText(Path.Combine(app, "RollingAccountIcon.cs"));
+        foreach (var action in new[] { "Like", "Save" })
+        {
+            var template = xml.Descendants().Single(e => (string?)e.Attribute(x + "Key") == $"Player{action}ArtworkTemplate");
+            StateTests.Verify(new[] { "Outline", "Confirmed", "Band" }.All(layer =>
+                    Named(action + layer).Name.LocalName == "Path" && Named(action + layer).Parent == template.Elements().Single() &&
+                    (string?)Named(action + layer).Attribute("Stretch") == "None") &&
+                Named(action + "Outline").Attribute("Data") is { } outline &&
+                (string?)Named(action + "Band").Attribute("Data") == outline.Value &&
+                (string?)Named(action + "Confirmed").Attribute("Data") == outline.Value &&
+                (string?)Named(action + "Confirmed").Attribute("Fill") == "{ThemeResource PlayerAccountAccentBrush}",
+                $"{action} layers instantiate separate WinUI geometry objects from identical path data");
+        }
+        StateTests.Verify(!Regex.IsMatch(rollingIcon, @"\.Data\s*=") &&
+            rollingIcon.Contains("SpreadMethod = GradientSpreadMethod.Repeat") && rollingIcon.Contains("EndPoint = new Point(0, CycleHeight)") &&
+            rollingIcon.Contains("From = 0, To = -CycleHeight") && !rollingIcon.Contains("AutoReverse") &&
+            rollingIcon.Contains("if (animate && View.IsLoaded) StartRoll(offset);") &&
+            rollingIcon.Contains("View.Loaded +=") && rollingIcon.Contains("View.Unloaded +=") &&
+            rollingIcon.Contains("bool filled = !working && selected == true;"),
+            "the fixed gradient rolls upward by exactly one period without reversing; reduced motion retains the band and only confirmed states fill");
         StateTests.Verify(code.Contains("WireVideoAccountActions();") &&
             accountActionCode.Contains("_ = UseVideoLikeAsync(userOperation: false);") &&
             accountActionCode.Contains("Click += async (_, _) => await UseVideoLikeAsync(userOperation: true)") &&
@@ -245,7 +279,8 @@ internal static class WiringTests
             accountActionCode.Contains("controller.ActiveLoginId == context.LoginId") &&
             accountActionCode.Contains("ReferenceEquals(playback.Selected, context.Video)") &&
             Regex.IsMatch(accountActionCode, @"(?s)catch \(YouTubeException\).*?if \(!OwnsVideoAccountContext\(context\)\) return;.*?context.IsLiked = liked;") &&
-            accountActionCode.Contains("|| context.Busy) return;") && accountActionCode.Contains("button.IsEnabled = context is not null;") &&
+            Regex.IsMatch(accountActionCode, @"(?s)if \(context\.Busy\)\s*\{.*?if \(userOperation && !context\.UserOperation\).*?context\.UserOperation = true;\s*RenderVideoLike\(null\);\s*UpdatePlayerControlsVisibility\(\);\s*\}\s*return;") &&
+            accountActionCode.Contains("userOperation = context.UserOperation;") && accountActionCode.Contains("button.IsEnabled = context is not null;") &&
             accountActionCode.Contains("C<Button>(\"PlayerSaveButton\").IsEnabled = true;") && !accountActionCode.Contains("InteractivePlayer") &&
             Regex.IsMatch(accountActionCode, @"videoAccountContext = null;\s*HideSavedListFlyout\(\);") &&
             accountActionCode.Contains("Retry checking") &&
@@ -519,14 +554,15 @@ internal static class WiringTests
             "startup clock observation must not wait indefinitely for the History seek-completion gate");
         StateTests.Verify(overlayUpdate.Contains("overlay.Visibility = ToVisibility(theaterActive);") &&
             overlayUpdate.Contains("var transport = C<StackPanel>(\"PlayerTransport\");") &&
-            overlayUpdate.Contains("transport.Visibility = ToVisibility(ready || videoAccountContext is not null);") &&
+            overlayUpdate.Contains("bool accountOnly = theaterActive && playback.Error is not null && videoAccountContext is not null;") &&
+            overlayUpdate.Contains("transport.Visibility = ToVisibility(ready || accountOnly);") &&
             overlayUpdate.Contains("seekSurface.Visibility = ToVisibility(ready);") &&
             overlayUpdate.Contains("C<Grid>(\"PlayerLeadingControls\").Visibility = ToVisibility(ready);") &&
             Regex.IsMatch(overlayUpdate, @"(?s)foreach \(var name in new\[\] \{ ""PlayerDownloadButton"", ""PlayerSpeedButton"", ""PlayerQualityButton"",\s*""PlayerCaptionsButton"", ""PlayerShareButton"", ""PlayerFullscreen"" \}\)\s*C<Button>\(name\)\.Visibility = ToVisibility\(ready\);") &&
             Named("PlayerSeek").Parent == Named("PlayerSeekSurface") &&
             Named("PlayerError").Parent == Named("TheaterDetails") && Named("PlayerRetryButton").Ancestors().Contains(Named("TheaterDetails")) &&
             Regex.IsMatch(overlayUpdate, @"(?s)if \(!ready\).*?playerRunning = false;.*?playerClock\?\.Stop\(\);\s*UpdatePlayerControlsVisibility\(\);\s*return;"),
-            "the same account row remains available during loading and failure without exposing media controls or retiring close");
+            "the transport stays hidden during startup; failed playback keeps the account actions and Close reachable without media controls");
         var closeTheater = Regex.Match(code, @"private async Task CloseVideoAsync\(\)[\s\S]*?\r?\n    \}").Value;
         StateTests.Verify(code.Contains("C<Button>(\"PlayerCloseButton\").Click += async (_, _) => await CloseVideoAsync();") &&
             Regex.IsMatch(closeTheater, @"await FlushWatchProgressAsync\(budget\.Token\);[\s\S]*?playback\.Back\(\);\s*RestoreLibraryFocus\(origin\);\s*QueueSubscriptionFeedRefresh\(origin\);"),
