@@ -28,6 +28,42 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class SignInFlowTest {
+    @Test public void approvalConnectionFailureIsDistinguishedFromOtherSignInStages() throws Exception {
+        Fake provider = new Fake(false);
+        provider.failFirstPoll = true;
+        withFixture(provider, store -> {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "signin");
+                tap(scenario, "browser");
+                await(scenario, "Couldn’t confirm approval with YouTube (YT-APPROVAL). No account was connected in YourTube.");
+                assertNull(store.load());
+                tap(scenario, "retry");
+                await(scenario, "SAMPLE");
+                assertEquals(2, provider.registrations.get());
+                assertEquals(1, provider.polls.get());
+                assertEquals(0, provider.accountReads.get());
+            }
+        });
+    }
+
+    @Test public void identityConnectionFailureRetriesWithoutAnotherCode() throws Exception {
+        Fake provider = new Fake(false);
+        provider.failFirstIdentityRead = true;
+        withFixture(provider, store -> {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "signin");
+                tap(scenario, "browser");
+                await(scenario, "YourTube couldn’t load your YouTube identities (YT-IDENTITIES). Try again to reload them.");
+                assertNull(store.load());
+                tap(scenario, "retry");
+                await(scenario, "Choose an identity");
+                assertEquals(1, provider.registrations.get());
+                assertEquals(1, provider.polls.get());
+                assertEquals(2, provider.accountReads.get());
+            }
+        });
+    }
+
     @Test public void copiesOnlyTheVisibleUserCodeOnExplicitRequest() throws Exception {
         withFixture(new Fake(false), store -> {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -364,6 +400,10 @@ public final class SignInFlowTest {
     private static final class Fake implements YouTubeAuth {
         final boolean held;
         final AtomicInteger polls = new AtomicInteger();
+        final AtomicInteger registrations = new AtomicInteger();
+        boolean failFirstPoll;
+        boolean failFirstIdentityRead;
+        Authorization issued;
         final AtomicInteger refreshes = new AtomicInteger();
         final AtomicInteger accountReads = new AtomicInteger();
         final AtomicInteger historyReads = new AtomicInteger();
@@ -377,10 +417,13 @@ public final class SignInFlowTest {
         final AtomicInteger oldTokenRequests = new AtomicInteger();
         Fake(boolean held) { this.held = held; }
         @Override public Authorization begin(String id) {
-            return new Authorization("SAMPLE", URI.create("https://www.youtube.com/activate"), "device-fixture", expiry(), 1);
+            registrations.incrementAndGet();
+            issued = new Authorization("SAMPLE", URI.create("https://www.youtube.com/activate"), "device-fixture", expiry(), 1);
+            return issued;
         }
-        @Override public Session complete(Authorization authorization) {
-            polls.incrementAndGet();
+        @Override public Session complete(Authorization authorization) throws Failure {
+            assertSame(issued, authorization);
+            if (polls.incrementAndGet() == 1 && failFirstPoll) throw new Failure(Problem.NETWORK);
             started.countDown();
             while (held && release.getCount() > 0) {
                 try { if (release.await(5, TimeUnit.SECONDS)) break; }
@@ -402,8 +445,8 @@ public final class SignInFlowTest {
             }
             return session();
         }
-        @Override public List<Identity> identities(Session session) {
-            accountReads.incrementAndGet();
+        @Override public List<Identity> identities(Session session) throws Failure {
+            if (accountReads.incrementAndGet() == 1 && failFirstIdentityRead) throw new Failure(Problem.NETWORK);
             return java.util.Arrays.asList(new Identity("Personal", null, null), new Identity("Brand", "Channel", "brand-page"));
         }
         @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure {

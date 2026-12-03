@@ -1,6 +1,7 @@
 package com.everyonesoftware.yourtube;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -54,7 +55,8 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 throws IOException, InterruptedException, Failure;
     }
     interface Delay { void sleep(long millis) throws InterruptedException; }
-    record Reply(int status, String body) {
+    record Reply(int status, String body, boolean hasRetryAfter) {
+        Reply(int status, String body) { this(status, body, false); }
         @Override public String toString() { return "Reply[redacted]"; }
     }
     private record Client(String id, String secret, String version, String visitor) {
@@ -94,13 +96,24 @@ final class TvYouTubeAuth implements YouTubeAuth {
         JSONObject query = object("code", authorization.deviceCode(), "client_id", client.id(), "client_secret", client.secret(),
                 "grant_type", "http://oauth.net/grant_type/device/1.0");
         long interval = authorization.intervalSeconds() * 1000L;
+        int consecutiveFailures = 0;
         while (true) {
             long remaining = authorization.expiresAtMs() - now.getAsLong();
             if (remaining <= 0) throw new Failure(Problem.EXPIRED);
             delay.sleep(Math.min(remaining, interval));
             checkInterrupted();
             if (remaining <= interval || now.getAsLong() >= authorization.expiresAtMs()) throw new Failure(Problem.EXPIRED);
-            JSONObject result = post(TOKEN_PATH, query, null, null, true);
+            JSONObject result;
+            try {
+                result = post(TOKEN_PATH, query, null, null, true);
+                consecutiveFailures = 0;
+            } catch (Failure failure) {
+                if (failure.problem != Problem.POLL_TRANSIENT) throw failure;
+                if (now.getAsLong() >= authorization.expiresAtMs()) throw new Failure(Problem.EXPIRED);
+                if (++consecutiveFailures == 3) throw new Failure(Problem.NETWORK);
+                interval *= 2;
+                continue;
+            }
             if (now.getAsLong() >= authorization.expiresAtMs()) throw new Failure(Problem.EXPIRED);
             switch (string(result.opt("error"))) {
                 case "slow_down": interval += 5000L; break;
@@ -474,7 +487,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
     }
 
     private String get(URI uri) throws Failure, InterruptedException {
-        Reply reply = exchange(uri, Collections.singletonMap("User-Agent", AGENT), null, MAX_BOOTSTRAP);
+        Reply reply = exchange(uri, Collections.singletonMap("User-Agent", AGENT), null, MAX_BOOTSTRAP, false);
         if (reply.status() != 200) throw new Failure(reply.status() >= 500 || reply.status() == 429 ? Problem.NETWORK : Problem.INVALID_RESPONSE);
         return reply.body();
     }
@@ -487,13 +500,14 @@ final class TvYouTubeAuth implements YouTubeAuth {
         if (session != null) headers.put("Authorization", "Bearer " + session.accessToken());
         if (pageId != null) headers.put("X-Goog-PageId", pageId);
         if (history) headers.put("Referer", ORIGIN + "/tv");
-        Reply reply = exchange(ORIGIN.resolve(path), Collections.unmodifiableMap(headers), payload.toString(), MAX_PRIVATE);
+        Reply reply = exchange(ORIGIN.resolve(path), Collections.unmodifiableMap(headers), payload.toString(), MAX_PRIVATE, polling);
         int status = reply.status();
         if (status == 401) throw new Failure(Problem.AUTH_REQUIRED);
         if (status == 403) {
             throw new Failure(!history || explicitlyUnauthenticated(reply.body())
                     ? Problem.AUTH_REQUIRED : Problem.HISTORY_DENIED);
         }
+        if (polling && !reply.hasRetryAfter() && (status == 502 || status == 504)) throw new Failure(Problem.POLL_TRANSIENT);
         if (status == 429 || status >= 500) throw new Failure(Problem.NETWORK);
         if (status < 200 || (status >= 300 && status < 400)) throw invalid();
         JSONObject result = json(reply.body());
@@ -536,12 +550,16 @@ final class TvYouTubeAuth implements YouTubeAuth {
         }
     }
 
-    private Reply exchange(URI uri, Map<String, String> headers, String body, int limit) throws Failure, InterruptedException {
+    private Reply exchange(URI uri, Map<String, String> headers, String body, int limit, boolean polling)
+            throws Failure, InterruptedException {
         checkInterrupted();
         try {
             Reply reply = transport.fetch(uri, headers, body, limit);
             checkInterrupted();
             return reply;
+        } catch (InterruptedIOException timeout) {
+            checkInterrupted();
+            throw new Failure(polling ? Problem.POLL_TRANSIENT : Problem.NETWORK);
         } catch (IOException | IllegalArgumentException ignored) {
             checkInterrupted();
             throw new Failure(Problem.NETWORK);
@@ -574,7 +592,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
                         boolean historyForbidden = status == 403 && HISTORY_PATH.equals(uri.getRawPath());
                         if ((status >= 300 && status < 400) || status == 401 || (status == 403 && !historyForbidden)
                                 || status == 429 || status >= 500) {
-                            pending.complete(new Reply(status, ""));
+                            pending.complete(new Reply(status, "", closeable.header("Retry-After") != null));
                             return;
                         }
                         ResponseBody responseBody = closeable.body();
@@ -600,6 +618,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 throw interrupted;
             } catch (ExecutionException failed) {
                 if (failed.getCause() instanceof Failure safe) throw safe;
+                if (failed.getCause() instanceof InterruptedIOException) throw new InterruptedIOException();
                 throw new IOException();
             }
         }

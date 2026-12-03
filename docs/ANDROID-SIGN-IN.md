@@ -11,3 +11,5 @@ The first signed-in screen loads recent History for the chosen YouTube identity.
 3. Close and reopen the app. Verify that it restores the same identity and reads the feed again. Sign out and reopen once more; no account or history should be restored. Verify **Continue without signing in** still opens the local player.
 
 Native tests use controlled responses and test media. Passing them does not establish live consent, account access, successful provider reads, or a published Android update.
+
+If the browser reports success but YourTube shows a connection error, share only the app's version and the diagnostic label, if present. **YT-APPROVAL** means the app could not confirm browser approval; **YT-IDENTITIES** means it could not fetch the identity list. Neither label identifies the underlying network cause. On **YT-IDENTITIES**, **Try again** reloads the list without requesting another activation code. Do not send activation codes, account details, tokens, or browser traces.

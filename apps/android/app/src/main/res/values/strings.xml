@@ -57,6 +57,8 @@
     <string name="auth_declined">Approval declined. No account was connected.</string>
     <string name="auth_rejected">YouTube did not authorize this sign-in.</string>
     <string name="auth_network_error">Couldn’t reach YouTube. Check your connection and try again.</string>
+    <string name="auth_approval_connection_error">Couldn’t confirm approval with YouTube (YT-APPROVAL). No account was connected in YourTube.</string>
+    <string name="auth_identity_connection_error">YourTube couldn’t load your YouTube identities (YT-IDENTITIES). Try again to reload them.</string>
     <string name="auth_response_error">YouTube returned an unsupported response.</string>
     <string name="auth_no_accounts">YouTube did not return any available identities.</string>
     <string name="auth_storage_error">Couldn’t access saved sign-in on this phone.</string>

@@ -191,6 +191,59 @@ public final class TvYouTubeAuthTest {
         assertTrue(f.requests.stream().noneMatch(r -> r.headers.containsKey("Authorization")));
     }
 
+    @Test public void transientPollFailureBacksOffAndKeepsTheSameRegistration() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, DEVICE);
+        f.add(400, "{\"error\":\"slow_down\"}");
+        f.add(502, "private-body-marker");
+        f.add(200, TOKEN);
+        var authorization = f.client.begin("device-id");
+        assertNotNull(f.client.complete(authorization));
+        assertEquals(Arrays.asList(5_000L, 10_000L, 20_000L), f.waits);
+        for (int i = 3; i < 6; i++) {
+            assertEquals("/o/oauth2/token", f.requests.get(i).uri().getPath());
+            assertEquals("device-fixture", f.requests.get(i).json().getString("code"));
+        }
+    }
+
+    @Test public void stopsAfterThreeConsecutiveTransientPollFailures() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, DEVICE);
+        for (int i = 0; i < 3; i++) f.add(502, "private-body-marker");
+        var authorization = f.client.begin("device-id");
+        assertEquals(YouTubeAuth.Problem.NETWORK,
+                assertThrows(YouTubeAuth.Failure.class, () -> f.client.complete(authorization)).problem);
+        assertEquals(Arrays.asList(5_000L, 10_000L, 20_000L), f.waits);
+        assertEquals(6, f.requests.size());
+    }
+
+    @Test public void finalTimeoutCrossingTheDeadlineReportsExpiryInsteadOfConnectionFailure() throws Exception {
+        Fixture f = new Fixture();
+        f.add(504, "");
+        f.add(504, "");
+        f.timeOutOnRequest = 5;
+        var authorization = new YouTubeAuth.Authorization("TEST", URI.create("https://www.youtube.com/activate"),
+                "device-fixture", 37_000, 5);
+        assertEquals(YouTubeAuth.Problem.EXPIRED,
+                assertThrows(YouTubeAuth.Failure.class, () -> f.client.complete(authorization)).problem);
+        assertEquals(Arrays.asList(5_000L, 10_000L, 20_000L), f.waits);
+        assertEquals(5, f.requests.size());
+    }
+
+    @Test public void doesNotReplayRateLimitedApprovalPolls() throws Exception {
+        for (var throttle : Arrays.asList(new TvYouTubeAuth.Reply(429, "private-body-marker"),
+                new TvYouTubeAuth.Reply(502, "private-body-marker", true))) {
+            Fixture f = new Fixture();
+            f.add(200, DEVICE);
+            f.replies.add(throttle);
+            var authorization = f.client.begin("device-id");
+            assertEquals(YouTubeAuth.Problem.NETWORK,
+                    assertThrows(YouTubeAuth.Failure.class, () -> f.client.complete(authorization)).problem);
+            assertEquals(Collections.singletonList(5_000L), f.waits);
+            assertEquals(4, f.requests.size());
+        }
+    }
+
     @Test public void expiryAndInterruptionStopBeforeAnotherPoll() throws Exception {
         Fixture f = new Fixture();
         f.add(200, DEVICE);
@@ -423,6 +476,8 @@ public final class TvYouTubeAuthTest {
         long now = 1_000;
         boolean interruptDelay;
 
+        int timeOutOnRequest = -1;
+
         Fixture() {
             add(200, "<script id=\"base-js\" src=\"/s/tv/fixture/base.js\"></script>\"INNERTUBE_CLIENT_VERSION\":\"7.123.0\",\"visitorData\":\"visitor-fixture\"");
             add(200, "clientId:\"fixture.apps.googleusercontent.com\",key:\"syntheticSecret\"");
@@ -432,6 +487,10 @@ public final class TvYouTubeAuthTest {
                 assertTrue(headers.get("User-Agent").contains("Cobalt/"));
                 assertTrue(limit > 0);
                 requests.add(new Request(uri, headers, body));
+                if (requests.size() == timeOutOnRequest) {
+                    now += 2_000;
+                    throw new java.net.SocketTimeoutException("private-marker");
+                }
                 if (replies.isEmpty()) throw new IOException("private-marker");
                 return replies.removeFirst();
             }, () -> now, millis -> {

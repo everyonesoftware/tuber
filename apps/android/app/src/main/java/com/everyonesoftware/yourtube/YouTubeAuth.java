@@ -25,7 +25,7 @@ interface YouTubeAuth {
         @Override public String toString() { return "HistoryPage[redacted]"; }
     }
 
-    enum Problem { EXPIRED, DECLINED, AUTH_REQUIRED, REFRESH_GRANT_REJECTED, HISTORY_DENIED, NETWORK, INVALID_RESPONSE }
+    enum Problem { EXPIRED, DECLINED, AUTH_REQUIRED, REFRESH_GRANT_REJECTED, HISTORY_DENIED, NETWORK, POLL_TRANSIENT, INVALID_RESPONSE }
 
     final class Failure extends Exception {
         final Problem problem;
@@ -36,7 +36,7 @@ interface YouTubeAuth {
                 case DECLINED -> "YouTube sign-in was declined.";
                 case AUTH_REQUIRED, REFRESH_GRANT_REJECTED -> "Sign in to YouTube again.";
                 case HISTORY_DENIED -> "YouTube did not allow access to this identity’s History.";
-                case NETWORK -> "YouTube could not be reached. Try again later.";
+                case NETWORK, POLL_TRANSIENT -> "YouTube could not be reached. Try again later.";
                 case INVALID_RESPONSE -> "YouTube returned an unsupported response.";
             });
             this.problem = problem;
