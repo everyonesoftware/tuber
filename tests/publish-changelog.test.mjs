@@ -171,6 +171,8 @@ test('a Windows release promoted after Android retains verified Android download
  const url=`https://github.com/${repo}/releases/download/v0.1.19-android/YourTube-0.1.19.apk`;
  assert.ok(notes.includes(`[APK](${url})`));
  assert.ok(notes.includes(`[SHA-256](${url}.sha256)`));
+ assert.match(notes,/\n\| Android \| 0\.1\.19 \|.*\n\| Windows x64 \| /);
+ assert.doesNotMatch(notes,/^## Android download$/m);
  for(const name of ['YourTube-0.1.19.apk','YourTube-0.1.19.apk.sha256']) {
   const verified=log.findIndex(a=>a[1]==='download'&&a[2]==='v0.1.19-android'&&a.includes(name));
   assert.ok(verified>=0 && verified<log.indexOf(draft));

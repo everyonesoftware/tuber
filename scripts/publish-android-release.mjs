@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { gh, repository, discoverWindows } from './publication.mjs';
-import { renderTable, replaceTable } from './download-table.mjs';
+import { withDownloadTable } from './download-table.mjs';
 import { sha256 } from './release-tools.mjs';
 
 const packageId='com.everyonesoftware.yourtube';
@@ -137,14 +137,8 @@ function stage(dir,workspace,sourceSha,run) {
 }
 
 function releaseNotes(body,version,apk,downloadBase) {
- const android=`## Android download\n\n${version}: [APK](${downloadBase}${apk}) · [SHA-256](${downloadBase}${apk}.sha256)`;
- const windows=discoverWindows();
- if(windows) {
-  const table=renderTable(windows.manifest);
-  if(body.includes('<!-- current-downloads:start -->') || body.includes('<!-- current-downloads:end -->')) body=replaceTable(body,table);
-  else body=[body,`<!-- current-downloads:start -->\n${table}\n<!-- current-downloads:end -->`].filter(Boolean).join('\n\n');
- }
- return body.includes(android)?body:[body,android].filter(Boolean).join('\n\n');
+ const apkUrl=downloadBase+apk;
+ return withDownloadTable(body,discoverWindows()?.manifest,{version,apkUrl,checksumUrl:apkUrl+'.sha256'});
 }
 
 function publish(dir,workspace,sourceSha,run) {

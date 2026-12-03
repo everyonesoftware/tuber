@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { manifestName, maxManifestBytes, releaseAssets, validateManifest, sha256 } from './release-tools.mjs';
 import { discoverAndroidDownload, gh, repository, resolveTagSource, windowsPublications } from './publication.mjs';
-import { renderTable } from './download-table.mjs';
+import { withDownloadTable } from './download-table.mjs';
 import { buildChangelog } from './release-changelog.mjs';
 const dir=process.argv[2];
 if(!dir || process.argv.length!==3) throw new Error('Usage: node scripts/publish-release.mjs RELEASE_DIRECTORY');
@@ -54,10 +54,8 @@ try {
   return bullets.length ? [`## ${label}\n${bullets.join('\n')}`] : [];
  });
  if(commits.length) sections.push(`## Commits\n${commits.map(commit=>`- ${commit.sha.slice(0,7)} ${escape(commit.subject)}`).join('\n')}`);
- const downloads=`<!-- current-downloads:start -->\n${renderTable(manifest)}\n<!-- current-downloads:end -->`;
- const androidDownloads=android ? `## Android download\n\n${android.version}: [APK](${android.apkUrl}) · [SHA-256](${android.checksumUrl})` : '';
  const releaseNotes=sections.join('\n\n');
- const notes=[Buffer.byteLength(releaseNotes)<=32_000 ? releaseNotes : 'See the in-app changelog for the complete history.',downloads,androidDownloads].filter(Boolean).join('\n\n');
+ const notes=withDownloadTable(Buffer.byteLength(releaseNotes)<=32_000 ? releaseNotes : 'See the in-app changelog for the complete history.',manifest,android);
  gh('release','create',manifest.tag,'--repo',repository,'--target',manifest.sourceSha,'--title',`YourTube ${manifest.version}`,'--notes',notes,'--draft',...files);
  // Verify remote bytes before making the draft public.
  const verify=mkdtempSync(join(tmpdir(),'yourtube-publish-'));

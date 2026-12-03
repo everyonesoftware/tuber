@@ -158,6 +158,8 @@ test('publishes exactly three verified Android assets as a full release with Win
  assert.ok(release.body.includes(`[Installer](${windows})`));
  assert.ok(release.body.includes(`[SHA-256](${windows}.sha256)`));
  assert.ok(release.body.includes(`[APK](https://github.com/${repo}/releases/download/${tag}/${apk})`));
+ assert.match(release.body,/\n\| Android \| [^|]+\|.*\n\| Windows x64 \| 0\.1\.21 \|/);
+ assert.doesNotMatch(release.body,/^## Android download$/m);
  const calls=f.calls();
  const promote=calls.findIndex(a=>a.includes('--method') && a.includes('PATCH'));
  const downloads=calls.map((a,i)=>a.includes('Accept: application/octet-stream')?i:-1).filter(i=>i>=0);
