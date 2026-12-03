@@ -157,11 +157,6 @@ public final class MainActivity extends ComponentActivity {
         }
         findViewById(R.id.local_player).setVisibility(local ? View.VISIBLE : View.GONE);
         findViewById(R.id.account_scroll).setVisibility(local ? View.GONE : View.VISIBLE);
-        if (!local && signIn.screen != SignInModel.Screen.WELCOME) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        } else {
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        }
         accountScreen.render();
     }
 

@@ -9,6 +9,7 @@ import android.text.Selection;
 import android.text.Spannable;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.TextView;
 import androidx.media3.common.util.UnstableApi;
@@ -28,6 +29,27 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class SignInFlowTest {
+    @Test public void activationAndHistoryAllowScreenshots() throws Exception {
+        Fake provider = new Fake(false);
+        provider.singleIdentity = true;
+        withFixture(provider, store -> {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "signin");
+                await(scenario, "SAMPLE");
+                assertCaptureAllowed(scenario, "Activation code");
+                tap(scenario, "browser");
+                returnFromBrowser(scenario);
+                await(scenario, "Brand history");
+                assertCaptureAllowed(scenario, "History");
+            }
+        });
+    }
+
+    private static void assertCaptureAllowed(ActivityScenario<MainActivity> scenario, String screen) {
+        scenario.onActivity(activity -> assertEquals(screen + " must allow screenshots", 0,
+                activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE));
+    }
+
     @Test public void manualApprovalRemainsAvailableWithoutBrowserReturnSignal() throws Exception {
         Fake provider = new Fake(false);
         withFixture(provider, store -> {
