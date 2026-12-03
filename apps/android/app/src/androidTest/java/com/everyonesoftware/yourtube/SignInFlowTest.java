@@ -28,15 +28,13 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class SignInFlowTest {
-    @Test public void openingBrowserDoesNotPollUntilUserChecksApprovalAfterReturn() throws Exception {
+    @Test public void manualApprovalRemainsAvailableWithoutBrowserReturnSignal() throws Exception {
         Fake provider = new Fake(false);
         withFixture(provider, store -> {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
                 assertFalse("Opening the browser must not poll", provider.started.await(500, TimeUnit.MILLISECONDS));
-                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
-                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
                 await(scenario, "Check approval");
                 assertEquals(0, provider.polls.get());
                 assertNull(store.load());
@@ -45,6 +43,54 @@ public final class SignInFlowTest {
                 await(scenario, "Choose an identity");
                 assertEquals(1, provider.registrations.get());
                 assertEquals(1, provider.polls.get());
+            }
+        });
+    }
+
+    @Test public void browserFocusReturnChecksSameRegistrationOnce() throws Exception {
+        Fake provider = new Fake(true);
+        withFixture(provider, store -> {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "signin");
+                tap(scenario, "browser");
+                scenario.onActivity(activity -> {
+                    activity.onWindowFocusChanged(true);
+                    activity.onWindowFocusChanged(false);
+                });
+                assertFalse("Do not poll before browser return", provider.started.await(250, TimeUnit.MILLISECONDS));
+                scenario.onActivity(activity -> activity.onWindowFocusChanged(true));
+                assertTrue("Check after browser return", provider.started.await(5, TimeUnit.SECONDS));
+                scenario.onActivity(activity -> {
+                    activity.onWindowFocusChanged(false);
+                    activity.onWindowFocusChanged(true);
+                });
+                provider.release.countDown();
+                await(scenario, "Choose an identity");
+                assertEquals(1, provider.registrations.get());
+                assertEquals(1, provider.polls.get());
+            }
+        });
+    }
+
+    @Test public void oneReturnedIdentityOpensHistoryAndPersistsSelection() throws Exception {
+        Fake provider = new Fake(false);
+        provider.singleIdentity = true;
+        withFixture(provider, store -> {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "signin");
+                tap(scenario, "browser");
+                tap(scenario, "checkApproval");
+                await(scenario, "Brand history");
+                assertEquals("brand-page", provider.historyIdentity);
+                var saved = store.load();
+                assertTrue(saved.hasSelection());
+                assertEquals("brand-page", saved.pageId());
+            }
+            try (ActivityScenario<MainActivity> reopened = ActivityScenario.launch(MainActivity.class)) {
+                await(reopened, "Brand history");
+                assertEquals(1, provider.registrations.get());
+                assertEquals(1, provider.polls.get());
+                assertEquals(1, provider.refreshes.get());
             }
         });
     }
@@ -429,6 +475,7 @@ public final class SignInFlowTest {
         final AtomicInteger registrations = new AtomicInteger();
         boolean failFirstPoll;
         boolean failFirstIdentityRead;
+        boolean singleIdentity;
         Authorization issued;
         final AtomicInteger refreshes = new AtomicInteger();
         final AtomicInteger accountReads = new AtomicInteger();
@@ -475,6 +522,7 @@ public final class SignInFlowTest {
         }
         @Override public List<Identity> identities(Session session) throws Failure {
             if (accountReads.incrementAndGet() == 1 && failFirstIdentityRead) throw new Failure(Problem.NETWORK);
+            if (singleIdentity) return java.util.Collections.singletonList(new Identity("Brand", "Channel", "brand-page"));
             return java.util.Arrays.asList(new Identity("Personal", null, null), new Identity("Brand", "Channel", "brand-page"));
         }
         @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure {

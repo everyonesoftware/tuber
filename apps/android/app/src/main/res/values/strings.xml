@@ -17,7 +17,8 @@
     <string name="auth_request">Requesting a code…</string>
     <string name="auth_step_browser">Step 1 of 2</string>
     <string name="auth_browser_title">Connect YouTube</string>
-    <string name="auth_browser_instructions">Copy this code, open your browser, and paste it there. Approve with the Google account you want, then return here and tap Check approval.</string>
+    <string name="auth_browser_instructions">Copy this code, open your browser, and paste it there. Approve with the Google account you want, then return here.</string>
+    <string name="auth_browser_return">Once you’ve approved in the browser, return here. YourTube checks when you return. If it doesn’t start, tap Check approval.</string>
     <string name="auth_code_label">Your sign-in code</string>
     <string name="auth_copy_code">Copy code</string>
     <string name="auth_open_browser">Open browser</string>

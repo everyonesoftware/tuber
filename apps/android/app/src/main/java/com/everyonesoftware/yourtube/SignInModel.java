@@ -164,12 +164,20 @@ public final class SignInModel extends ViewModel {
                     return;
                 }
             }
+            if (identities.size() == 1) {
+                selectIdentity(identities.get(0));
+                return;
+            }
             show(Screen.CHOOSE);
         });
     }
 
     void choose(YouTubeAuth.Identity identity) {
         if (screen != Screen.CHOOSE || !identities.contains(identity)) return;
+        selectIdentity(identity);
+    }
+
+    private void selectIdentity(YouTubeAuth.Identity identity) {
         selected = identity;
         hasSelection = true;
         loadHistory(true);

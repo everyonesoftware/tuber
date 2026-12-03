@@ -42,6 +42,10 @@ public final class MainActivity extends ComponentActivity {
     private boolean started;
     private boolean playWhenAttached;
     private boolean local;
+    private boolean resumed;
+    // Arm only the activity that launched the browser. Recreation keeps the manual fallback.
+    private boolean browserReturnArmed;
+    private boolean browserFocusLost;
     private SignInModel signIn;
     private SignInScreen accountScreen;
 
@@ -88,9 +92,41 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void openBrowser(URI uri) {
-        if (browserForTest != null) { browserForTest.accept(uri); return; }
-        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri.toASCIIString()))
+        if (browserForTest != null) browserForTest.accept(uri);
+        else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri.toASCIIString()))
                 .addCategory(Intent.CATEGORY_BROWSABLE));
+        browserReturnArmed = YouTubeAuth.allowedActivation(uri);
+        browserFocusLost = false;
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!browserReturnArmed || !awaitingApproval()) return;
+        if (!hasFocus) browserFocusLost = true;
+        else maybeCheckApproval();
+    }
+
+    @Override protected void onPostResume() {
+        super.onPostResume();
+        resumed = true;
+        // Focus can return before onPostResume, or afterwards (including split-screen).
+        if (hasWindowFocus()) maybeCheckApproval();
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    private boolean awaitingApproval() {
+        return !local && signIn != null && signIn.screen == SignInModel.Screen.APPROVAL;
+    }
+
+    private void maybeCheckApproval() {
+        if (!resumed || !browserReturnArmed || !browserFocusLost || !awaitingApproval()) return;
+        browserReturnArmed = false;
+        browserFocusLost = false;
+        signIn.checkApproval();
     }
 
     private void setLocal(boolean next) {
@@ -100,6 +136,10 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void renderDestination() {
+        if (!awaitingApproval()) {
+            browserReturnArmed = false;
+            browserFocusLost = false;
+        }
         findViewById(R.id.local_player).setVisibility(local ? View.VISIBLE : View.GONE);
         findViewById(R.id.account_scroll).setVisibility(local ? View.GONE : View.VISIBLE);
         if (!local && signIn.screen != SignInModel.Screen.WELCOME) {
