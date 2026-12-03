@@ -33,7 +33,7 @@ test('native Windows release must verify an in-place legacy upgrade and not pack
   assert.match(smoke,/Invoke-BoundedProcess \$previousInstaller[^\n]+'install-legacy'[\s\S]+Invoke-BoundedProcess \$installer[^\n]+'install'/);
   assert.match(smoke,/Tuber shortcut targets the isolated installation/);
   assert.match(smoke,/Legacy shortcut was not renamed and retargeted/);
-  assert.match(smoke,/foreach \(\$folder in @\('DesktopDirectory', 'StartMenu'\)\)[\s\S]+Legacy installer did not create exactly one managed shortcut in/);
+  assert.match(smoke,/foreach \(\$folder in @\('DesktopDirectory', 'Programs'\)\)[\s\S]+Legacy installer did not create exactly one managed shortcut in/);
 });
 
 test('native startup failures emit opt-in, pre-authentication diagnostics to smoke stderr', () => {

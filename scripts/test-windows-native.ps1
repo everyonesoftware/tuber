@@ -378,13 +378,14 @@ namespace YourTubeSmoke {
             [IO.Path]::GetFileNameWithoutExtension($_.path) -ceq 'YourTube' -and -not $_.arguments -and
                 $_.target.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase)
         })
-        foreach ($folder in @('DesktopDirectory', 'StartMenu')) {
+        Write-Json $legacyLinks 'legacy-installed-shortcuts.json'
+        # Velopack's StartMenuRoot means the Programs known folder, not its parent.
+        foreach ($folder in @('DesktopDirectory', 'Programs')) {
             $expected = Join-Path ([Environment]::GetFolderPath($folder)) 'YourTube.lnk'
             if (@($legacyLinks | Where-Object { $_.path -ieq $expected }).Count -ne 1) {
                 throw "Legacy installer did not create exactly one managed shortcut in $folder"
             }
         }
-        Write-Json $legacyLinks 'legacy-installed-shortcuts.json'
     }
     $mutationStarted = $true # cleanup even when Setup fails or times out partway through
     Invoke-BoundedProcess $installer @('--silent', '--installto', $installRoot, '--log', (Join-Path $evidence 'install.log')) 'install'
