@@ -421,12 +421,12 @@ namespace YourTubeSmoke {
     }
     $summary.legacyUpgradeVerified = $legacyLinks.Count -gt 0
     $summary.installVerified = $true
-    $previousDiagnostics = $env:MUSIC_STARTUP_DIAGNOSTICS
+    $previousDiagnostics = $env:TUBER_STARTUP_DIAGNOSTICS
     try {
-        $env:MUSIC_STARTUP_DIAGNOSTICS = $evidence
+        $env:TUBER_STARTUP_DIAGNOSTICS = '1'
         $app = Start-Process -FilePath $appExe -WorkingDirectory (Split-Path $appExe) -PassThru `
             -RedirectStandardOutput (Join-Path $evidence 'app-stdout.txt') -RedirectStandardError (Join-Path $evidence 'app-stderr.txt')
-    } finally { $env:MUSIC_STARTUP_DIAGNOSTICS = $previousDiagnostics }
+    } finally { $env:TUBER_STARTUP_DIAGNOSTICS = $previousDiagnostics }
     $appPid = $app.Id
     $deadline = [DateTime]::UtcNow.AddSeconds($WindowTimeoutSeconds)
     $stableSamples = 0

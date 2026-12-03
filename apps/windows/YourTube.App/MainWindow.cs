@@ -96,17 +96,22 @@ internal sealed partial class MainWindow : Window
     {
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("YourTube.App.Shell.xaml") ?? throw new InvalidOperationException("Missing native shell resource.");
         using var reader = new StreamReader(stream);
+        StartupDiagnostics.Step("shell XAML");
         root = (Grid)XamlReader.Load(reader.ReadToEnd());
+        StartupDiagnostics.Step("title bar and shell");
         Title = "Tuber";
         Content = root;
         titleBar = new NativeTitleBar(this, C<Border>("TitleBar"), new Thickness(16, 0, 12, 0));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1120, 800));
 
         // Integration point: updater owns its native view and transport, never auth.
+        StartupDiagnostics.Step("updates panel");
         updatesPanel = new WindowsUpdatesPanel();
         updatesPanel.UpdateAvailabilityChanged += RenderSettingsButton;
         C<ContentControl>("SettingsHost").Content = updatesPanel.View;
+        StartupDiagnostics.Step("appearance");
         InitializeAppearance();
+        StartupDiagnostics.Step("window controls");
         WireFfmpegSettings();
         InitializeStartupQuality();
         if (compareWatchLookups)

@@ -36,6 +36,16 @@ test('native Windows release must verify an in-place legacy upgrade and not pack
   assert.match(smoke,/foreach \(\$folder in @\('DesktopDirectory', 'StartMenu'\)\)[\s\S]+Legacy installer did not create exactly one managed shortcut in/);
 });
 
+test('native startup failures emit opt-in, pre-authentication diagnostics to smoke stderr', () => {
+  const smoke = read('scripts/test-windows-native.ps1');
+  const program = read('apps/windows/YourTube.App/Program.cs');
+  const shell = read('apps/windows/YourTube.App/MainWindow.cs');
+  assert.match(smoke,/\$env:TUBER_STARTUP_DIAGNOSTICS = '1'[\s\S]+-RedirectStandardError \(Join-Path \$evidence 'app-stderr.txt'\)[\s\S]+finally \{ \$env:TUBER_STARTUP_DIAGNOSTICS = \$previousDiagnostics \}/);
+  assert.match(program,/catch \(Exception error\)[\s\S]+StartupDiagnostics\.Failure\(error\);\s+throw;/);
+  assert.match(shell,/StartupDiagnostics\.Step\("shell XAML"\);\s+root = \(Grid\)XamlReader\.Load/);
+  assert.match(shell,/StartupDiagnostics\.Step\("appearance"\);\s+InitializeAppearance\(\);/);
+});
+
 test('failed Windows native smoke prevents release preparation in PowerShell', {skip:!process.env.PWSH}, () => {
   const dir=mkdtempSync(join(tmpdir(),'tuber-windows-smoke-'));
   try {
