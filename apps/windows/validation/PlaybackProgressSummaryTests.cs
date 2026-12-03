@@ -22,7 +22,7 @@ internal static class PlaybackProgressSummaryTests
             var success = new PlaybackStartupSnapshot(5, 2680, [1500, 180, 300, 400, 300], false, false) { Discovery = discovery };
 
             Equal("""
-                YourTube 1.2.3 — Playback progress
+                Tuber 1.2.3 — Playback progress
                 Startup: Playback started
                 Total startup time: 2.680 s
                 Auto startup quality preference: 720p

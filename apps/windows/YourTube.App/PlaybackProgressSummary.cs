@@ -76,7 +76,7 @@ internal static class PlaybackProgressSummary
             state.IsFinal ? "Playback started" : FormattableString.Invariant($"{state.Completed} of {PlaybackStartupSnapshot.StepCount} steps complete");
         var lines = new List<string>
         {
-            $"YourTube {version.ToString(3)} — Playback progress",
+            $"Tuber {version.ToString(3)} — Playback progress",
             $"Startup: {result}",
             $"Total startup time: {Seconds(state.ElapsedMs)}",
             "Auto startup quality preference: " + (autoHeight == 0 ? "Let Windows decide" : FormattableString.Invariant($"{autoHeight}p"))

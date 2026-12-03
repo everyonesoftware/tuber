@@ -13,10 +13,10 @@ internal static class PeTests
         StateTests.Verify(pe.PEHeaders.CoffHeader.Machine == Machine.Amd64, "compiled app targets Windows x64");
         var metadata = pe.GetMetadataReader();
         var assembly = metadata.GetAssemblyDefinition();
-        StateTests.Verify(metadata.GetString(assembly.Name) == "YourTube" && assembly.Version == expectedAssembly, "emitted application identity/version");
+        StateTests.Verify(metadata.GetString(assembly.Name) == "Tuber" && assembly.Version == expectedAssembly, "emitted application identity/version");
         StateTests.Verify(metadata.ManifestResources.Select(h => metadata.GetString(metadata.GetManifestResource(h).Name)).Contains("YourTube.App.Shell.xaml"), "actual assembly contains runtime XAML resource");
         var version = FileVersionInfo.GetVersionInfo(assemblyPath);
-        StateTests.Verify(version.FileVersion == expectedAssembly.ToString(), "actual PE file version");
+        StateTests.Verify(version.FileVersion == expectedAssembly.ToString() && version.ProductName == "Tuber", "actual PE file version and Tuber product name");
         Console.WriteLine("PASS: real Windows x64 PE metadata, version and embedded shell resource.");
     }
 }

@@ -8,10 +8,11 @@ import { inflateSync } from 'node:zlib';
 import test from 'node:test';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const asset = join(root, 'apps/windows/YourTube.App/Assets/YourTube.ico');
+const assets = join(root, 'apps/windows/YourTube.App/Assets');
+const asset = join(assets, 'Tuber.ico');
 const generator = join(root, 'scripts/generate-windows-icons.mjs');
 const sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
-const ink = [192, 215, 174];
+
 
 // Independent bit-at-a-time CRC implementation: do not trust encoder output.
 function crc32(bytes) {
@@ -76,27 +77,21 @@ function decodeIco(bytes) {
   });
 }
 
-test('checked-in ICO fully decodes at every Windows scale with sage camera geometry', () => {
-  assert.ok(existsSync(asset), 'YourTube camera ICO is checked in');
-  for (const { size, rgba } of decodeIco(readFileSync(asset))) {
-    let visible = 0, partial = 0, opaque = 0;
-    for (let offset = 0; offset < rgba.length; offset += 4) {
-      const alpha = rgba[offset + 3];
-      if (!alpha) { assert.deepEqual([...rgba.subarray(offset, offset + 3)], [0, 0, 0]); continue; }
-      visible++;
-      const pixel = offset / 4, x = pixel % size, y = Math.floor(pixel / size);
-      assert.ok((x + 1) * 24 / size > 2.25 && x * 24 / size < 21.75 &&
-        (y + 1) * 24 / size > 4.25 && y * 24 / size < 19.75, 'visible pixels remain within camera bounds');
-      if (alpha === 255) opaque++; else partial++;
-      assert.deepEqual([...rgba.subarray(offset, offset + 3)], ink, 'straight sage RGB, including antialiased edges');
+test('both approved Tuber marks fully decode at every Windows scale', () => {
+  for (const [file, rootCellar] of [['Tuber.ico', true], ['TuberEmberYam.ico', false]]) {
+    const path = join(assets, file);
+    assert.ok(existsSync(path), `${file} is checked in`);
+    for (const { size, rgba } of decodeIco(readFileSync(path))) {
+      const pixel = (x, y) => [...rgba.subarray((Math.floor(y * size) * size + Math.floor(x * size)) * 4)].slice(0, 4);
+      const tile = pixel(0.10, 0.48);
+      const mark = pixel(0.62, 0.24);
+      const hole = pixel(0.49, 0.48);
+      assert.ok(pixel(0, 0)[3] <= 8, `${file} ${size}px nearly transparent corner`);
+      assert.ok(tile[3] > 245 && mark[3] > 245 && hole[3] > 245, `${file} ${size}px solid mark and tile`);
+      assert.ok(rootCellar ? tile[1] > tile[0] : tile[0] > tile[1] * 2, `${file} ${size}px tile hue`);
+      assert.ok(mark[0] > tile[0] + 50 && mark[1] > tile[1] + 50 && hole[1] < mark[1] - 50,
+        `${file} ${size}px bright tuber around a darker play cutout`);
     }
-    assert.ok(visible > size * size * 0.15 && visible < size * size * 0.5, `${size}px outline coverage`);
-    assert.ok(partial > 0, 'antialiased outline edges');
-    // A one-device-pixel outline can straddle pixel boundaries at tiny scales.
-    if (size >= 32) assert.ok(opaque > 0, 'solid outline interior at larger scales');
-    const alphaAt = (x, y) => rgba[(Math.floor(y * size / 24) * size + Math.floor(x * size / 24)) * 4 + 3];
-    for (const [x, y] of [[0, 0], [23, 23], [8, 12], [9, 12], [19, 12], [12, 1], [12, 23]]) assert.equal(alphaAt(x, y), 0, `transparent ${x},${y} at ${size}px`);
-    for (const [x, y] of [[3, 12], [15, 12], [21, 12], [9, 5], [9, 19]]) assert.ok(alphaAt(x, y) > 0, `video camera body or viewfinder ${x},${y} at ${size}px`);
   }
 });
 
@@ -107,8 +102,11 @@ test('Node regeneration is deterministic and byte-identical to checked-in ICO', 
     for (let run = 0; run < 2; run++) {
       const result = spawnSync(process.execPath, [generator, '--output-directory', directory], { encoding: 'utf8', cwd: directory });
       assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(readFileSync(join(directory, 'YourTube.ico')), readFileSync(asset));
-      decodeIco(readFileSync(join(directory, 'YourTube.ico')));
+      for (const file of ['Tuber.ico', 'TuberEmberYam.ico']) {
+        const bytes = readFileSync(join(directory, file));
+        assert.deepEqual(bytes, readFileSync(join(assets, file)));
+        decodeIco(bytes);
+      }
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

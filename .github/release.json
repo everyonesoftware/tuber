@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "name": "YourTube",
+  "name": "Tuber",
   "verify": "scripts/verify-release.sh",
   "androidOnlyTagSuffix": "-android",
   "platforms": {

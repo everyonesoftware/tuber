@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectsWindows, validateManifest, sha256, verifyPublishedInventory } from '../scripts/release-tools.mjs';
+import { selectsWindows, validateManifest, releaseAssets, sha256, verifyPublishedInventory } from '../scripts/release-tools.mjs';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 test('native sources and packaging select Windows; docs/mockups/control-plane do not', () => {
   assert.equal(selectsWindows(['apps/windows/YourTube.Core/YouTubeClient.cs']), true);
@@ -77,6 +78,42 @@ test('only exact canonical complete publication manifests are trusted', () => {
   for (const change of [m=>m.sourceSha='abc',m=>m.tag='v0.1.2',m=>m.version='00.1.1',m=>m.platform='android',m=>m.packageId='MusicWindows',m=>m.assets.pop(),m=>m.assets.push(m.assets[0]),m=>m.assets[0].name='../setup.exe',m=>m.assets[0].sha256='bad']) {
     const manifest=valid(); change(manifest); assert.throws(()=>validateManifest(manifest));
   }
+});
+
+test('Tuber ships branded Windows files without changing Velopack discovery', () => {
+ const manifest=valid();
+ manifest.installer={...manifest.assets[0],name:'Tuber-0.1.1-win-x64-Setup.exe'};
+ manifest.fullPackage={...manifest.assets[1],name:'Tuber-0.1.1-win-x64-full.nupkg'};
+ assert.equal(validateManifest(manifest,{requireVersionedInstaller:true}).packageId,'YourTubeWindows');
+ assert.deepEqual(releaseAssets(manifest).map(asset=>asset.name), [...manifest.assets.map(a=>a.name),manifest.installer.name,manifest.fullPackage.name]);
+ const invalid=structuredClone(manifest); invalid.fullPackage.sha256='a'.repeat(64);
+ assert.throws(()=>validateManifest(invalid));
+ delete invalid.fullPackage;
+ assert.throws(()=>validateManifest(invalid));
+});
+
+test('shared release preparation stages the branded installer and package with the unchanged feed inventory', () => {
+ const dir=mkdtempSync(join(tmpdir(),'tuber-release-preparation-'));
+ const stage=join(dir,'stage'), output=join(dir,'output');
+ mkdirSync(stage); mkdirSync(output);
+ const manifest=valid();
+ manifest.installer={...manifest.assets[0],name:'Tuber-0.1.1-win-x64-Setup.exe'};
+ manifest.fullPackage={...manifest.assets[1],name:'Tuber-0.1.1-win-x64-full.nupkg'};
+ manifest.changelog={schema:1,platform:'windows',head:{version:manifest.version,sha:manifest.sourceSha}};
+ const sourceScript=new URL('../scripts/prepare-windows-release.mjs',import.meta.url);
+ const prepare=()=>execFileSync(process.execPath,[fileURLToPath(sourceScript),stage,output,manifest.version,manifest.sourceSha,manifest.tag],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
+ try {
+  const bytes=['setup','package','feed','setup','package'];
+  releaseAssets(manifest).forEach(({name,sha256:digest},i)=>{
+   writeFileSync(join(stage,name),bytes[i]);
+   writeFileSync(join(stage,name+'.sha256'),`${digest}  ${name}\n`);
+  });
+  writeFileSync(join(stage,'yourtube-windows.json'),JSON.stringify(manifest));
+  assert.deepEqual(JSON.parse(prepare()),{download:manifest.installer.name,checksum:manifest.installer.name+'.sha256'});
+  assert.deepEqual(readdirSync(output).sort(),['yourtube-windows.json',...releaseAssets(manifest).flatMap(a=>[a.name,a.name+'.sha256'])].sort());
+  writeFileSync(join(stage,manifest.fullPackage.name),'wrong bytes');
+  assert.throws(prepare,/digest mismatch/);
+ } finally { rmSync(dir,{recursive:true,force:true}); }
 });
 
 test('publication requires real digests and every advertised checksum sidecar',()=>{

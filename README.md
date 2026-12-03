@@ -1,14 +1,14 @@
-# YourTube
+# Tuber
 
 A personal YouTube client. The first native Windows proof of concept implements SmartTube-style Google device authorization and read-only YouTube history browsing. Google consent and real account history must be tested by the account owner; this is an unsupported TV-interface experiment, not an official YouTube Data API integration.
 
 ## Current downloads
 
-[Latest release](https://github.com/everyonesoftware/yourtube/releases/latest)
+[Latest release](https://github.com/everyonesoftware/tuber/releases/latest)
 
 ## Windows history proof of concept
 
-1. Install the Windows build linked from the latest release, then open **YourTube**.
+1. Install the Windows build linked from the latest release, then open **Tuber**.
 2. Choose **Sign in**, open the displayed Google/YouTube activation page in your browser, and enter the code shown **in the app**. Do not share the code or your password in chat. Review Google's device/permission description before consenting; cancel if it is not acceptable.
 3. Select your YouTube account/channel, then refresh history. **Load more** retrieves the next page.
 4. **Sign out** clears the local credential and displayed history. Revoke the device's Google access separately through your Google account if desired.
@@ -18,6 +18,12 @@ No browser extension, embedded password form, Google Cloud client registration, 
 The native Windows **Subscriptions** view shows subscribed channel names/new-content markers and the latest TV subscription video feed, with **Refresh** and video **Load more** under the same selected account. Authenticated subscriptions acceptance remains an account-owner gate; see [subscriptions protocol and validation](docs/SUBSCRIPTIONS.md) for evidence and limitations.
 
 See [authentication details](docs/GOOGLE-AUTH.md), [build and verification](docs/WINDOWS.md), and [third-party notices](THIRD-PARTY-NOTICES.md).
+
+## Appearance
+
+The Windows and Android phone apps start in **Root Cellar**. Choose **Ember Yam** in **Settings → Appearance** to switch immediately without restarting. The selection stays on the device.
+
+**Upgrading an older Windows build:** Run the Tuber installer over your existing install; don't uninstall first. Older builds may no longer discover in-app updates after the repository rename. Tuber keeps the existing installation identity and local profile.
 
 ## Target platforms
 

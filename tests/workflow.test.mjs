@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const yaml=readFileSync(new URL('../.github/workflows/ci.yml',import.meta.url),'utf8');
-test('YourTube has one pinned common release caller on trusted main',()=>{
+test('Tuber has one pinned common release caller on trusted main', () => {
  assert.equal((yaml.match(/^ {2}\w+:\s*$/gm)??[]).filter(line=>!line.includes('push:')&&!line.includes('workflow_dispatch:')).length,1);
- assert.match(yaml,/if: github.repository == 'everyonesoftware\/yourtube' && github.ref == 'refs\/heads\/main'/);
+ assert.match(yaml,/if: github.repository == 'everyonesoftware\/tuber' && github.ref == 'refs\/heads\/main'/);
  assert.match(yaml,/uses: everyonesoftware\/workflows-common\/\.github\/workflows\/release-v1\.yml@[0-9a-f]{40}/);
  assert.match(yaml,/config: \.github\/release\.json/);
  assert.doesNotMatch(yaml,/runs-on:|steps:|gh release|publish-release|current-downloads/);
@@ -17,7 +17,7 @@ test('the README links to Latest and release maintenance never rewrites it',()=>
  const readme=readFileSync(new URL('../README.md',import.meta.url),'utf8');
  const refresh=readFileSync(new URL('../scripts/current-downloads.mjs',import.meta.url),'utf8');
  const downloads=readme.match(/^## Current downloads\r?\n\r?\n([\s\S]*?)(?=^## )/m)?.[1]?.trim();
- assert.equal(downloads,'[Latest release](https://github.com/everyonesoftware/yourtube/releases/latest)');
+ assert.equal(downloads,'[Latest release](https://github.com/everyonesoftware/tuber/releases/latest)');
  assert.doesNotMatch(refresh,/contents\/README\.md/);
 });
 

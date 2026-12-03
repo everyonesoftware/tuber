@@ -2,10 +2,18 @@ package com.everyonesoftware.yourtube;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
@@ -24,6 +32,7 @@ import androidx.media3.datasource.ContentDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.ui.DefaultTimeBar;
 import androidx.media3.ui.PlayerView;
 import java.net.URI;
 import java.util.function.Consumer;
@@ -48,6 +57,10 @@ public final class MainActivity extends ComponentActivity {
     private boolean browserFocusLost;
     private SignInModel signIn;
     private SignInScreen accountScreen;
+    private PhoneTheme theme;
+    private ScrollView settings;
+    private Button settingsButton;
+    private ViewGroup destinations;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -56,6 +69,39 @@ public final class MainActivity extends ComponentActivity {
         status = findViewById(R.id.status);
         local = savedInstanceState != null && savedInstanceState.getBoolean("local");
         View root = findViewById(R.id.root);
+        theme = new PhoneTheme(this);
+        theme.bind(root, p -> {
+            root.setBackgroundColor(p.background);
+            getWindow().setBackgroundDrawable(new ColorDrawable(p.background));
+        });
+        ImageView mark = findViewById(R.id.brand_mark);
+        TextView brand = findViewById(R.id.brand_title);
+        theme.bind(mark, p -> mark.setImageResource(p.artwork));
+        theme.bind(brand, p -> brand.setTextColor(p.text));
+        theme.bind(status, p -> status.setTextColor(p.muted));
+        settingsButton = findViewById(R.id.settings_button);
+        bindAction(settingsButton, false);
+        Button openVideo = findViewById(R.id.open_video);
+        bindAction(openVideo, true);
+        bindAction(findViewById(R.id.account), false);
+        View timeBar = stage.findViewById(androidx.media3.ui.R.id.exo_progress);
+        if (timeBar instanceof DefaultTimeBar bar) {
+            theme.bind(bar, p -> {
+                bar.setPlayedColor(p.accent);
+                bar.setScrubberColor(p.accent);
+            });
+        }
+        View buffering = stage.findViewById(androidx.media3.ui.R.id.exo_buffering);
+        if (buffering instanceof ProgressBar indicator) {
+            theme.bind(indicator, p -> indicator.setIndeterminateTintList(ColorStateList.valueOf(p.accent)));
+        }
+        destinations = findViewById(R.id.destinations);
+        settings = findViewById(R.id.theme_settings);
+        ThemeSettings.bind(settings, theme, palette -> {
+            if (theme.select(palette)) theme.applyTo(root);
+        });
+        settingsButton.setOnClickListener(v -> setSettingsOpen(!settings.isShown()));
+        if (savedInstanceState != null && savedInstanceState.getBoolean("settingsOpen")) setSettingsOpen(true);
         int left = root.getPaddingLeft(), top = root.getPaddingTop();
         int right = root.getPaddingRight(), bottom = root.getPaddingBottom();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
@@ -63,7 +109,7 @@ public final class MainActivity extends ComponentActivity {
             view.setPadding(left + bars.left, top + bars.top, right + bars.right, bottom + bars.bottom);
             return windowInsets;
         });
-        findViewById(R.id.open_video).setOnClickListener(v -> {
+        openVideo.setOnClickListener(v -> {
             if (player != null) player.pause();
             try {
                 videoPicker.launch("video/*");
@@ -72,10 +118,11 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         signIn = new ViewModelProvider(this).get(SignInModel.class);
-        accountScreen = new SignInScreen(this, signIn, this::openBrowser, () -> setLocal(true));
+        accountScreen = new SignInScreen(this, signIn, this::openBrowser, () -> setLocal(true), theme);
         findViewById(R.id.account).setOnClickListener(v -> setLocal(false));
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
+                if (settings.isShown()) { setSettingsOpen(false); return; }
                 if (local) { setLocal(false); return; }
                 switch (signIn.screen) {
                     case REQUEST, CODE, BROWSER, APPROVAL, WAITING, ACCOUNTS, CHOOSE -> signIn.cancel();
@@ -89,6 +136,33 @@ public final class MainActivity extends ComponentActivity {
         });
         signIn.connect(authForTest != null ? authForTest : new TvYouTubeAuth(),
                 new YouTubeLoginStore(getApplicationContext()), this::renderDestination);
+    }
+
+    private void bindAction(Button button, boolean primary) {
+        button.setAllCaps(false);
+        button.setMinHeight(PhoneTheme.dp(button, 48));
+        theme.bind(button, palette -> {
+            PhoneTheme.styleAction(button, palette, primary);
+            button.setPaddingRelative(PhoneTheme.dp(button, 14), PhoneTheme.dp(button, 6),
+                    PhoneTheme.dp(button, 14), PhoneTheme.dp(button, 6));
+        });
+    }
+
+    private void setSettingsOpen(boolean open) {
+        // Keep the destination and video surface mounted, but out of the focus/a11y order.
+        destinations.setDescendantFocusability(open ? ViewGroup.FOCUS_BLOCK_DESCENDANTS : ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        if (open) {
+            View focus = destinations.findFocus();
+            if (focus != null) {
+                getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focus.getWindowToken(), 0);
+                focus.clearFocus();
+            }
+        }
+        destinations.setImportantForAccessibility(open ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        settings.setVisibility(open ? View.VISIBLE : View.GONE);
+        settingsButton.setText(open ? R.string.close_settings : R.string.settings);
+        if (!settingsButton.isInTouchMode()) settingsButton.requestFocus();
     }
 
     private void openBrowser(URI uri) {
@@ -163,6 +237,7 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putBoolean("local", local);
+        outState.putBoolean("settingsOpen", settings.isShown());
     }
 
     @Override protected void onDestroy() {

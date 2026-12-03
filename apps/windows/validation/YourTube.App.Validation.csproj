@@ -15,4 +15,5 @@
   <ItemGroup><Compile Include="../YourTube.App/SessionSavedLists.cs" Link="SessionSavedLists.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../YourTube.App/LoginDiskGuards.cs" Link="LoginDiskGuards.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../YourTube.App/DownloadQualitySelection.cs" Link="DownloadQualitySelection.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../YourTube.App/AppearancePreference.cs" Link="AppearancePreference.cs" /></ItemGroup>
 </Project>

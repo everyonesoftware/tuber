@@ -18,20 +18,22 @@
     <AppxGeneratePriEnabled Condition="'$(OS)' != 'Windows_NT'">false</AppxGeneratePriEnabled>
     <AppxGeneratePrisForPortableLibrariesEnabled>false</AppxGeneratePrisForPortableLibrariesEnabled>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Assets/YourTube.ico</ApplicationIcon>
+    <ApplicationIcon>Assets/Tuber.ico</ApplicationIcon>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>YourTube.App</RootNamespace>
-    <AssemblyName>YourTube</AssemblyName>
+    <AssemblyName>Tuber</AssemblyName>
     <Version>0.1.1</Version>
-    <Product>YourTube</Product>
+    <Product>Tuber</Product>
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
   <ItemGroup>
-    <Content Remove="Assets/YourTube.ico" />
-    <None Remove="Assets/YourTube.ico" />
-    <Content Include="Assets/YourTube.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Remove="Assets/Tuber.ico;Assets/TuberEmberYam.ico;Assets/tuber-root-cellar.png;Assets/tuber-ember-yam.png" />
+    <None Remove="Assets/Tuber.ico;Assets/TuberEmberYam.ico;Assets/tuber-root-cellar.png;Assets/tuber-ember-yam.png" />
+    <Content Include="Assets/Tuber.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets/TuberEmberYam.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets/tuber-root-cellar.png;Assets/tuber-ember-yam.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../YourTube.Core/YourTube.Core.csproj" />
     <ProjectReference Include="../YourTube.Playback/YourTube.Playback.csproj" />
     <Content Remove="../../../THIRD-PARTY-NOTICES.md" />

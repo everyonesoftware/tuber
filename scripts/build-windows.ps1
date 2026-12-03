@@ -7,7 +7,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 function Assert-NativePayload([string]$Directory) {
-    foreach ($name in @('YourTube.exe','YourTube.dll','YourTube.Core.dll','YourTube.Update.dll','YourTube.Playback.dll','EveryoneSoftware.WindowsCommon.dll','YoutubeExplode.dll','THIRD-PARTY-NOTICES.md','Microsoft.UI.Xaml.dll','Microsoft.WindowsAppRuntime.dll','coreclr.dll','resources.pri','Assets/YourTube.ico')) {
+    foreach ($name in @('Tuber.exe','Tuber.dll','YourTube.Core.dll','YourTube.Update.dll','YourTube.Playback.dll','EveryoneSoftware.WindowsCommon.dll','YoutubeExplode.dll','THIRD-PARTY-NOTICES.md','Microsoft.UI.Xaml.dll','Microsoft.WindowsAppRuntime.dll','coreclr.dll','resources.pri','Assets/Tuber.ico','Assets/TuberEmberYam.ico','Assets/tuber-root-cellar.png','Assets/tuber-ember-yam.png')) {
         $path = Join-Path $Directory $name
         if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing native publish payload: $name" }
     }
@@ -30,12 +30,17 @@ function Write-ReleaseInventory([string]$Releases, [string]$Version, [string]$So
         @{name=$name;sha256=$digest}
     }
     # Keep the original name and inventory shape for installed changelog readers.
-    $setup = "YourTubeWindows-$Version-win-x64-Setup.exe"
+    $setup = "Tuber-$Version-win-x64-Setup.exe"
     $setupPath = Join-Path $Releases $setup
     [IO.File]::Copy((Join-Path $Releases $legacySetup), $setupPath)
     $setupDigest = $assets[0].sha256
     "$setupDigest  $setup" | Set-Content -LiteralPath "$setupPath.sha256" -Encoding utf8NoBOM
-    @{schemaVersion=1;platform='windows';packageId='YourTubeWindows';channel='win-x64';version=$Version;tag="v$Version";sourceSha=$SourceSha;assets=$assets;installer=@{name=$setup;sha256=$setupDigest}} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Releases 'yourtube-windows.json') -Encoding utf8NoBOM
+    $fullPackage = "Tuber-$Version-win-x64-full.nupkg"
+    $fullPath = Join-Path $Releases $fullPackage
+    [IO.File]::Copy((Join-Path $Releases $assets[1].name), $fullPath)
+    $fullDigest = $assets[1].sha256
+    "$fullDigest  $fullPackage" | Set-Content -LiteralPath "$fullPath.sha256" -Encoding utf8NoBOM
+    @{schemaVersion=1;platform='windows';packageId='YourTubeWindows';channel='win-x64';version=$Version;tag="v$Version";sourceSha=$SourceSha;assets=$assets;installer=@{name=$setup;sha256=$setupDigest};fullPackage=@{name=$fullPackage;sha256=$fullDigest}} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Releases 'yourtube-windows.json') -Encoding utf8NoBOM
 }
 
 if (-not $IsWindows) { throw 'A distributable requires a real native Windows build; Linux compilation is not packaging.' }
@@ -53,11 +58,12 @@ try {
     dotnet publish apps/windows/YourTube.App/YourTube.App.csproj -c Release -r win-x64 --self-contained true -p:Version=$Version -p:InformationalVersion="$Version+$SourceSha" -p:IncludeSourceRevisionInInformationalVersion=false -o $publish
     if ($LASTEXITCODE -ne 0) { throw 'Native Windows publish failed' }
     Assert-NativePayload $publish
-    $productVersion = (Get-Item (Join-Path $publish 'YourTube.exe')).VersionInfo.ProductVersion
+    $productVersion = (Get-Item (Join-Path $publish 'Tuber.exe')).VersionInfo.ProductVersion
     if ($productVersion -cne "$Version+$SourceSha") { throw 'Published executable has incorrect source/version identity' }
     dotnet tool restore
     if ($LASTEXITCODE -ne 0) { throw 'Pinned Velopack tool restore failed' }
-    dotnet tool run vpk -- pack --packId YourTubeWindows --packVersion $Version --packDir $publish --mainExe YourTube.exe --packTitle YourTube --packAuthors 'Dan Schulte' --channel win-x64 --runtime win-x64 --delta None --outputDir $releases
+    # Velopack only retargets managed shortcuts if their legacy target no longer exists.
+    dotnet tool run vpk -- pack --packId YourTubeWindows --packVersion $Version --packDir $publish --mainExe Tuber.exe --packTitle Tuber --packAuthors 'Dan Schulte' --channel win-x64 --runtime win-x64 --delta None --outputDir $releases
     if ($LASTEXITCODE -ne 0) { throw 'Velopack packaging failed' }
     Assert-Feed (Join-Path $releases 'releases.win-x64.json') $Version
     Write-ReleaseInventory $releases $Version $SourceSha

@@ -78,9 +78,9 @@ test('separate taskbar evidence uses visible Shell_TrayWnd desktop pixels, not s
 test('icon evidence remains within existing disposable unauthenticated smoke', () => {
   assert.match(smoke, /Existing YourTube profile: refusing to alter user data/);
   assert.match(smoke, /No accessible input desktop/);
-  assert.match(smoke, /current\\Assets\\YourTube\.ico/);
-  assert.match(smoke, /publish[\\/]Assets[\\/]YourTube\.ico/);
-  assert.match(smoke, /apps[\\/]windows[\\/]YourTube\.App[\\/]Assets[\\/]YourTube\.ico/);
+  assert.match(smoke, /current\\Assets\\Tuber\.ico/);
+  assert.match(smoke, /publish[\\/]Assets[\\/]Tuber\.ico/);
+  assert.match(smoke, /apps[\\/]windows[\\/]YourTube\.App[\\/]Assets[\\/]Tuber\.ico/);
   assert.match(smoke, /uninstallVerified = \$true/);
   assert.match(smoke, /installerSha256 = \(Get-FileHash/);
 });

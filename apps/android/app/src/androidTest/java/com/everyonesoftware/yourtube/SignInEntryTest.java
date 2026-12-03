@@ -2,6 +2,7 @@ package com.everyonesoftware.yourtube;
 
 import static org.junit.Assert.*;
 
+import android.graphics.drawable.AdaptiveIconDrawable;
 import android.view.View;
 import android.widget.TextView;
 import androidx.media3.common.util.UnstableApi;
@@ -13,6 +14,33 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class SignInEntryTest {
+    @Test public void tuberLauncherLabelPreservesPackageIdentity() {
+        var context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertEquals("com.everyonesoftware.yourtube", context.getPackageName());
+        var app = context.getApplicationInfo();
+        assertEquals("Tuber", app.loadLabel(context.getPackageManager()).toString());
+        assertTrue(app.loadIcon(context.getPackageManager()) instanceof AdaptiveIconDrawable);
+    }
+
+    @Test public void themeCanBeSelectedFromWelcomeAndSurvivesRelaunch() {
+        try {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                scenario.onActivity(activity -> {
+                    assertEquals(0xff22291f, PlaybackTest.background(activity));
+                    PlaybackTest.chooseTheme(activity, "ember-yam");
+                    assertEquals(0xff251e25, PlaybackTest.background(activity));
+                });
+            }
+            try (ActivityScenario<MainActivity> reopened = ActivityScenario.launch(MainActivity.class)) {
+                reopened.onActivity(activity -> assertEquals(0xff251e25, PlaybackTest.background(activity)));
+            }
+        } finally {
+            try (ActivityScenario<MainActivity> cleanup = ActivityScenario.launch(MainActivity.class)) {
+                cleanup.onActivity(activity -> PlaybackTest.chooseTheme(activity, "root-cellar"));
+            }
+        }
+    }
+
     @Test public void welcomeOffersSignInAndLocalPlaybackStillHasAccountEntry() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             boolean[] ready = {false};

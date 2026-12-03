@@ -106,7 +106,7 @@ internal sealed partial class MainWindow
                 if (showIdentities) rows.Children.Add(BuildIdentityGroup(current, login.Id, identities, selected, canChange, avatarToken));
             }
             if (phase == SessionPhase.SignedOut || logins.Length < SessionController.MaxSavedLogins)
-                card.Children.Add(new Border { Height = 1, Background = AccountBrush(0x3c483e), Margin = new Thickness(0, 3, 0, 0) });
+                card.Children.Add(new Border { Height = 1, Background = cardLine, Margin = new Thickness(0, 3, 0, 0) });
         }
 
         if (logins.Length < SessionController.MaxSavedLogins && (logins.Length > 0 || phase == SessionPhase.SignedIn))
@@ -180,7 +180,7 @@ internal sealed partial class MainWindow
         line.Children.Add(more);
         return new Border
         {
-            Background = active ? AccountBrush(0x344337) : null, BorderBrush = active ? AccountBrush(0x465b48) : null,
+            Background = active ? cardRaised : null, BorderBrush = active ? cardLine : null,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Child = line
         };
     }
@@ -189,7 +189,7 @@ internal sealed partial class MainWindow
         YouTubeAccount? selected, bool canChange, CancellationToken avatarToken)
     {
         var group = new StackPanel { Margin = new Thickness(18, 2, 0, 5), Spacing = 2 };
-        var heading = new TextBlock { Text = "YouTube identities", FontSize = 12, Foreground = (Brush)root.Resources["Muted"],
+        var heading = new TextBlock { Text = "YouTube identities", FontSize = 12, Foreground = cardMuted,
             Margin = new Thickness(8, 0, 0, 0) };
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
         group.Children.Add(heading);
@@ -220,10 +220,10 @@ internal sealed partial class MainWindow
         if (accountSignOutDialog is not null || identityManagerDialog is not null || !CanUseAccountSwitcher(current) || !ContainsLogin(current, login)) return;
         var phase = current.Phase;
         var activeLoginId = current.ActiveLoginId;
-        string localScope = "This signs out this Google login and its linked YouTube identities from YourTube on this device.";
+        string localScope = "This signs out this Google login and its linked YouTube identities from Tuber on this device.";
         string next = login.Id != activeLoginId ? " Other saved logins are not signed out." :
             current.SavedLogins.Any(candidate => candidate.Id != login.Id && !candidate.RemovalPending)
-                ? " YourTube will try the most recently used remaining login first."
+                ? " Tuber will try the most recently used remaining login first."
                 : " No other saved login is available to switch to. You'll return to the sign-in screen.";
         AccountSwitcherFlyout.Hide();
         var dialog = new ContentDialog
@@ -286,8 +286,8 @@ internal sealed partial class MainWindow
         var avatar = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(avatar, AccessibilityView.Raw);
         var initial = string.IsNullOrWhiteSpace(label) ? "?" : StringInfo.GetNextTextElement(label.Trim()).ToUpperInvariant();
-        avatar.Children.Add(new Ellipse { Fill = (Brush)root.Resources["AccentFillColorDefaultBrush"] });
-        var fallback = new TextBlock { Text = initial, FontSize = 12, FontWeight = FontWeights.Bold, Foreground = AccountBrush(0x202923),
+        avatar.Children.Add(new Ellipse { Fill = avatarAccent });
+        var fallback = new TextBlock { Text = initial, FontSize = 12, FontWeight = FontWeights.Bold, Foreground = avatarText,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetAccessibilityView(fallback, AccessibilityView.Raw);
         avatar.Children.Add(fallback);
@@ -335,7 +335,7 @@ internal sealed partial class MainWindow
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
         names.Children.Add(new TextBlock { Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         if (!string.IsNullOrWhiteSpace(detail))
-            names.Children.Add(new TextBlock { Text = detail, FontSize = 11, Foreground = (Brush)root.Resources["Muted"], TextTrimming = TextTrimming.CharacterEllipsis });
+            names.Children.Add(new TextBlock { Text = detail, FontSize = 11, Foreground = cardMuted, TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(names, 1);
         visuals.Children.Add(names);
         if (badge is not null)
@@ -344,7 +344,7 @@ internal sealed partial class MainWindow
             mark.Children.Add(AccountIcon("\uE73E", 10));
             mark.Children.Add(new TextBlock { Text = badge, FontSize = 11, FontWeight = FontWeights.SemiBold });
             var chip = new Border { Child = mark, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(5, 2, 5, 2),
-                CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), BorderBrush = AccountBrush(0x506650), Background = AccountBrush(0x26362a) };
+                CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), BorderBrush = cardLine, Background = cardRaised };
             AutomationProperties.SetAccessibilityView(chip, AccessibilityView.Raw);
             Grid.SetColumn(chip, 2);
             visuals.Children.Add(chip);
@@ -359,7 +359,7 @@ internal sealed partial class MainWindow
     private Button AccountAction(string label, string glyph)
     {
         var icon = AccountIcon(glyph);
-        icon.Foreground = (Brush)root.Resources["AccentFillColorDefaultBrush"];
+        icon.Foreground = cardAccent;
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         content.Children.Add(icon);
         content.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
@@ -382,6 +382,4 @@ internal sealed partial class MainWindow
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         return icon;
     }
-
-    private static SolidColorBrush AccountBrush(int rgb) => new(Windows.UI.Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
 }

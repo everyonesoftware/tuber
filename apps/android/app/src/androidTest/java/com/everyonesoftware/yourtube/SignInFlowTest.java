@@ -115,7 +115,7 @@ public final class SignInFlowTest {
                 scenario.onActivity(SignInFlowTest::assertNoManualApproval);
                 returnFromBrowser(scenario);
                 await(scenario, "Check approval");
-                await(scenario, "Couldn’t confirm approval with YouTube (YT-APPROVAL-READ). No account was connected in YourTube.");
+                await(scenario, "Couldn’t confirm approval with YouTube (YT-APPROVAL-READ). No account was connected in Tuber.");
                 assertNull(store.load());
                 tap(scenario, "checkApproval");
                 await(scenario, "Choose an identity");
@@ -168,7 +168,7 @@ public final class SignInFlowTest {
                 tap(scenario, "browser");
                 scenario.recreate();
                 tap(scenario, "checkApproval");
-                await(scenario, "Couldn’t confirm approval with YouTube (YT-APPROVAL-READ). No account was connected in YourTube.");
+                await(scenario, "Couldn’t confirm approval with YouTube (YT-APPROVAL-READ). No account was connected in Tuber.");
                 assertNull(store.load());
                 tap(scenario, "retry");
                 await(scenario, "SAMPLE");
@@ -187,7 +187,7 @@ public final class SignInFlowTest {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
                 returnFromBrowser(scenario);
-                await(scenario, "YourTube couldn’t load your YouTube identities (YT-IDENTITIES). Try again to reload them.");
+                await(scenario, "Tuber couldn’t load your YouTube identities (YT-IDENTITIES). Try again to reload them.");
                 assertNull(store.load());
                 tap(scenario, "retry");
                 await(scenario, "Choose an identity");
@@ -401,6 +401,33 @@ public final class SignInFlowTest {
                 assertTrue(store.load().hasSelection());
                 assertNull(store.load().pageId());
                 assertEquals(1, provider.polls.get());
+            }
+        });
+    }
+
+    @Test public void liveThemeSwitchKeepsSignedInHistorySnapshotAndSearch() throws Exception {
+        Fake provider = new Fake(false);
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Another video");
+                search(scenario, "studio");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    EditText search = root.findViewWithTag("historySearch");
+                    int originalColor = search.getCurrentTextColor();
+                    PlaybackTest.chooseTheme(activity, "ember-yam");
+                    activity.getOnBackPressedDispatcher().onBackPressed();
+                    assertSame(search, root.findViewWithTag("historySearch"));
+                    assertEquals("studio", search.getText().toString());
+                    assertNotEquals(originalColor, search.getCurrentTextColor());
+                    assertTrue(visible(root, "Another video"));
+                    assertFalse(visible(root, "Brand history"));
+                    PlaybackTest.chooseTheme(activity, "root-cellar");
+                });
+                assertEquals(1, provider.historyReads.get());
+                assertEquals(1, provider.refreshes.get());
+                assertEquals("brand-page", store.load().pageId());
             }
         });
     }

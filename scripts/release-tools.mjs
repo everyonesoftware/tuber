@@ -78,20 +78,31 @@ export function validateManifest(manifest, {requireVersionedInstaller = false} =
   // Keep the three-entry assets array intact for installed changelog readers.
   if (requireVersionedInstaller || Object.hasOwn(m, 'installer')) {
     const alias = m.assets.find(a => a.name === required[0]);
-    if (m.installer?.name !== `YourTubeWindows-${m.version}-win-x64-Setup.exe` || m.installer.sha256 !== alias.sha256) throw new Error('Invalid or missing versioned Windows installer');
+    const branded = m.installer?.name === `Tuber-${m.version}-win-x64-Setup.exe`;
+    if ((!branded && m.installer?.name !== `YourTubeWindows-${m.version}-win-x64-Setup.exe`) || m.installer.sha256 !== alias.sha256) throw new Error('Invalid or missing versioned Windows installer');
+    if (branded !== Object.hasOwn(m, 'fullPackage') || branded &&
+        (m.fullPackage?.name !== `Tuber-${m.version}-win-x64-full.nupkg` || m.fullPackage.sha256 !== m.assets.find(a => a.name === required[1]).sha256)) {
+      throw new Error('Invalid or missing branded Windows package alias');
+    }
+  } else if (Object.hasOwn(m, 'fullPackage')) {
+    throw new Error('Windows package alias requires the branded installer');
   }
   return m;
 }
 export function releaseAssets(manifest) {
-  return manifest.installer ? [...manifest.assets, manifest.installer] : manifest.assets;
+  return [...manifest.assets, ...[manifest.installer, manifest.fullPackage].filter(Boolean)];
 }
 export function sha256(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
+export const repository = 'everyonesoftware/tuber';
+const previousRepository = 'everyonesoftware/yourtube';
+export function publishedAssetUrl(url, tag, name) {
+  return [repository, previousRepository].some(repo => url === `https://github.com/${repo}/releases/download/${tag}/${name}`);
+}
 export function verifyPublishedInventory(manifest, release) {
-  const prefix=`https://github.com/everyonesoftware/yourtube/releases/download/${manifest.tag}/`;
   for(const item of releaseAssets(manifest)) {
     for(const name of [item.name,item.name+'.sha256']) {
       const matching=release.assets.filter(a=>a.name===name);
-      if(matching.length!==1 || matching[0].browser_download_url!==prefix+name || matching[0].size<=0) throw new Error('Missing/ambiguous published asset or checksum');
+      if(matching.length!==1 || !publishedAssetUrl(matching[0].browser_download_url,manifest.tag,name) || matching[0].size<=0) throw new Error('Missing/ambiguous published asset or checksum');
       if(name===item.name && matching[0].digest!==`sha256:${item.sha256}`) throw new Error('Missing or mismatched published asset digest');
     }
   }

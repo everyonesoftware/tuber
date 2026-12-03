@@ -9,7 +9,8 @@ namespace YourTube.Update;
 /// <summary>Public, credential-free Windows feed. Never relies on GitHub Latest or release ordering.</summary>
 public sealed class WindowsGithubSource : GithubSource
 {
-    public const string Repository = "https://github.com/everyonesoftware/yourtube";
+    private const string RepositorySlug = "everyonesoftware/tuber";
+    public const string Repository = "https://github.com/" + RepositorySlug;
     public const string Channel = "win-x64";
     public const string PackageId = "YourTubeWindows";
     private const string ManifestName = "yourtube-windows.json";
@@ -56,7 +57,7 @@ public sealed class WindowsGithubSource : GithubSource
         bool ambiguous = false;
         for (int page = 1; page <= 10; page++)
         {
-            string json = await Downloader.DownloadString($"https://api.github.com/repos/everyonesoftware/yourtube/releases?per_page=100&page={page}", GetRequestHeaders("application/vnd.github+json"));
+            string json = await Downloader.DownloadString($"https://api.github.com/repos/{RepositorySlug}/releases?per_page=100&page={page}", GetRequestHeaders("application/vnd.github+json"));
             using var document = JsonDocument.Parse(json);
             var items = document.RootElement.EnumerateArray().ToArray();
             foreach (var item in items)
@@ -124,7 +125,7 @@ public sealed class WindowsGithubSource : GithubSource
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.UserAgent.ParseAdd("YourTubeWindows-Updates/1.0");
+        request.Headers.UserAgent.ParseAdd("Tuber-Updates/1.0");
         request.Headers.Accept.ParseAdd("application/json");
         using var response = await manifestHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         response.EnsureSuccessStatusCode();

@@ -16,6 +16,7 @@ function read(name, limit) {
 }
 const manifest = validateManifest(JSON.parse(read(manifestName,maxManifestBytes)),{requireVersionedInstaller:true});
 if (manifest.version !== version || manifest.sourceSha !== sourceSha) throw new Error('Windows release source or version mismatch');
+if (!manifest.fullPackage) throw new Error('Branded Tuber Windows release assets are missing');
 const files = [];
 for (const {name,sha256:digest} of releaseAssets(manifest)) {
   if (sha256(read(name,1024*1024*1024)) !== digest || read(`${name}.sha256`,1024).toString('utf8').trim() !== `${digest}  ${name}`) {

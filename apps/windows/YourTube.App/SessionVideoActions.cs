@@ -82,7 +82,7 @@ internal sealed partial class SessionController
         }
         catch (Exception error) when (IsIdentityStorageFailure(error))
         {
-            throw new YouTubeException("video_action_account", "YourTube could not access the selected account.");
+            throw new YouTubeException("video_action_account", "Tuber could not access the selected account.");
         }
         finally { if (entered) videoActionGate.Release(); }
     }

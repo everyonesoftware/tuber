@@ -17,7 +17,7 @@ import android.widget.ImageButton;
 final class ConnectCodeCopyButton extends ImageButton {
     private static final long HOLD_MS = 1_000;
     private static final long FADE_MS = 780;
-    private final Drawable plate;
+    private final GradientDrawable plate;
     private final Drawable copy;
     private final Drawable check;
     private final Runnable reset = this::fadeToCopy;
@@ -31,7 +31,7 @@ final class ConnectCodeCopyButton extends ImageButton {
         setFocusable(true);
         setPadding(0, 0, 0, 0);
         setScaleType(ScaleType.CENTER);
-        plate = rounded(0xff354b3a, 5);
+        plate = rounded(Color.TRANSPARENT, 5);
         copy = context.getDrawable(R.drawable.ic_connect_copy).mutate();
         check = context.getDrawable(R.drawable.ic_connect_check).mutate();
         LayerDrawable layers = new LayerDrawable(new Drawable[]{plate, copy, check});
@@ -43,13 +43,19 @@ final class ConnectCodeCopyButton extends ImageButton {
         }
         setImageDrawable(layers);
         setFeedbackAlpha(0);
+    }
 
+    void applyPalette(PhoneTheme.Palette palette) {
+        plate.setColor(palette.selected);
+        copy.setTint(palette.text);
+        check.setTint(palette.accent);
         var focused = rounded(Color.TRANSPARENT, 8);
-        focused.setStroke(dp(2), 0xffc0e3b2);
+        focused.setStroke(dp(2), palette.accent);
         var states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         states.addState(new int[0], rounded(Color.TRANSPARENT, 8));
-        setBackground(new RippleDrawable(ColorStateList.valueOf(0x35c0e3b2), states, rounded(Color.WHITE, 8)));
+        setBackground(new RippleDrawable(ColorStateList.valueOf((palette.accent & 0x00ffffff) | 0x35000000),
+                states, rounded(Color.WHITE, 8)));
     }
 
     void copied() {

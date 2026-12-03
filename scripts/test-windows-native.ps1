@@ -12,16 +12,18 @@ https://github.com/velopack/velopack/blob/1.2.161/src/bins/src/update.rs
 https://github.com/velopack/velopack/blob/1.2.161/src/bins/src/commands/install.rs
 https://github.com/velopack/velopack/blob/1.2.161/src/bins/src/commands/uninstall.rs
 https://github.com/velopack/velopack/blob/1.2.161/src/bins/src/windows/registry.rs
-Setup --silent suppresses first launch; launch the installed current\YourTube.exe ourselves.
+Setup --silent suppresses first launch; launch the installed current\Tuber.exe ourselves.
 Uninstall returns success even when some removals fail; independently verify removal.
 A scheduled self-delete can leave Update.exe briefly; poll, never manually delete to pass.
 .EXAMPLE
-pwsh -File scripts/test-windows-native.ps1 -InstallerPath artifacts/windows/releases/YourTubeWindows-0.1.1-win-x64-Setup.exe -EvidenceDirectory artifacts/native-smoke
+pwsh -File scripts/test-windows-native.ps1 -InstallerPath artifacts/windows/releases/Tuber-0.1.1-win-x64-Setup.exe -EvidenceDirectory artifacts/native-smoke
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$InstallerPath,
     [Parameter(Mandatory = $true)][string]$EvidenceDirectory,
+    [string]$PreviousInstallerPath,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$PreviousInstallerSha256,
     [ValidateRange(10, 300)][int]$WindowTimeoutSeconds = 60,
     [ValidateRange(30, 600)][int]$OperationTimeoutSeconds = 180,
     [ValidateRange(10, 180)][int]$RemovalTimeoutSeconds = 60
@@ -39,7 +41,7 @@ $summary = [ordered]@{
     installer = $InstallerPath; installerSha256 = $null; installRoot = $null
     evidenceDirectory = $evidence; installVerified = $false; windowVerified = $false
     screenshotSha256 = $null; uninstallVerified = $false; cleanupRemovedInstallRoot = $false
-    iconVerified = $false; taskbarCaptured = $false; taskbarSha256 = $null
+    iconVerified = $false; taskbarCaptured = $false; taskbarSha256 = $null; legacyUpgradeVerified = $false
     cleanupErrors = @(); failure = $null
 }
 $installRoot = $null
@@ -113,7 +115,7 @@ function Get-StartMenuLinks {
             foreach ($file in Get-ChildItem -LiteralPath $root -Filter '*.lnk' -Recurse -File) {
                 $link = $shell.CreateShortcut($file.FullName)
                 try {
-                    if ($file.BaseName -in @('YourTube', 'YourTubeWindows') -or
+                    if ($file.BaseName -in @('Tuber', 'YourTube', 'YourTubeWindows') -or
                         ($installRoot -and $link.TargetPath.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase))) {
                         [pscustomobject]@{ path = $file.FullName; target = $link.TargetPath; arguments = $link.Arguments }
                     }
@@ -360,21 +362,46 @@ namespace YourTubeSmoke {
         sessionId = (Get-Process -Id $PID).SessionId; os = [Environment]::OSVersion.VersionString
         powershell = $PSVersionTable.PSVersion.ToString(); runnerImage = $env:ImageOS } 'environment.json'
 
+    if ([bool]$PreviousInstallerPath -ne [bool]$PreviousInstallerSha256) { throw 'Specify both legacy installer path and SHA-256' }
+    $legacyLinks = @()
+    if ($PreviousInstallerPath) {
+        $previousInstaller = (Resolve-Path -LiteralPath $PreviousInstallerPath).ProviderPath
+        if ((Get-FileHash -LiteralPath $previousInstaller -Algorithm SHA256).Hash.ToLowerInvariant() -cne $PreviousInstallerSha256) {
+            throw 'Legacy installer SHA-256 mismatch'
+        }
+        $mutationStarted = $true
+        Invoke-BoundedProcess $previousInstaller @('--silent', '--installto', $installRoot, '--log', (Join-Path $evidence 'legacy-install.log')) 'install-legacy'
+        foreach ($path in @('YourTube.exe', 'current\YourTube.exe')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $installRoot $path) -PathType Leaf)) { throw "Missing legacy launcher: $path" }
+        }
+        $legacyLinks = @(Get-StartMenuLinks | Where-Object {
+            [IO.Path]::GetFileNameWithoutExtension($_.path) -ceq 'YourTube' -and -not $_.arguments -and
+                $_.target.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase)
+        })
+        foreach ($folder in @('DesktopDirectory', 'StartMenu')) {
+            $expected = Join-Path ([Environment]::GetFolderPath($folder)) 'YourTube.lnk'
+            if (@($legacyLinks | Where-Object { $_.path -ieq $expected }).Count -ne 1) {
+                throw "Legacy installer did not create exactly one managed shortcut in $folder"
+            }
+        }
+        Write-Json $legacyLinks 'legacy-installed-shortcuts.json'
+    }
     $mutationStarted = $true # cleanup even when Setup fails or times out partway through
     Invoke-BoundedProcess $installer @('--silent', '--installto', $installRoot, '--log', (Join-Path $evidence 'install.log')) 'install'
-    $appExe = Join-Path $installRoot 'current\YourTube.exe'
+    $appExe = Join-Path $installRoot 'current\Tuber.exe'
     $updateExe = Join-Path $installRoot 'Update.exe'
-    foreach ($relative in @('Update.exe', 'current\YourTube.exe', 'current\YourTube.dll', 'current\YourTube.runtimeconfig.json',
+    foreach ($relative in @('Update.exe', 'Tuber.exe', 'current\Tuber.exe', 'current\Tuber.dll', 'current\Tuber.runtimeconfig.json',
         'current\Microsoft.UI.Xaml.dll', 'current\Microsoft.WindowsAppRuntime.dll', 'current\coreclr.dll', 'current\hostfxr.dll', 'current\resources.pri')) {
         $file = Get-Item -LiteralPath (Join-Path $installRoot $relative)
         if ($file.Length -le 0) { throw "Empty installed file: $relative" }
     }
+
     Write-Json @(Get-ChildItem -LiteralPath $installRoot -Recurse -File | Select-Object FullName, Length) 'installed-files.json'
     # CI retains the sibling publish tree; source is an independent reference when a checkout exists.
     # A standalone downloaded installer may have neither: record unavailable, never claim a byte match.
-    $expectedIcons = @((Join-Path (Split-Path (Split-Path $installer)) 'publish/Assets/YourTube.ico'),
-        (Join-Path (Split-Path $PSScriptRoot) 'apps/windows/YourTube.App/Assets/YourTube.ico'))
-    Assert-InstalledIcon (Join-Path $installRoot 'current\Assets\YourTube.ico') $expectedIcons
+    $expectedIcons = @((Join-Path (Split-Path (Split-Path $installer)) 'publish/Assets/Tuber.ico'),
+        (Join-Path (Split-Path $PSScriptRoot) 'apps/windows/YourTube.App/Assets/Tuber.ico'))
+    Assert-InstalledIcon (Join-Path $installRoot 'current\Assets\Tuber.ico') $expectedIcons
     if (-not (Test-Path -LiteralPath $registryPath)) { throw 'Installer did not register YourTubeWindows' }
     $registration = Get-ItemProperty -LiteralPath $registryPath
     if ($registration.InstallLocation.TrimEnd('\') -ine $installRoot.TrimEnd('\')) { throw 'Installer registered a different install location' }
@@ -383,9 +410,16 @@ namespace YourTubeSmoke {
     Write-Json ($registration | Select-Object DisplayName, DisplayVersion, InstallLocation, UninstallString) 'registration.json'
     $links = @(Get-StartMenuLinks)
     Write-Json $links 'installed-shortcuts.json'
-    if (-not @($links | Where-Object { $_.target.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase) }).Count) {
-        throw 'No installed YourTube Start menu shortcut targets the isolated installation'
+    if (-not @($links | Where-Object { [IO.Path]::GetFileNameWithoutExtension($_.path) -ceq 'Tuber' -and $_.target.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase) }).Count) {
+        throw 'No installed Tuber shortcut targets the isolated installation'
     }
+    foreach ($legacyLink in $legacyLinks) {
+        $newPath = Join-Path (Split-Path -Parent $legacyLink.path) 'Tuber.lnk'
+        if ((Test-Path -LiteralPath $legacyLink.path) -or -not @($links | Where-Object { $_.path -ieq $newPath -and $_.target -ieq $appExe }).Count) {
+            throw "Legacy shortcut was not renamed and retargeted: $($legacyLink.path)"
+        }
+    }
+    $summary.legacyUpgradeVerified = $legacyLinks.Count -gt 0
     $summary.installVerified = $true
     $previousDiagnostics = $env:MUSIC_STARTUP_DIAGNOSTICS
     try {
@@ -412,7 +446,7 @@ namespace YourTubeSmoke {
             $title = $item.Title
             $observations.Add(@{ utc = [DateTime]::UtcNow.ToString('o'); pid = $appPid; title = $title
                 handle = $item.Handle.ToInt64(); responsive = $item.Responsive; width = $item.Width; height = $item.Height })
-            if ($title -eq 'YourTube' -and $item.Responsive -and $item.Width -ge 100 -and $item.Height -ge 100) { $candidate = $item }
+            if ($title -ceq 'Tuber' -and $item.Responsive -and $item.Width -ge 100 -and $item.Height -ge 100) { $candidate = $item }
         }
         if ($candidate) {
             if ($candidate.Handle -eq $lastHandle) { $stableSamples++ } else { $stableSamples = 1 }

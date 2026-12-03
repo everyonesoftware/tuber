@@ -704,7 +704,7 @@ internal static class WiringTests
             (string?)thumbTemplate.Element(ns + "Grid")?.Attribute("Margin") == "-2" &&
             (string?)Named("PlayerChapterTrack").Attribute("Height") == "22" &&
             seekCode.Contains("Canvas.SetLeft(thumb, x - thumb.Width / 2);") &&
-            BrushColor("Default", "SliderOuterThumbBackground") == "#474c47" &&
+            BrushColor("Default", "SliderOuterThumbBackground") == "#465342" &&
             BrushColor("HighContrast", "SliderOuterThumbBackground") == "{ThemeResource SystemColorButtonFaceColor}",
             "seek uses the same dark-collar markers and system contrast fallback as the native volume slider");
         StateTests.Verify((string?)slider.Attribute("Foreground") == "{ThemeResource SliderTrackValueFill}" &&
@@ -713,10 +713,10 @@ internal static class WiringTests
             (string?)volume.Attribute("Background") == (string?)slider.Attribute("Background") &&
             seekCode.Contains("nameof(slider.Foreground)") && seekCode.Contains("nameof(slider.Background)") &&
             seekCode.Contains("ChapterHeight = 4;") &&
-            BrushColor("Default", "SliderThumbBackground") == "#c0d7ae" &&
-            BrushColor("Default", "SliderTrackValueFill") == "#c0d7ae" &&
+            BrushColor("Default", "SliderThumbBackground") == "#c8df9f" &&
+            BrushColor("Default", "SliderTrackValueFill") == "#c8df9f" &&
             BrushColor("HighContrast", "SliderTrackValueFill") == "{ThemeResource SystemColorHighlightColor}",
-            "both tracks use the same sage fill, neutral remainder and thickness while preserving high contrast");
+            "both tracks use the same Root Cellar fill, neutral remainder and thickness while preserving high contrast");
         StateTests.Verify(BrushColor("HighContrast", "SliderTrackFill") == "{ThemeResource SystemColorButtonTextColor}" &&
             volumeTemplate!.Descendants(ns + "Rectangle").Any(e => (string?)e.Attribute(x + "Name") == "HorizontalTrackRect" &&
                 (string?)e.Attribute("Fill") == "{TemplateBinding Background}" && (string?)e.Attribute("Height") == "4") &&
@@ -817,10 +817,11 @@ internal static class WiringTests
         var updatesSection = settingsHost.Parent;
         var settingsSections = Named("SettingsPanel").Element(ns + "StackPanel");
         var settingsHeading = settingsSections?.Elements(ns + "TextBlock").Single(e => (string?)e.Attribute("Text") == "Settings");
-        StateTests.Verify(updatesSection is not null && settingsHeading?.ElementsAfterSelf().FirstOrDefault() == updatesSection &&
+        StateTests.Verify(updatesSection is not null && settingsHeading?.ElementsAfterSelf().FirstOrDefault() is { } appearanceSection &&
+            Named("AppearanceTheme").Ancestors().Contains(appearanceSection) && appearanceSection.ElementsAfterSelf().FirstOrDefault() == updatesSection &&
             updatesSection.ElementsAfterSelf().Any(section => historySwitch.Ancestors().Contains(section)) &&
             code.Contains("C<ContentControl>(\"SettingsHost\").Content = updatesPanel.View;"),
-            "the current version and updates panel is the first section under the Settings heading, before Playback");
+            "the current version and updates panel remains below Appearance and above Playback");
         var ffmpeg = Named("FfmpegPanel");
         StateTests.Verify(updatesSection?.Name == ns + "Grid" && !settingsHost.HasElements &&
             !updatesSection.Descendants(ns + "Border").Any() && !updatesSection.Descendants(ns + "Button").Any() &&
@@ -876,7 +877,8 @@ internal static class WiringTests
             code.ReplaceLineEndings("\n").Contains("watchStatusIdentity = watchIdentity;\n            ResetWatchStatus();"),
             "watch status resets on account changes or sign-out, not when the same account opens Settings");
         var savedListsCode = File.ReadAllText(Path.Combine(app, "SavedListsView.cs"));
-        foreach (Match lookup in Regex.Matches(code + libraryCode + homeCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher + shareCode + accountActionCode + savedListsCode, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
+        var appearanceCode = File.ReadAllText(Path.Combine(app, "MainWindow.Appearance.cs"));
+        foreach (Match lookup in Regex.Matches(code + libraryCode + homeCode + searchCode + seekCode + downloadCode + downloadsCode + ffmpegCode + captionCode + accountSwitcher + shareCode + accountActionCode + savedListsCode + appearanceCode, "C<(?<type>\\w+)>\\(\"(?<name>[^\"]+)\"\\)"))
             StateTests.Verify(names.TryGetValue(lookup.Groups["name"].Value, out var type) && type == lookup.Groups["type"].Value, "typed native control lookup matches XML: " + lookup.Groups["name"].Value);
         var library = Named("HistoryList");
         StateTests.Verify(Regex.IsMatch(libraryCode, @"var progress = .*BrowseView\.Subscriptions.*video\.PercentWatched") &&
@@ -977,8 +979,8 @@ internal static class WiringTests
         var brand = Named("AppBrand");
         StateTests.Verify(!names.ContainsKey("ShellHeader") && brand.Parent == titleBar &&
             (string?)brand.Attribute("HorizontalAlignment") == "Left" &&
-            brand.Descendants().Any(e => e.Name.LocalName == "FontIcon") &&
-            brand.Elements().Any(e => (string?)e.Attribute("Text") == "YourTube"),
+            Named("BrandIcon").Parent == brand && names["BrandIcon"] == "Image" &&
+            brand.Elements().Any(e => (string?)e.Attribute("Text") == "Tuber"),
             "the app has no separate top bar; its brand is left aligned in the native title bar");
         var accountButton = Named("AccountButton");
         StateTests.Verify(!names.ContainsKey("ShellFooter") &&
@@ -1088,7 +1090,7 @@ internal static class WiringTests
         StateTests.Verify(code.Contains("Cancel restoring saved login") && !code.Contains("Cancel and clear session") &&
             (string?)Named("RestoreButton").Attribute("Content") == "Retry saved login" && code.Contains("await controller.InitializeAsync()"),
             "Cancel stops restoration without implying removal, and the sign-in screen offers explicit saved-login retry");
-        StateTests.Verify(Regex.IsMatch(code, @"Content = root;\s*var captionBackground = [^;]+;\s*titleBar = new NativeTitleBar\(this, C<Border>\(""TitleBar""\),") &&
+        StateTests.Verify(Regex.IsMatch(code, @"Content = root;\s*titleBar = new NativeTitleBar\(this, C<Border>\(""TitleBar""\),") &&
             fullscreenChange.Contains("if (!enabled) titleBar.RefreshInsets();") && code.Contains("titleBar.Dispose();") &&
             !code.Contains("AppWindow.TitleBar.") && !code.Contains("ExtendsContentIntoTitleBar"),
             "the shared native title bar owns caption styling and insets; fullscreen exit and close keep their lifecycle wiring");

@@ -2,7 +2,7 @@
 
 ## MediaServiceCore / SmartTube HTTP behavior reference
 
-YourTube's experimental Windows C# YouTube core adapts HTTP request behavior and parsing patterns from yuliskov/MediaServiceCore, pinned at commit `c1d202fc21bd97d800a5f92d058cd8f5fbbd65d8`.
+Tuber's experimental Windows C# YouTube core adapts HTTP request behavior and parsing patterns from yuliskov/MediaServiceCore, pinned at commit `c1d202fc21bd97d800a5f92d058cd8f5fbbd65d8`.
 
 Upstream repository: https://github.com/yuliskov/MediaServiceCore
 
@@ -37,7 +37,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## YoutubeExplode
 
-Native public-video playback uses YoutubeExplode **6.6.3**, source tag commit `d8b1928bf32802c43532465f4d202d066ce77667`, from https://github.com/Tyrrrz/YoutubeExplode. This is an independent, unsupported YouTube interface, not a Google-approved playback API. It receives public video IDs and uses a separate transport; YourTube does not give it Google device-authorization tokens or browser cookies. The notice is included with Windows application files.
+Native public-video playback uses YoutubeExplode **6.6.3**, source tag commit `d8b1928bf32802c43532465f4d202d066ce77667`, from https://github.com/Tyrrrz/YoutubeExplode. This is an independent, unsupported YouTube interface, not a Google-approved playback API. It receives public video IDs and uses a separate transport; Tuber does not give it Google device-authorization tokens or browser cookies. The notice is included with Windows application files.
 
 MIT License
 

@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">YourTube</string>
+    <string name="app_name">Tuber</string>
     <string name="local_status">Local playback</string>
     <string name="open_video">Open a video file</string>
     <string name="playback_error">Couldn’t play this video. Try opening it again or choose a different file.</string>
     <string name="picker_error">No file picker is available.</string>
     <string name="account_title">Account</string>
+    <string name="settings">Settings</string>
+    <string name="close_settings">Close settings</string>
+    <string name="settings_theme">Appearance theme</string>
+    <string name="theme_root_cellar">Root Cellar</string>
+    <string name="theme_ember_yam">Ember Yam</string>
     <string name="auth_welcome">Welcome</string>
     <string name="auth_connect_title">Connect your YouTube account</string>
     <string name="auth_connect_body">Sign in to see your YouTube watch history here. You’ll review access in your browser.</string>
@@ -18,7 +23,7 @@
     <string name="auth_step_browser">Step 1 of 2</string>
     <string name="auth_browser_title">Connect YouTube</string>
     <string name="auth_browser_instructions">Copy this code, open your browser, and paste it there. Approve with the Google account you want, then return here.</string>
-    <string name="auth_browser_return">Once you’ve approved in the browser, return here. YourTube checks when you return. If it doesn’t start, tap Check approval.</string>
+    <string name="auth_browser_return">Once you’ve approved in the browser, return here. Tuber checks when you return. If it doesn’t start, tap Check approval.</string>
     <string name="auth_code_label">Your sign-in code</string>
     <string name="auth_copy_code">Copy code</string>
     <string name="auth_code_copied">Code copied.</string>
@@ -47,7 +52,7 @@
     <string name="auth_history_limit">Reached the limit for loaded History.</string>
     <string name="auth_history_search">Search loaded History</string>
     <string name="auth_history_no_matches">No matches in loaded History.</string>
-    <string name="auth_history_open_hint">Tap a title to open it in YouTube outside YourTube.</string>
+    <string name="auth_history_open_hint">Tap a title to open it in YouTube outside Tuber.</string>
     <string name="auth_history_open_video">Open %1$s in YouTube</string>
     <string name="auth_history_open_error">No app could open this YouTube video.</string>
     <string name="auth_percent">%1$d%% watched</string>
@@ -61,9 +66,9 @@
     <string name="auth_declined">Approval declined. No account was connected.</string>
     <string name="auth_rejected">YouTube did not authorize this sign-in.</string>
     <string name="auth_network_error">Couldn’t reach YouTube. Check your connection and try again.</string>
-    <string name="auth_approval_connection_error">Couldn’t confirm approval with YouTube (YT-APPROVAL). No account was connected in YourTube.</string>
-    <string name="auth_approval_diagnostic">Couldn’t confirm approval with YouTube (%1$s). No account was connected in YourTube.</string>
-    <string name="auth_identity_connection_error">YourTube couldn’t load your YouTube identities (YT-IDENTITIES). Try again to reload them.</string>
+    <string name="auth_approval_connection_error">Couldn’t confirm approval with YouTube (YT-APPROVAL). No account was connected in Tuber.</string>
+    <string name="auth_approval_diagnostic">Couldn’t confirm approval with YouTube (%1$s). No account was connected in Tuber.</string>
+    <string name="auth_identity_connection_error">Tuber couldn’t load your YouTube identities (YT-IDENTITIES). Try again to reload them.</string>
     <string name="auth_response_error">YouTube returned an unsupported response.</string>
     <string name="auth_no_accounts">YouTube did not return any available identities.</string>
     <string name="auth_storage_error">Couldn’t access saved sign-in on this phone.</string>

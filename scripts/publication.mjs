@@ -2,9 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { manifestName, maxManifestBytes, releaseAssets, sha256, validateManifest, verifyPublishedInventory } from './release-tools.mjs';
+import { manifestName, maxManifestBytes, publishedAssetUrl, releaseAssets, repository, sha256, validateManifest, verifyPublishedInventory } from './release-tools.mjs';
 
-export const repository = 'everyonesoftware/yourtube';
+export { repository };
 export function gh(...args) { return execFileSync('gh', args, {encoding:'utf8',maxBuffer:10*1024*1024}); }
 
 function* pages(path) {
@@ -36,8 +36,7 @@ function verifyRelease(release) {
  const manifestAsset=release.assets.filter(a=>a.name===manifestName);
  if(!manifestAsset.length) return null;
  const [asset]=manifestAsset;
- const url=`https://github.com/${repository}/releases/download/${release.tag_name}/${manifestName}`;
- if(manifestAsset.length!==1 || asset.browser_download_url!==url || asset.state!=='uploaded' || !Number.isSafeInteger(asset.size) || asset.size<1 || asset.size>maxManifestBytes || !/^sha256:[a-f0-9]{64}$/.test(asset.digest)) throw new Error('Invalid published Windows manifest asset');
+ if(manifestAsset.length!==1 || !publishedAssetUrl(asset.browser_download_url,release.tag_name,manifestName) || asset.state!=='uploaded' || !Number.isSafeInteger(asset.size) || asset.size<1 || asset.size>maxManifestBytes || !/^sha256:[a-f0-9]{64}$/.test(asset.digest)) throw new Error('Invalid published Windows manifest asset');
  const dir=mkdtempSync(join(tmpdir(),'yourtube-release-'));
  try {
   gh('release','download',release.tag_name,'--repo',repository,'--pattern',manifestName,'--dir',dir);
@@ -75,12 +74,13 @@ export function discoverAndroidDownload({verifySource=false}={}) {
  if(!candidates.length) return null;
  const {id,tag_name:tag}=candidates[0];
  if(!Number.isSafeInteger(id) || id<1 || candidates[1]?.tag_name===tag) throw new Error('Invalid or duplicate Android publication');
- const version=tagPattern.exec(tag)[1], name=`YourTube-${version}.apk`;
+ const version=tagPattern.exec(tag)[1];
  const assets=[...pages(`releases/${id}/assets`)];
- const base=`https://github.com/${repository}/releases/download/${tag}`;
+ const primary=`Tuber-${version}.apk`;
+ const name=assets.some(asset=>asset.name===primary) ? primary : `YourTube-${version}.apk`;
  function requireAsset(filename,limit) {
   const matches=assets.filter(a=>a.name===filename), [asset]=matches;
-  if(matches.length!==1 || asset.browser_download_url!==`${base}/${filename}` || asset.state!=='uploaded' || !Number.isSafeInteger(asset.size) || asset.size<1 || asset.size>limit || !/^sha256:[a-f0-9]{64}$/.test(asset.digest)) throw new Error(`Invalid published Android asset: ${filename}`);
+  if(matches.length!==1 || !publishedAssetUrl(asset.browser_download_url,tag,filename) || asset.state!=='uploaded' || !Number.isSafeInteger(asset.size) || asset.size<1 || asset.size>limit || !/^sha256:[a-f0-9]{64}$/.test(asset.digest)) throw new Error(`Invalid published Android asset: ${filename}`);
   return asset;
  }
  const apk=requireAsset(name,256*1024*1024), checksum=requireAsset(name+'.sha256',1024);

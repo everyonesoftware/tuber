@@ -22,7 +22,7 @@ internal sealed partial class MainWindow
 
         AccountSwitcherFlyout.Hide();
         var content = new StackPanel { Spacing = 8 };
-        var muted = (Brush)root.Resources["Muted"];
+        var muted = cardMuted;
         content.Children.Add(new TextBlock { Text = $"{login.Label} · Google login", TextWrapping = TextWrapping.Wrap, Foreground = muted });
         content.Children.Add(new TextBlock { Text = "Default is used when you switch to this Google login.", TextWrapping = TextWrapping.Wrap, Foreground = muted });
         var rows = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 8, 0) };
@@ -96,7 +96,7 @@ internal sealed partial class MainWindow
                         entry.Children.Add(actions);
                     }
                     rows.Children.Add(new Border { Child = entry, Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(6),
-                        BorderThickness = new Thickness(1), BorderBrush = AccountBrush(0x465b48) });
+                        BorderThickness = new Thickness(1), BorderBrush = cardLine });
                 }
             }
 

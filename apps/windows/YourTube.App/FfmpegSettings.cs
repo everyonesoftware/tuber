@@ -44,7 +44,7 @@ internal sealed partial class MainWindow
         ffmpegBusy = true; // Reserve on the UI thread before yielding to the worker.
         ffmpegOffer = null;
         var token = ffmpegLifetime.Token;
-        string status = "Not configured", detail = "Download a portable copy and set it up for YourTube.";
+        string status = "Not configured", detail = "Download a portable copy and set it up for Tuber.";
         try
         {
             RenderFfmpeg(startup ? "Looking for FFmpeg…" : "Checking for updates…", "");
@@ -130,7 +130,7 @@ internal sealed partial class MainWindow
                 if (ffmpegInstalled is { } installed)
                 {
                     if (offer is not null && installed.Version >= offer.Version) (status, detail) = PresentFfmpegRelease(installed, offer);
-                    else if (!updating) (status, detail) = ("FFmpeg configured", "YourTube is using this portable copy.");
+                    else if (!updating) (status, detail) = ("FFmpeg configured", "Tuber is using this portable copy.");
                 }
                 else ffmpegOffer = null;
             }

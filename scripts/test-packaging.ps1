@@ -9,13 +9,17 @@ foreach($function in $functions){Invoke-Expression $function.Extent.Text}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('yourtube-packaging-'+[guid]::NewGuid())
 $null=New-Item -ItemType Directory $root
 try {
- $names=@('YourTube.exe','YourTube.dll','YourTube.Core.dll','YourTube.Update.dll','YourTube.Playback.dll','EveryoneSoftware.WindowsCommon.dll','YoutubeExplode.dll','THIRD-PARTY-NOTICES.md','Microsoft.UI.Xaml.dll','Microsoft.WindowsAppRuntime.dll','coreclr.dll','resources.pri')
+ $names=@('Tuber.exe','Tuber.dll','YourTube.Core.dll','YourTube.Update.dll','YourTube.Playback.dll','EveryoneSoftware.WindowsCommon.dll','YoutubeExplode.dll','THIRD-PARTY-NOTICES.md','Microsoft.UI.Xaml.dll','Microsoft.WindowsAppRuntime.dll','coreclr.dll','resources.pri')
  foreach($name in $names){[IO.File]::WriteAllText((Join-Path $root $name),'fixture-not-binary')}
  $rejected=$false; try {Assert-NativePayload $root}catch{$rejected=$true}
  if(-not $rejected){throw 'Missing runtime icon accepted'}
  $assets=Join-Path $root 'Assets'
  $null=New-Item -ItemType Directory $assets
- [IO.File]::WriteAllText((Join-Path $assets 'YourTube.ico'),'fixture-not-binary')
+ foreach($name in @('tuber-root-cellar.png','tuber-ember-yam.png')){[IO.File]::WriteAllText((Join-Path $assets $name),'fixture-not-binary')}
+ [IO.File]::WriteAllText((Join-Path $assets 'Tuber.ico'),'fixture-not-binary')
+ $rejected=$false; try {Assert-NativePayload $root}catch{$rejected=$true}
+ if(-not $rejected){throw 'Missing alternative theme icon accepted'}
+ [IO.File]::WriteAllText((Join-Path $assets 'TuberEmberYam.ico'),'fixture-not-binary')
  Assert-NativePayload $root
  foreach($name in @('YourTube.Playback.dll','EveryoneSoftware.WindowsCommon.dll','YoutubeExplode.dll','THIRD-PARTY-NOTICES.md')) {
   Remove-Item (Join-Path $root $name)
@@ -23,10 +27,10 @@ try {
   if(-not $rejected){throw "Missing application dependency or notice accepted: $name"}
   [IO.File]::WriteAllText((Join-Path $root $name),'fixture-not-binary')
  }
- [IO.File]::WriteAllText((Join-Path $assets 'YourTube.ico'),'')
+ [IO.File]::WriteAllText((Join-Path $assets 'Tuber.ico'),'')
  $rejected=$false; try {Assert-NativePayload $root}catch{$rejected=$true}
  if(-not $rejected){throw 'Empty runtime icon accepted'}
- [IO.File]::WriteAllText((Join-Path $assets 'YourTube.ico'),'fixture-not-binary')
+ [IO.File]::WriteAllText((Join-Path $assets 'Tuber.ico'),'fixture-not-binary')
  Remove-Item (Join-Path $root 'Microsoft.UI.Xaml.dll')
  $rejected=$false; try {Assert-NativePayload $root}catch{$rejected=$true}
  if(-not $rejected){throw 'Incomplete native payload accepted'}
@@ -36,7 +40,7 @@ try {
  $rejected=$false; try {Assert-Feed $feed '0.1.2'}catch{$rejected=$true}
  if(-not $rejected){throw 'Wrong package version accepted'}
  $legacySetup='YourTubeWindows-win-x64-Setup.exe'
- $setup='YourTubeWindows-0.1.27-win-x64-Setup.exe'
+ $setup='Tuber-0.1.27-win-x64-Setup.exe'
  foreach($name in @($legacySetup,'YourTubeWindows-0.1.27-win-x64-full.nupkg','releases.win-x64.json')) {
   [IO.File]::WriteAllText((Join-Path $root $name),"fixture $name")
  }
@@ -46,12 +50,17 @@ try {
  if($manifest.version -cne '0.1.27' -or $manifest.installer.name -cne $setup -or $manifest.installer.sha256 -cne $digest) {throw 'Versioned installer manifest entry incorrect'}
  if($manifest.assets.Count -ne 3 -or $legacySetup -cnotin $manifest.assets.name) {throw 'Legacy changelog inventory changed'}
  if((Get-FileHash -LiteralPath (Join-Path $root $setup) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest) {throw 'Installer alias bytes differ'}
+ $full='Tuber-0.1.27-win-x64-full.nupkg'
+ $originalHash=(Get-FileHash -LiteralPath (Join-Path $root 'YourTubeWindows-0.1.27-win-x64-full.nupkg') -Algorithm SHA256).Hash.ToLowerInvariant()
+ if($manifest.fullPackage.name -cne $full -or $manifest.fullPackage.sha256 -cne $originalHash -or
+    (Get-FileHash -LiteralPath (Join-Path $root $full) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $originalHash -or
+    (Get-Content -LiteralPath (Join-Path $root "$full.sha256") -Raw).Trim() -cne "$originalHash  $full") {throw 'Branded full package must alias exact feed bytes'}
  foreach($name in @($legacySetup,$setup)) {
   if((Get-Content -LiteralPath (Join-Path $root "$name.sha256") -Raw).Trim() -cne "$digest  $name") {throw "Wrong installer checksum: $name"}
  }
  'Packaging validators passed accepted and rejected fixtures.'
 }finally{Remove-Item $root -Recurse -Force}
-foreach($file in @('build-windows.ps1','test-windows-native.ps1','test-windows-playback.ps1')){
+foreach($file in @('build-windows.ps1','build-windows-release.ps1','test-windows-native.ps1','test-windows-playback.ps1')){
  $tokens=$null;$errors=$null;$null=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $file),[ref]$tokens,[ref]$errors)
  if($errors.Count){throw "Invalid PowerShell: $file"}
 }

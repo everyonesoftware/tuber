@@ -106,7 +106,7 @@ function verifyRemoteBytes(assets,expected) {
 }
 
 export function stageAndroid(dir,workspace,sourceSha,run) {
- const version=`0.1.${run}`, apk=`YourTube-${version}.apk`, checksum=apk+'.sha256';
+ const version=`0.1.${run}`, apk=`Tuber-${version}.apk`, checksum=apk+'.sha256';
  const limits=new Map([[apk,maxApkBytes],[checksum,1024],['build.json',4096]]);
  const names=lstatSync(dir).isDirectory()?readdirSync(dir):[];
  if(names.length!==limits.size || names.some(name=>!limits.has(name))) throw new Error('Expected exactly the signed Android APK, checksum, and build.json');
@@ -143,7 +143,7 @@ function releaseNotes(body,version,apk,downloadBase) {
 
 function publish(dir,workspace,sourceSha,run) {
  const {version,apk,expected}=stageAndroid(dir,workspace,sourceSha,run);
- const tag=`v${version}-android`, title=`YourTube ${version} for Android`;
+ const tag=`v${version}-android`, title=`Tuber ${version} for Android`;
  const downloadBase=`https://github.com/${repository}/releases/download/${tag}/`;
  let current=existingRelease(tag);
  const isPublic=current?.draft===false;

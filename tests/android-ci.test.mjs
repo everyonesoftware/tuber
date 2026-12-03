@@ -38,9 +38,9 @@ else if (args[0] === 'release' && args[1] === 'download') {
 } else process.exit(2);
 if (output) console.log(JSON.stringify(output));
 `, {mode: 0o755});
-    const run = (before, event = 'push', tampered = false) => {
+    const run = (before, event = 'push', tampered = false, branded = false) => {
       writeFileSync(output, '');
-      const name = 'YourTube-0.1.42.apk', tag = 'v0.1.42-android';
+      const name = `${branded ? 'Tuber' : 'YourTube'}-0.1.42.apk`, tag = 'v0.1.42-android';
       const apk = 'fixture apk';
       const files = {[name]: apk, [`${name}.sha256`]: `${sha256(apk)}  ${name}\n`,
         'build.json': JSON.stringify({platform:'android',packageId:'com.everyonesoftware.yourtube',version:'0.1.42',versionCode:42,
@@ -48,8 +48,8 @@ if (output) console.log(JSON.stringify(output));
       const fixture = {files,tagSource:tampered ? 'b'.repeat(40) : before,
         releases:[{id:42,tag_name:tag,draft:false,prerelease:false}],assets:Object.entries(files).map(([filename, data],i)=>({
           id:i+1,name:filename,state:'uploaded',size:Buffer.byteLength(data),digest:`sha256:${sha256(data)}`,
-          browser_download_url:`https://github.com/everyonesoftware/yourtube/releases/download/${tag}/${filename}`}))};
-      const env = {...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: 'everyonesoftware/yourtube',
+          browser_download_url:`https://github.com/everyonesoftware/${branded ? 'tuber' : 'yourtube'}/releases/download/${tag}/${filename}`}))};
+      const env = {...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: 'everyonesoftware/tuber',
         FIXTURE: JSON.stringify(fixture), GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output};
       const {android} = JSON.parse(execFileSync(process.execPath, [selector], {cwd, env, encoding: 'utf8'}));
       assert.equal(readFileSync(output, 'utf8'), `android=${android}\n`);
@@ -67,6 +67,7 @@ if (output) console.log(JSON.stringify(output));
     assert.equal(run(beforeDocsPush), false);
     assert.equal(run(beforeDocsPush, 'push', true), true);
     assert.equal(run(git('rev-parse', 'HEAD'), 'workflow_dispatch'), false);
+    assert.equal(run(git('rev-parse', 'HEAD'), 'workflow_dispatch', false, true), false);
     assert.equal(run('0'.repeat(40)), true);
     assert.equal(run('a'.repeat(40)), true);
     assert.equal(selectsWindows(['scripts/build-android.sh', 'scripts/select-android.mjs']), false);
@@ -76,9 +77,9 @@ if (output) console.log(JSON.stringify(output));
 test('Android CI refuses signing, invalid versions, and unexpected destinations before Gradle', () => {
   const safe = {RELEASE_SIGNING_ENABLED: 'false', RELEASE_VERSION: '0.1.42', RELEASE_ARTIFACT_DIR: 'artifacts/android-ci'};
   for (const [overrides, expected] of [
-    [{RELEASE_SIGNING_ENABLED: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'everyonesoftware/yourtube'}, /requires a trusted YourTube main run/],
-    [{RELEASE_SIGNING_ENABLED: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/feature'}, /requires a trusted YourTube main run/],
-    [{RELEASE_SIGNING_ENABLED: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'everyonesoftware/yourtube', RELEASE_KEYSTORE_BASE64: ''}, /Missing Android signing input: RELEASE_KEYSTORE_BASE64/],
+    [{RELEASE_SIGNING_ENABLED: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'everyonesoftware/tuber'}, /requires a trusted Tuber main run/],
+    [{RELEASE_SIGNING_ENABLED: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/feature'}, /requires a trusted Tuber main run/],
+    [{RELEASE_SIGNING_ENABLED: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'everyonesoftware/tuber', RELEASE_KEYSTORE_BASE64: ''}, /Missing Android signing input: RELEASE_KEYSTORE_BASE64/],
     [{RELEASE_VERSION: '0.1.042'}, /Invalid Android build version/],
     [{RELEASE_VERSION: '0.1.9999999999'}, /Invalid Android build version/],
     [{RELEASE_ARTIFACT_DIR: 'artifacts/release'}, /Unexpected Android staging path/],

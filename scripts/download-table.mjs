@@ -1,3 +1,5 @@
+import { repository } from './release-tools.mjs';
+
 const start='<!-- current-downloads:start -->', end='<!-- current-downloads:end -->';
 const legacyAndroid=/^\r?\n\r?\n## Android download\r?\n\r?\n(0\.1\.[1-9]\d{0,4}): \[APK\]\((https:\/\/github\.com\/everyonesoftware\/yourtube\/releases\/download\/v\1-android\/YourTube-\1\.apk)\) · \[SHA-256\]\(\2\.sha256\)(?=\r?\n\r?\n|\r?\n?$)/;
 
@@ -5,7 +7,7 @@ export function renderTable(windows, android) {
  const rows=['| Platform | Version | Download | Status |','| --- | --- | --- | --- |'];
  if(android) rows.push(`| Android | ${android.version} | [APK](${android.apkUrl}) · [SHA-256](${android.checksumUrl}) | Live account acceptance pending |`);
  if(windows) {
-  const base=`https://github.com/everyonesoftware/yourtube/releases/download/${windows.tag}`;
+  const base=`https://github.com/${repository}/releases/download/${windows.tag}`;
   const installer=windows.installer?.name ?? 'YourTubeWindows-win-x64-Setup.exe';
   rows.push(`| Windows x64 | ${windows.version} | [Installer](${base}/${installer}) · [SHA-256](${base}/${installer}.sha256) | Proof of concept; authenticated account acceptance pending |`);
  }

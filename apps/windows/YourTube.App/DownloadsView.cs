@@ -327,7 +327,7 @@ internal sealed partial class MainWindow
             Text = value, TextWrapping = TextWrapping.Wrap, FontSize = muted ? 12 : 14,
             FontWeight = muted ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold
         };
-        if (muted) text.Foreground = (Brush)root.Resources["Muted"];
+        if (muted) text.Foreground = cardMuted;
         return text;
     }
 

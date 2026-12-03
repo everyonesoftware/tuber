@@ -2,24 +2,42 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="#151916" android:orientation="vertical" android:padding="16dp">
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/app_name" android:textColor="#E5EEE5" android:textSize="26sp" />
-    <ScrollView android:id="@+id/account_scroll" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
-        <LinearLayout android:id="@+id/account_content" android:orientation="vertical"
-            android:layout_width="match_parent" android:layout_height="wrap_content" />
-    </ScrollView>
-    <LinearLayout android:id="@+id/local_player" android:orientation="vertical" android:visibility="gone"
-        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-      <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
-          android:accessibilityLiveRegion="polite" android:text="@string/local_status" android:textColor="#C2CEC3" />
-      <Button android:id="@+id/open_video" android:layout_width="wrap_content" android:layout_height="wrap_content"
-          android:text="@string/open_video" />
-      <Button android:id="@+id/account" android:tag="account" android:layout_width="wrap_content"
-          android:layout_height="wrap_content" android:text="@string/account_title" />
-      <androidx.media3.ui.PlayerView android:id="@+id/player"
-        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-        app:show_buffering="when_playing" app:show_next_button="false" app:show_previous_button="false" />
+    android:orientation="vertical" android:padding="16dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:id="@+id/brand_mark" android:layout_width="36dp" android:layout_height="36dp"
+            android:importantForAccessibility="no" android:scaleType="fitCenter" />
+        <TextView android:id="@+id/brand_title" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="8dp" android:layout_marginEnd="8dp"
+            android:text="@string/app_name" android:textSize="26sp" android:fontFamily="sans-serif-medium" />
+        <Button android:id="@+id/settings_button" android:tag="settings" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/settings" />
     </LinearLayout>
+    <FrameLayout android:id="@+id/screen_host" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1">
+        <FrameLayout android:id="@+id/destinations" android:layout_width="match_parent"
+            android:layout_height="match_parent">
+            <ScrollView android:id="@+id/account_scroll" android:layout_width="match_parent"
+                android:layout_height="match_parent" android:fillViewport="true">
+                <LinearLayout android:id="@+id/account_content" android:orientation="vertical"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" />
+            </ScrollView>
+            <LinearLayout android:id="@+id/local_player" android:orientation="vertical" android:visibility="gone"
+                android:layout_width="match_parent" android:layout_height="match_parent">
+                <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:accessibilityLiveRegion="polite" android:text="@string/local_status" />
+                <Button android:id="@+id/open_video" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:text="@string/open_video" />
+                <Button android:id="@+id/account" android:tag="account" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:layout_marginTop="8dp" android:layout_marginBottom="8dp"
+                    android:text="@string/account_title" />
+                <androidx.media3.ui.PlayerView android:id="@+id/player"
+                    android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+                    app:show_buffering="when_playing" app:show_next_button="false" app:show_previous_button="false" />
+            </LinearLayout>
+        </FrameLayout>
+        <ScrollView android:id="@+id/theme_settings" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:visibility="gone" android:fillViewport="true"
+            android:clickable="true" />
+    </FrameLayout>
 </LinearLayout>

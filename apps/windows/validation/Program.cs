@@ -1,5 +1,11 @@
 using YourTube.App;
 
+if (args is ["--appearance-only"])
+{
+    AppearanceTests.Run(Directory.GetCurrentDirectory());
+    return 0;
+}
+
 if (args is ["--probe-profile-lock", var profile])
 {
     using var access = LoginDiskGuards.TryAcquire(profile);
@@ -29,6 +35,7 @@ Check(BrowserPolicy.VideoUri("../bad") is null, "invalid video ID rejected");
 Console.WriteLine("PASS: browser allowlists and canonical video IDs.");
 
 AutoStartupPreferenceTests.Run();
+AppearanceTests.Run(args.Length > 0 ? args[0] : Directory.GetCurrentDirectory());
 
 var audio = new PlayerAudioState();
 audio.SetVolume(.3);

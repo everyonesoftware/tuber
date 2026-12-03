@@ -165,11 +165,11 @@ internal sealed partial class MainWindow
         if (panel.ItemHeight != height) panel.ItemHeight = height;
     }
 
-    private static void SetLibraryDestination(Button button, string title, bool enabled, bool active)
+    private void SetLibraryDestination(Button button, string title, bool enabled, bool active)
     {
         button.IsEnabled = enabled;
-        button.Background = active ? new SolidColorBrush(ColorHelper.FromArgb(255, 51, 66, 54)) : new SolidColorBrush(Colors.Transparent);
-        if (active) button.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 192, 215, 174));
+        button.Background = active ? activeRailBackground : new SolidColorBrush(Colors.Transparent);
+        if (active) button.Foreground = activeRailText;
         else button.ClearValue(Control.ForegroundProperty);
         AutomationProperties.SetName(button, active ? $"{title}, selected" : title);
     }
@@ -270,11 +270,11 @@ internal sealed partial class MainWindow
 
     private void BindLibraryCard(FrameworkElement feed, FrameworkElement container, Grid host, HistoryVideo video, double? shelfCaptionHeight = null)
     {
-        var sage = new SolidColorBrush(ColorHelper.FromArgb(255, 192, 215, 174));
-        var muted = new SolidColorBrush(ColorHelper.FromArgb(255, 172, 184, 174));
+        var accent = cardAccent;
+        var muted = cardMuted;
         var image = new Image { Stretch = Stretch.UniformToFill };
-        var art = new Grid { Background = new SolidColorBrush(ColorHelper.FromArgb(255, 39, 53, 45)), IsHitTestVisible = false };
-        art.Children.Add(new FontIcon { Glyph = PlayGlyph, FontSize = 26, Foreground = sage });
+        var art = new Grid { Background = cardRaised, IsHitTestVisible = false };
+        art.Children.Add(new FontIcon { Glyph = PlayGlyph, FontSize = 26, Foreground = accent });
         art.Children.Add(image);
         if (!string.IsNullOrWhiteSpace(video.Duration))
         {
@@ -289,7 +289,7 @@ internal sealed partial class MainWindow
         var progress = controller?.View is BrowseView.History or BrowseView.Subscriptions ? video.PercentWatched : null;
         if (progress is > 0)
         {
-            var bar = new ProgressBar { Value = Math.Clamp(progress.Value, 0, 100), Foreground = sage, Height = 4, VerticalAlignment = VerticalAlignment.Bottom };
+            var bar = new ProgressBar { Value = Math.Clamp(progress.Value, 0, 100), Foreground = accent, Height = 4, VerticalAlignment = VerticalAlignment.Bottom };
             AutomationProperties.SetAccessibilityView(bar, AccessibilityView.Raw);
             art.Children.Add(bar);
         }

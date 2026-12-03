@@ -302,7 +302,7 @@ public sealed class WindowsChangelogTests
 
         public Task<string> DownloadString(string url, IDictionary<string, string>? headers = null, double timeout = 30)
         {
-            Assert.Equal("https://api.github.com/repos/everyonesoftware/yourtube/releases?per_page=100&page=1", url);
+            Assert.Equal("https://api.github.com/repos/everyonesoftware/tuber/releases?per_page=100&page=1", url);
             Requests.Add(url);
             var bytes = Manifest();
             var assets = new List<object>();

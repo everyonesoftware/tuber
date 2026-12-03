@@ -2,7 +2,9 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
 using System.Reflection;
+using Windows.UI;
 using YourTube.Update;
 using SharedUpdatesPanel = EveryoneSoftware.WindowsCommon.WindowsUpdatesPanel;
 using SharedUpdatePhase = EveryoneSoftware.WindowsCommon.UpdatePhase;
@@ -116,7 +118,7 @@ public sealed class WindowsUpdatesPanel : IDisposable
         // Reading the app assembly does not initialize the native Velopack locator.
         var assembly = typeof(WindowsUpdatesPanel).Assembly;
         string? version = assembly.GetName().Version?.ToString(3);
-        panel = new SharedUpdatesPanel("YourTube", version ?? "unavailable");
+        panel = new SharedUpdatesPanel("Tuber", version ?? "unavailable");
         dispatcher = View.DispatcherQueue;
         string? info = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         string? installedSourceSha = version is not null && info?.StartsWith(version + "+", StringComparison.Ordinal) == true
@@ -130,6 +132,23 @@ public sealed class WindowsUpdatesPanel : IDisposable
         Render();
     }
     private T Control<T>(string name) where T : FrameworkElement => (T)notes.FindName(name);
+    internal void ApplyPalette(Color raised, Color line, Color accent, Color selected, Color surface, Color muted)
+    {
+        var dark = (ResourceDictionary)notesContent.Resources.ThemeDictionaries["Default"];
+        void Set(string key, Color value) => ((SolidColorBrush)dark[key]).Color = value;
+        Set("HyperlinkButtonBackground", raised);
+        Set("HyperlinkButtonBorderBrush", line);
+        Set("HyperlinkButtonForeground", accent);
+        Set("HyperlinkButtonBackgroundPointerOver", selected);
+        Set("HyperlinkButtonBorderBrushPointerOver", accent);
+        Set("HyperlinkButtonForegroundPointerOver", accent);
+        Set("HyperlinkButtonBackgroundPressed", surface);
+        Set("HyperlinkButtonBorderBrushPressed", accent);
+        Set("HyperlinkButtonForegroundPressed", accent);
+        Set("HyperlinkButtonBackgroundDisabled", raised);
+        Set("HyperlinkButtonBorderBrushDisabled", line);
+        Set("HyperlinkButtonForegroundDisabled", muted);
+    }
     internal Task CheckOnStartupAsync() => flow.CheckOnStartupAsync();
     private async void CheckRequested(object? sender, EventArgs e) => await flow.CheckAsync();
     private async void RetryNotesClicked(object sender, RoutedEventArgs e) => await flow.RetryNotesAsync();
@@ -190,7 +209,7 @@ public sealed class WindowsUpdatesPanel : IDisposable
 
         var details = new StackPanel { Spacing = 8 };
         details.Children.Add(CommitLink($"{changes.BaseRevision[..7]}…{changes.HeadRevision[..7]}",
-            $"https://github.com/everyonesoftware/yourtube/compare/{changes.BaseRevision}...{changes.HeadRevision}",
+            $"https://github.com/everyonesoftware/tuber/compare/{changes.BaseRevision}...{changes.HeadRevision}",
             $"Compare source range {changes.BaseRevision[..7]} to {changes.HeadRevision[..7]} on GitHub (opens in your browser)"));
         foreach (var commit in changes.Commits)
         {
@@ -198,7 +217,7 @@ public sealed class WindowsUpdatesPanel : IDisposable
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.Children.Add(CommitLink(commit.Sha[..7],
-                $"https://github.com/everyonesoftware/yourtube/commit/{commit.Sha}",
+                $"https://github.com/everyonesoftware/tuber/commit/{commit.Sha}",
                 $"View commit {commit.Sha[..7]} on GitHub (opens in your browser)"));
             var subject = NoteText(commit.Subject);
             subject.VerticalAlignment = VerticalAlignment.Center;

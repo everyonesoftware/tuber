@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { manifestName, sha256 } from '../scripts/release-tools.mjs';
 
 const publisher=fileURLToPath(new URL('../scripts/publish-android-release.mjs',import.meta.url));
-const repo='everyonesoftware/yourtube', tag='v0.1.42-android', apk='YourTube-0.1.42.apk';
+const repo='everyonesoftware/tuber', tag='v0.1.42-android', apk='Tuber-0.1.42.apk';
 const names=[apk,apk+'.sha256','build.json'];
 const signer='a33a5795b34a59d9c7df53f787c2c112508cd7c81d5be78392a9e6a247ab21ee';
 const posix={skip:process.platform==='win32'?'fixture requires POSIX tool shims':false};
@@ -130,7 +130,7 @@ printf 'Signer #1 certificate SHA-256 digest: %s\\n' "\${FAKE_SIGNER:-${signer}}
  const calls=()=>existsSync(log)?readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line)):[];
  const pending=(count=0)=>{
   update(f=>{
-   f.release={id:42,tag_name:tag,name:'YourTube 0.1.42 for Android',target_commitish:head,body:'Owner notes.',draft:true,prerelease:false,html_url:`https://github.com/${repo}/releases/tag/${tag}`};
+   f.release={id:42,tag_name:tag,name:'Tuber 0.1.42 for Android',target_commitish:head,body:'Owner notes.',draft:true,prerelease:false,html_url:`https://github.com/${repo}/releases/tag/${tag}`};
    f.assets=names.slice(0,count).map((name,i)=>{
     const bytes=readFileSync(join(dir,name));
     writeFileSync(join(remote,name),bytes);

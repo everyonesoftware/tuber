@@ -54,7 +54,7 @@ internal sealed partial class SettingsSmokeApplication(string evidence, string s
             using var panel = new WindowsUpdatesPanel(null, new WindowsUpdateBackend(() => fixture));
             panel.View.Margin = new Thickness(20);
             var host = new ScrollViewer { Content = panel.View, RequestedTheme = ElementTheme.Dark };
-            window = new Window { Title = "YourTube Settings smoke (fixture)", Content = host };
+            window = new Window { Title = "Tuber Settings smoke (fixture)", Content = host };
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1120, 760));
             window.Activate();
 
@@ -76,7 +76,7 @@ internal sealed partial class SettingsSmokeApplication(string evidence, string s
             stage = "check-fixture-offer";
             (Peer(check) as IInvokeProvider
                 ?? throw new InvalidOperationException()).Invoke();
-            await Until(() => Changelogs().Any() && HasText("Update available") && HasText("YourTube 0.1.9") && Buttons("Download update").Any());
+            await Until(() => Changelogs().Any() && HasText("Update available") && HasText("Tuber 0.1.9") && Buttons("Download update").Any());
             var notes = Changelogs().Single();
             var content = (StackPanel)notes.FindName("NotesContent");
             Require(Buttons("Download update").Single().IsEnabled);
@@ -105,13 +105,25 @@ internal sealed partial class SettingsSmokeApplication(string evidence, string s
             Require(links.Length == 1 + FixtureEngine.Commits.Length);
 
             stage = "commit-boxes-and-keyboard-focus";
-            const string repo = "https://github.com/everyonesoftware/yourtube";
+            const string repo = "https://github.com/everyonesoftware/tuber";
             await VerifyLink(links[0], "1234567…fedcba9", $"{repo}/compare/{FixtureEngine.BaseSha}...{FixtureEngine.HeadSha}");
             for (int i = 0; i < FixtureEngine.Commits.Length; i++)
             {
                 string sha = FixtureEngine.Commits[i].Sha;
                 await VerifyLink(links[i + 1], sha[..7], $"{repo}/commit/{sha}");
             }
+
+            stage = "palette-change-keeps-notes-and-focus";
+            var focusedLink = links[^1];
+            var backgroundBrush = (SolidColorBrush)focusedLink.Background;
+            var plum = Microsoft.UI.ColorHelper.FromArgb(255, 51, 38, 50);
+            var peach = Microsoft.UI.ColorHelper.FromArgb(255, 255, 193, 156);
+            panel.ApplyPalette(plum, peach, peach, plum, plum, peach);
+            if (!new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
+                await Until(() => Equals(focusedLink.Background, backgroundBrush) && backgroundBrush.Color == plum);
+            Require(notes.IsExpanded && details.IsExpanded && IsRealized(focusedLink));
+            Require(Equals(FocusManager.GetFocusedElement(focusedLink.XamlRoot), focusedLink));
+            Require(fixture.NotesLoads == 1 && linkClicks == 0);
 
             stage = "collapse-and-reopen";
             Disclosure(details).Collapse();

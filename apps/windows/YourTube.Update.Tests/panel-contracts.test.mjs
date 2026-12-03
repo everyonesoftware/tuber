@@ -8,7 +8,7 @@ test('the shipping app and native fixture use the published Windows Common panel
     assert.match(csproj, /PackageReference Include="EveryoneSoftware\.WindowsCommon" Version="\[0\.1\.12\]"/);
   }
   assert.match(source, /using SharedUpdatesPanel = EveryoneSoftware\.WindowsCommon\.WindowsUpdatesPanel;/);
-  assert.match(source, /new SharedUpdatesPanel\("YourTube", version/);
+  assert.match(source, /new SharedUpdatesPanel\("Tuber", version/);
   assert.match(source, /panel\.Render\([\s\S]*?restartAllowed: state\.Phase == UpdatePhase\.Ready, changelog: notes\)/);
   assert.doesNotMatch(source, /AllowRecheckDuringDownloadOrReady|<Button[^>]+x:Name="(?:Check|Download|Restart)"/);
   for (const script of ['build-windows', 'test-packaging']) {
@@ -46,9 +46,9 @@ test('What’s new groups checked metadata and nests original commit details wit
   assert.doesNotMatch(source, /\.Expanding\s*\+=|\.Expanded\s*\+=|HttpClient|LaunchUriAsync|proof of concept/);
 });
 
-test('commit details use one seven-character compare box and one per commit, linking full YourTube SHAs', () => {
-  assert.match(source, /details\.Children\.Add\(CommitLink\(\$"\{changes\.BaseRevision\[\.\.7\]\}…\{changes\.HeadRevision\[\.\.7\]\}",\s*\$"https:\/\/github\.com\/everyonesoftware\/yourtube\/compare\/\{changes\.BaseRevision\}\.\.\.\{changes\.HeadRevision\}"/);
-  assert.match(source, /row\.Children\.Add\(CommitLink\(commit\.Sha\[\.\.7\],\s*\$"https:\/\/github\.com\/everyonesoftware\/yourtube\/commit\/\{commit\.Sha\}"/);
+test('commit details use one seven-character compare box and one per commit, linking full Tuber SHAs', () => {
+  assert.match(source, /details\.Children\.Add\(CommitLink\(\$"\{changes\.BaseRevision\[\.\.7\]\}…\{changes\.HeadRevision\[\.\.7\]\}",\s*\$"https:\/\/github\.com\/everyonesoftware\/tuber\/compare\/\{changes\.BaseRevision\}\.\.\.\{changes\.HeadRevision\}"/);
+  assert.match(source, /row\.Children\.Add\(CommitLink\(commit\.Sha\[\.\.7\],\s*\$"https:\/\/github\.com\/everyonesoftware\/tuber\/commit\/\{commit\.Sha\}"/);
   assert.match(source, /var subject = NoteText\(commit\.Subject\)/);
   assert.match(source, /Grid\.SetColumn\(subject, 1\);\s*row\.Children\.Add\(subject\)/);
   assert.match(source, /private HyperlinkButton CommitLink\(/);

@@ -97,19 +97,16 @@ internal sealed partial class MainWindow : Window
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("YourTube.App.Shell.xaml") ?? throw new InvalidOperationException("Missing native shell resource.");
         using var reader = new StreamReader(stream);
         root = (Grid)XamlReader.Load(reader.ReadToEnd());
-        Title = "YourTube";
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "YourTube.ico"));
+        Title = "Tuber";
         Content = root;
-        var captionBackground = ColorHelper.FromArgb(255, 28, 33, 31);
-        titleBar = new NativeTitleBar(this, C<Border>("TitleBar"), new Thickness(16, 0, 12, 0),
-            new TitleBarColors(captionBackground, ColorHelper.FromArgb(255, 237, 240, 233),
-                captionBackground, ColorHelper.FromArgb(255, 172, 184, 174)));
+        titleBar = new NativeTitleBar(this, C<Border>("TitleBar"), new Thickness(16, 0, 12, 0));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1120, 800));
 
         // Integration point: updater owns its native view and transport, never auth.
         updatesPanel = new WindowsUpdatesPanel();
         updatesPanel.UpdateAvailabilityChanged += RenderSettingsButton;
         C<ContentControl>("SettingsHost").Content = updatesPanel.View;
+        InitializeAppearance();
         WireFfmpegSettings();
         InitializeStartupQuality();
         if (compareWatchLookups)
@@ -220,6 +217,7 @@ internal sealed partial class MainWindow : Window
             ffmpegLifetime.Cancel();
             portableFfmpeg.Dispose();
             ffmpegLifetime.Dispose();
+            DisposeAppearance();
             titleBar.Dispose();
             search.Dispose();
 
@@ -546,7 +544,7 @@ internal sealed partial class MainWindow : Window
         {
             var art = new Grid { Width = 28, Height = 28, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
             AutomationProperties.SetAccessibilityView(art, AccessibilityView.Raw);
-            art.Children.Add(new Ellipse { Fill = new SolidColorBrush(ColorHelper.FromArgb(255, 74, 93, 78)) });
+            art.Children.Add(new Ellipse { Fill = cardLine });
             art.Children.Add(new FontIcon { Glyph = "\uE77B", FontSize = 14 });
             photo = new Ellipse();
             art.Children.Add(photo);
@@ -557,7 +555,7 @@ internal sealed partial class MainWindow : Window
         host.Children.Add(new Border
         {
             Child = row, Padding = new Thickness(9, 5, 9, 5), MinHeight = 38, CornerRadius = new CornerRadius(6),
-            Background = hasNewVideos ? new SolidColorBrush(ColorHelper.FromArgb(255, 58, 80, 63)) : null
+            Background = hasNewVideos ? cardRaised : null
         });
         AutomationProperties.SetName(container, hasNewVideos ? $"{name}, new videos" : name);
         args.Handled = true;

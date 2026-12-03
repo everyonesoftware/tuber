@@ -100,7 +100,7 @@ internal sealed partial class SessionController
         }
         catch (Exception error) when (IsIdentityStorageFailure(error))
         {
-            throw new YouTubeException("saved_lists_account", "YourTube could not access the selected account.");
+            throw new YouTubeException("saved_lists_account", "Tuber could not access the selected account.");
         }
         finally { if (entered) savedListGate.Release(); }
     }

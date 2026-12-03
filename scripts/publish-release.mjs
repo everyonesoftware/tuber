@@ -56,7 +56,7 @@ try {
  if(commits.length) sections.push(`## Commits\n${commits.map(commit=>`- ${commit.sha.slice(0,7)} ${escape(commit.subject)}`).join('\n')}`);
  const releaseNotes=sections.join('\n\n');
  const notes=withDownloadTable(Buffer.byteLength(releaseNotes)<=32_000 ? releaseNotes : 'See the in-app changelog for the complete history.',manifest,android);
- gh('release','create',manifest.tag,'--repo',repository,'--target',manifest.sourceSha,'--title',`YourTube ${manifest.version}`,'--notes',notes,'--draft',...files);
+ gh('release','create',manifest.tag,'--repo',repository,'--target',manifest.sourceSha,'--title',`Tuber ${manifest.version}`,'--notes',notes,'--draft',...files);
  // Verify remote bytes before making the draft public.
  const verify=mkdtempSync(join(tmpdir(),'yourtube-publish-'));
  try {

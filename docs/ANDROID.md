@@ -1,6 +1,8 @@
-# YourTube for Android phones
+# Tuber for Android phones
 
 The Android phone source includes native playback for files selected in Android's file picker, without broad storage permission. It also includes experimental browser-based YouTube sign-in, identity selection, and read-only History for the selected identity. See [Android sign-in acceptance](ANDROID-SIGN-IN.md) for account-owner testing. These are source capabilities, not a claim about an installed or published Android version.
+
+Open **Settings → Appearance theme** from Welcome, History, or the local player. **Root Cellar** is the default and **Ember Yam** is the alternate. Changes apply immediately without restarting the activity or replacing playback, account, or History state. The choice is stored on the phone, independently of sign-in. The Android launcher uses the fixed Root Cellar mark; changing the in-app theme does not change the launcher icon. The name and artwork change, but the application ID, production signing identity, and existing account storage stay the same.
 
 ## Build and verify
 
@@ -13,7 +15,7 @@ adb -s <task-owned-serial> install -r apps/android/app/build/outputs/apk/android
 adb -s <task-owned-serial> shell am instrument -w -r com.everyonesoftware.yourtube.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Require a successful JUnit result, not only a zero `adb` exit code. The test APK packages the existing synthetic H.264/AAC DASH tracks; the application APK does not. The tests cover first rendered frame, selection of both tracks, clock advancement, paused seek and resume, plus player release on backgrounding and paused return at the checkpoint. They do not exercise a YouTube watch URL, physical speaker output, or activity recreation. A development APK is not the public release identity.
+Require a successful JUnit result, not only a zero `adb` exit code. The test APK packages the existing synthetic H.264/AAC DASH tracks; the application APK does not. Playback tests cover first rendered frame, selection of both tracks, clock advancement, paused seek and resume, plus player release on backgrounding and paused return at the checkpoint. Appearance tests check the launcher label, persistence across relaunch, and a live switch with the same advancing native player and the same signed-in History view. These fixtures do not authenticate a real YouTube account or prove a production-signed upgrade. A development APK is not the public release identity.
 
 ## Next acceptance gates
 

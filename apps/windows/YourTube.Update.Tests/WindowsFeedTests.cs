@@ -8,6 +8,28 @@ using Xunit;
 namespace YourTube.Update.Tests;
 public sealed class WindowsFeedTests
 {
+    [Theory]
+    [InlineData("yourtube")]
+    [InlineData("tuber")]
+    public async Task Uses_canonical_Tuber_inventory_and_ignores_branded_alias_for_updating(string slug)
+    {
+        const string tag = "v0.1.20";
+        const string legacyFeedPackage = "YourTubeWindows-0.1.20-win-x64-full.nupkg";
+        var downloader = new Downloader();
+        downloader.Pages[1] = [new { tag_name = tag, draft = false, prerelease = false,
+            assets = new[] { "releases.win-x64.json", legacyFeedPackage, "Tuber-0.1.20-win-x64-full.nupkg" }
+                .Select(name => new { name, browser_download_url = $"https://github.com/everyonesoftware/{slug}/releases/download/{tag}/{name}" }).ToArray() }];
+        var source = new WindowsGithubSource(downloader);
+        if (slug == "tuber")
+        {
+            var offer = Assert.Single((await source.GetReleaseFeed(NullVelopackLogger.Instance, "YourTubeWindows", "win-x64")).Assets);
+            Assert.Equal(legacyFeedPackage, offer.FileName);
+        }
+        else
+            await Assert.ThrowsAsync<InvalidDataException>(() => source.GetReleaseFeed(NullVelopackLogger.Instance, "YourTubeWindows", "win-x64"));
+        Assert.Equal("https://api.github.com/repos/everyonesoftware/tuber/releases?per_page=100&page=1", downloader.Requests[0]);
+    }
+
     [Fact]
     public async Task Finds_numeric_highest_stable_windows_feed_beyond_first_page()
     {

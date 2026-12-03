@@ -5,10 +5,8 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
+import android.graphics.Typeface;
 import android.os.PersistableBundle;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -34,26 +32,31 @@ import android.widget.TextView;
 import androidx.core.view.ViewCompat;
 import java.net.URI;
 import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 
 /** The native welcome, external-browser handoff, and identity/History screens. */
 final class SignInScreen {
-    private static final int TEXT = 0xffedf3ea, MUTED = 0xffc2cec3, SAGE = 0xffc0e3b2;
+    private static final ToIntFunction<PhoneTheme.Palette> TEXT = p -> p.text;
+    private static final ToIntFunction<PhoneTheme.Palette> MUTED = p -> p.muted;
+    private static final ToIntFunction<PhoneTheme.Palette> ACCENT = p -> p.accent;
     private final Context context;
     private final ScrollView scroll;
     private final LinearLayout content;
     private final SignInModel model;
     private final Consumer<URI> launchBrowser;
     private final Runnable local;
+    private final PhoneTheme theme;
     private TextView browserError;
     private YouTubeAuth.Identity renderedHistory;
 
-    SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser, Runnable local) {
+    SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser, Runnable local, PhoneTheme theme) {
         context = activity;
         scroll = activity.findViewById(R.id.account_scroll);
         content = activity.findViewById(R.id.account_content);
         this.model = model;
         this.launchBrowser = launchBrowser;
         this.local = local;
+        this.theme = theme;
     }
 
     void render() {
@@ -120,7 +123,7 @@ final class SignInScreen {
             case HISTORY -> {
                 eyebrow(R.string.auth_history_scope);
                 heading(R.string.auth_history);
-                text(model.selected.name(), 16, SAGE, true);
+                text(model.selected.name(), 16, ACCENT, true);
                 if (model.canSwitchIdentity()) {
                     inlineAction("switch", R.string.auth_switch, model::switchIdentity);
                 }
@@ -176,8 +179,12 @@ final class SignInScreen {
         search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         search.setSaveEnabled(false);
         search.setFilters(new InputFilter[] {new InputFilter.LengthFilter(256)});
-        search.setTextColor(TEXT);
-        search.setHintTextColor(MUTED);
+        theme.bind(search, p -> {
+            search.setTextColor(p.text);
+            search.setHintTextColor(p.muted);
+            search.setBackgroundTintList(ColorStateList.valueOf(p.accent));
+            search.setHighlightColor(p.selected);
+        });
         search.setHint(R.string.auth_history_search);
         search.setText(model.historyQuery);
         search.setSelection(search.length());
@@ -217,7 +224,7 @@ final class SignInScreen {
                 button.setContentDescription(context.getString(R.string.auth_history_open_video, video.title()));
                 if (video.channel() != null && !video.channel().trim().isEmpty()) text(row, video.channel(), 14, MUTED, false);
                 if (video.percentWatched() != null) {
-                    text(row, context.getString(R.string.auth_percent, video.percentWatched()), 13, SAGE, false);
+                    text(row, context.getString(R.string.auth_percent, video.percentWatched()), 13, ACCENT, false);
                 }
             }
         };
@@ -266,7 +273,10 @@ final class SignInScreen {
         code.setTag("connectCode");
         code.setText(authorization.userCode());
         code.setTextSize(27);
-        code.setTextColor(SAGE);
+        theme.bind(code, p -> {
+            code.setTextColor(p.accent);
+            code.setHighlightColor(p.selected);
+        });
         code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         code.setGravity(Gravity.CENTER);
         code.setPadding(dp(52), dp(14), dp(52), dp(14));
@@ -292,9 +302,10 @@ final class SignInScreen {
         });
         code.setContentDescription(context.getString(R.string.auth_code_label) + ": " + authorization.userCode());
         var box = new FrameLayout(context);
-        box.setBackground(shape(0xff243025, 0xff526652));
+        theme.bind(box, p -> box.setBackground(PhoneTheme.shape(box, p.surface, p.border, 1)));
         box.addView(code, new FrameLayout.LayoutParams(-1, -2));
         var copy = new ConnectCodeCopyButton(context);
+        theme.bind(copy, copy::applyPalette);
         var target = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END | Gravity.CENTER_VERTICAL);
         target.setMarginEnd(dp(4));
         box.addView(copy, target);
@@ -353,7 +364,7 @@ final class SignInScreen {
     }
 
     private void eyebrow(int value) {
-        TextView label = text(context.getString(value), 12, SAGE, true);
+        TextView label = text(context.getString(value), 12, ACCENT, true);
         label.setLetterSpacing(.12f);
         label.setAllCaps(true);
     }
@@ -364,15 +375,15 @@ final class SignInScreen {
 
     private TextView body(int value) { return text(context.getString(value), 16, MUTED, false); }
 
-    private TextView text(String value, int sp, int color, boolean bold) {
+    private TextView text(String value, int sp, ToIntFunction<PhoneTheme.Palette> color, boolean bold) {
         return text(content, value, sp, color, bold);
     }
 
-    private TextView text(LinearLayout group, String value, int sp, int color, boolean bold) {
+    private TextView text(LinearLayout group, String value, int sp, ToIntFunction<PhoneTheme.Palette> color, boolean bold) {
         TextView view = new TextView(context);
         view.setText(value);
         view.setTextSize(sp);
-        view.setTextColor(color);
+        theme.bind(view, p -> view.setTextColor(color.applyAsInt(p)));
         if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         group.addView(view, params(dp(10)));
         return view;
@@ -380,7 +391,7 @@ final class SignInScreen {
 
     private void progress(int label) {
         ProgressBar indicator = new ProgressBar(context);
-        indicator.setIndeterminateTintList(ColorStateList.valueOf(SAGE));
+        theme.bind(indicator, p -> indicator.setIndeterminateTintList(ColorStateList.valueOf(p.accent)));
         indicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(24), dp(24));
         size.bottomMargin = dp(10);
@@ -411,21 +422,10 @@ final class SignInScreen {
         button.setMinimumHeight(dp(48));
         button.setPadding(dp(12), dp(6), dp(12), dp(6));
         button.setGravity(Gravity.CENTER_VERTICAL | (alignStart ? Gravity.START : Gravity.CENTER_HORIZONTAL));
-        button.setTextColor(primary ? 0xff20351c : TEXT);
-        int fill = primary ? SAGE : 0xff202820;
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(primary ? 0x3020351c : 0x60cee3c4),
-                shape(fill, primary ? SAGE : 0xff536354), null));
+        theme.bind(button, p -> PhoneTheme.styleAction(button, p, primary));
         button.setOnClickListener(v -> { if (button.isShown()) press.run(); });
         group.addView(button, params(dp(8)));
         return button;
-    }
-
-    private GradientDrawable shape(int fill, int edge) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(fill);
-        shape.setCornerRadius(dp(12));
-        shape.setStroke(dp(1), edge);
-        return shape;
     }
 
     private static LinearLayout.LayoutParams params(int bottom) {

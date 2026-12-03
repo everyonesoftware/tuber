@@ -1,28 +1,61 @@
-<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="Shell" RequestedTheme="Dark" Background="#1c211f">
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="Shell" RequestedTheme="Dark">
   <Grid.Resources>
     <ResourceDictionary>
     <ResourceDictionary.ThemeDictionaries>
       <ResourceDictionary x:Key="Default">
-        <SolidColorBrush x:Key="PlayerAccountAccentBrush" Color="#c0d7ae"/>
-        <SolidColorBrush x:Key="PlayerAccountCheckBrush" Color="#182016"/>
+        <SolidColorBrush x:Key="TuberSurface" Color="#22291f"/>
+        <SolidColorBrush x:Key="TuberRaised" Color="#2b3528"/>
+        <SolidColorBrush x:Key="TuberLine" Color="#465342"/>
+        <SolidColorBrush x:Key="TuberSelected" Color="#3b4c33"/>
+        <SolidColorBrush x:Key="TuberAccent" Color="#c8df9f"/>
+        <SolidColorBrush x:Key="TuberText" Color="#f2f1e4"/>
+        <SolidColorBrush x:Key="TuberMuted" Color="#c5cbba"/>
+        <SolidColorBrush x:Key="TuberOnAccent" Color="#22291f"/>
+        <SolidColorBrush x:Key="PlayerAccountAccentBrush" Color="#c8df9f"/>
+        <SolidColorBrush x:Key="PlayerAccountCheckBrush" Color="#22291f"/>
+        <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#c8df9f"/>
+        <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#bed593"/>
+        <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#aec383"/>
+        <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#c8df9f"/>
+        <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#22291f"/>
+        <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#22291f"/>
+        <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#2b3528"/>
+        <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#465342"/>
+        <SolidColorBrush x:Key="SolidBackgroundFillColorBaseBrush" Color="#22291f"/>
+        <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#465342"/>
       </ResourceDictionary>
       <ResourceDictionary x:Key="HighContrast">
+        <SolidColorBrush x:Key="TuberSurface" Color="{ThemeResource SystemColorWindowColor}"/>
+        <SolidColorBrush x:Key="TuberRaised" Color="{ThemeResource SystemColorWindowColor}"/>
+        <SolidColorBrush x:Key="TuberLine" Color="{ThemeResource SystemColorWindowTextColor}"/>
+        <SolidColorBrush x:Key="TuberSelected" Color="{ThemeResource SystemColorWindowColor}"/>
+        <SolidColorBrush x:Key="TuberAccent" Color="{ThemeResource SystemColorHighlightColor}"/>
+        <SolidColorBrush x:Key="TuberText" Color="{ThemeResource SystemColorWindowTextColor}"/>
+        <SolidColorBrush x:Key="TuberMuted" Color="{ThemeResource SystemColorWindowTextColor}"/>
+        <SolidColorBrush x:Key="TuberOnAccent" Color="{ThemeResource SystemColorHighlightTextColor}"/>
         <SolidColorBrush x:Key="PlayerAccountAccentBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
         <SolidColorBrush x:Key="PlayerAccountCheckBrush" Color="{ThemeResource SystemColorHighlightTextColor}"/>
+        <!-- Match the WinUI high-contrast roles for each overridden native resource. -->
+        <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+        <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+        <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+        <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+        <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+        <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+        <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+        <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+        <SolidColorBrush x:Key="SolidBackgroundFillColorBaseBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+        <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
       </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
-    <SolidColorBrush x:Key="Muted" Color="#acb8ae"/>
-    <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#c0d7ae"/>
-    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#adc49b"/>
-    <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#96ad85"/>
-    <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#c0d7ae"/>
-    <Style TargetType="TextBlock"><Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="Foreground" Value="#edf0e9"/></Style>
+
+    <Style TargetType="TextBlock"><Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="Foreground" Value="{ThemeResource TuberText}"/></Style>
     <Style TargetType="Button"><Setter Property="CornerRadius" Value="5"/></Style>
     <Style x:Key="DownloadPrimaryAction" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}"><Setter Property="CornerRadius" Value="5"/></Style>
     <Style x:Key="ChannelSubscribeAction" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}"><Setter Property="CornerRadius" Value="5"/></Style>
 
     <Style x:Key="DownloadFormatsPresenter" TargetType="FlyoutPresenter">
-      <Setter Property="Background" Value="#242b26"/><Setter Property="BorderBrush" Value="#536358"/>
+      <Setter Property="Background" Value="{ThemeResource TuberRaised}"/><Setter Property="BorderBrush" Value="{ThemeResource TuberLine}"/>
       <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="9"/>
       <Setter Property="Padding" Value="8"/><Setter Property="TabNavigation" Value="Cycle"/>
       <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled"/>
@@ -78,7 +111,7 @@
             <TextBox x:Name="ShareUrl" IsReadOnly="True" TextWrapping="Wrap" Padding="9,7,44,7" AutomationProperties.Name="YouTube link"/>
             <Button x:Name="ShareCopy" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0" Padding="6,3" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Copy URL" AutomationProperties.Name="Copy link"><FontIcon Glyph="&#xE8C8;" FontSize="16"/></Button>
           </Grid>
-          <Border Height="1" Background="#536358" Margin="0,4,0,0"/>
+          <Border Height="1" Background="{ThemeResource TuberLine}" Margin="0,4,0,0"/>
           <Grid ColumnSpacing="6">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <CheckBox x:Name="ShareIncludePosition" Content="Include playback position"/>
@@ -89,9 +122,7 @@
         </StackPanel>
       </ScrollViewer>
     </DataTemplate>
-    <Style x:Key="AccountSwitcherPresenter" TargetType="FlyoutPresenter" BasedOn="{StaticResource DownloadFormatsPresenter}">
-      <Setter Property="Background" Value="#252d27"/><Setter Property="BorderBrush" Value="#4d5b50"/>
-    </Style>
+    <Style x:Key="AccountSwitcherPresenter" TargetType="FlyoutPresenter" BasedOn="{StaticResource DownloadFormatsPresenter}"/>
     <Style x:Key="RailLabel" TargetType="TextBlock"><Setter Property="FontFamily" Value="Segoe UI"/></Style>
     <Style x:Key="RailButton" TargetType="Button">
       <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
@@ -148,18 +179,17 @@
     </ResourceDictionary>
   </Grid.Resources>
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <Border Grid.RowSpan="2" Background="{ThemeResource TuberSurface}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
   <Border x:Name="TitleBar" Grid.Row="0" Height="40" Background="Transparent" Padding="16,0,150,0">
     <StackPanel x:Name="AppBrand" Orientation="Horizontal" Spacing="9" HorizontalAlignment="Left" VerticalAlignment="Center">
-      <Border Width="27" Height="26" CornerRadius="6" Background="#c0d7ae">
-        <FontIcon Glyph="&#xE768;" FontSize="12" Foreground="#172019" AutomationProperties.AccessibilityView="Raw"/>
-      </Border>
-      <TextBlock Text="YourTube" FontWeight="Bold" VerticalAlignment="Center"/>
+      <Image x:Name="BrandIcon" Width="24" Height="24" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+      <TextBlock Text="Tuber" FontWeight="Bold" VerticalAlignment="Center"/>
     </StackPanel>
   </Border>
   <Grid x:Name="BrowseAndSettings" Grid.Row="1">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Border x:Name="NavigationRail" Grid.Row="1" Width="166" Padding="11,16,11,8" BorderBrush="#36413a" BorderThickness="0,0,1,0">
+    <Border x:Name="NavigationRail" Grid.Row="1" Width="166" Padding="11,16,11,8" Background="{ThemeResource TuberRaised}" BorderBrush="{ThemeResource TuberLine}" BorderThickness="0,0,1,0">
       <Grid>
         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -186,9 +216,9 @@
       <Button x:Name="AccountButton" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,5,0,0" Padding="6,3" MinHeight="34" Background="Transparent" BorderThickness="0" Visibility="Collapsed" AutomationProperties.Name="YouTube account">
         <Grid ColumnSpacing="7">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Border Width="26" Height="26" CornerRadius="13" Background="#c0d7ae" AutomationProperties.AccessibilityView="Raw">
+          <Border Width="26" Height="26" CornerRadius="13" Background="{ThemeResource TuberAccent}" AutomationProperties.AccessibilityView="Raw">
             <Grid>
-              <TextBlock x:Name="AccountInitial" Text="?" Foreground="#172019" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <TextBlock x:Name="AccountInitial" Text="?" Foreground="{ThemeResource TuberOnAccent}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               <Ellipse x:Name="AccountAvatar" Width="26" Height="26" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
             </Grid>
           </Border>
@@ -216,7 +246,7 @@
         <StackPanel Padding="0,0,8,24" Spacing="14">
           <StackPanel Spacing="4">
             <TextBlock x:Name="DownloadsHeading" Text="Downloads" FontSize="29" FontWeight="Bold" AutomationProperties.HeadingLevel="Level1"/>
-            <TextBlock x:Name="DownloadsSummary" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="DownloadsSummary" Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap"/>
           </StackPanel>
           <StackPanel x:Name="DownloadActiveGroup" Spacing="7" Visibility="Collapsed">
             <TextBlock Text="In progress  ·  1" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
@@ -234,7 +264,7 @@
             <StackPanel Spacing="6">
               <FontIcon Glyph="&#xE896;" FontSize="26" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
               <TextBlock Text="No downloads yet" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
-              <TextBlock Text="Open a video and choose the download arrow in the player." Foreground="{StaticResource Muted}" TextWrapping="Wrap" TextAlignment="Center"/>
+              <TextBlock Text="Open a video and choose the download arrow in the player." Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap" TextAlignment="Center"/>
             </StackPanel>
           </Border>
           <TextBlock x:Name="DownloadsFeedback" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
@@ -250,7 +280,7 @@
           <StackPanel Spacing="2">
             <Button x:Name="SavedListsBackButton" Content="Back to playlists" Margin="0,0,0,4" Visibility="Collapsed"/>
             <TextBlock x:Name="ViewHeading" Text="History" FontSize="22" FontWeight="Bold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
-            <TextBlock x:Name="VideosStatusText" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="VideosStatusText" Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap"/>
           </StackPanel>
           <Grid x:Name="BrowseSearch" Grid.Column="1" Width="430" HorizontalAlignment="Left" VerticalAlignment="Center" ColumnSpacing="6" Visibility="Collapsed">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -263,7 +293,7 @@
         <Grid x:Name="FeedStatus" Grid.Row="1" ColumnSpacing="8" Visibility="Collapsed">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <ProgressRing x:Name="FeedBusyRing" Width="16" Height="16" Visibility="Collapsed"/>
-          <TextBlock x:Name="FeedStatusText" Grid.Column="1" Foreground="{StaticResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+          <TextBlock x:Name="FeedStatusText" Grid.Column="1" Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
           <Button x:Name="FeedCancelButton" Grid.Column="2" Content="Cancel" Visibility="Collapsed" AutomationProperties.Name="Cancel and clear session"/>
         </Grid>
         <Grid x:Name="LibraryFeeds" Grid.Row="2">
@@ -300,7 +330,7 @@
         </ScrollView>
         <Grid x:Name="SearchResultsPanel" Grid.Column="1" RowSpacing="8" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock x:Name="SearchResultsStatus" TextWrapping="Wrap" Foreground="{StaticResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+          <TextBlock x:Name="SearchResultsStatus" TextWrapping="Wrap" Foreground="{ThemeResource TuberMuted}" AutomationProperties.LiveSetting="Polite"/>
           <GridView x:Name="SearchResultsList" Grid.Row="1" Padding="0,0,8,0" ItemTemplate="{StaticResource LibraryCardTemplate}" ItemContainerStyle="{StaticResource LibraryCardContainer}" IsItemClickEnabled="True" SelectionMode="None" ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Search results">
             <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" ItemWidth="230" ItemHeight="212"/></ItemsPanelTemplate></GridView.ItemsPanel>
           </GridView>
@@ -311,21 +341,33 @@
     <ScrollViewer x:Name="SignInPanel" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
       <StackPanel MaxWidth="620" HorizontalAlignment="Left" Spacing="18" Margin="0,20,0,20">
         <TextBlock Text="Your account. Your history." FontSize="24" FontWeight="SemiBold"/>
-        <TextBlock Text="Authorize YourTube using a device code. Your password stays with Google; no sign-in page is embedded here. A refresh token is stored in Windows Credential Manager." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
-        <TextBlock Text="Experimental, unsupported YouTube TV integration. Google may reject activation or limit account access." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+        <TextBlock Text="Authorize Tuber using a device code. Your password stays with Google; no sign-in page is embedded here. A refresh token is stored in Windows Credential Manager." TextWrapping="Wrap" Foreground="{ThemeResource TuberMuted}"/>
+        <TextBlock Text="Experimental, unsupported YouTube TV integration. Google may reject activation or limit account access." TextWrapping="Wrap" Foreground="{ThemeResource TuberMuted}"/>
         <StackPanel Orientation="Horizontal" Spacing="12"><Button x:Name="SignInButton" Content="Sign in with device code"/><Button x:Name="RestoreButton" Content="Retry saved login"/></StackPanel>
       </StackPanel>
     </ScrollViewer>
     <StackPanel x:Name="DevicePanel" Grid.Row="1" MaxWidth="620" HorizontalAlignment="Left" VerticalAlignment="Center" Spacing="16" Visibility="Collapsed">
-      <TextBlock Text="Activate YourTube" FontSize="24" FontWeight="SemiBold"/>
-      <TextBlock Text="Open Google's activation page and enter the code below. Authorization completes here automatically; the browser only opens when you choose the button." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+      <TextBlock Text="Activate Tuber" FontSize="24" FontWeight="SemiBold"/>
+      <TextBlock Text="Open Google's activation page and enter the code below. Authorization completes here automatically; the browser only opens when you choose the button." TextWrapping="Wrap" Foreground="{ThemeResource TuberMuted}"/>
       <TextBlock x:Name="DeviceCode" FontFamily="Consolas" FontSize="36" IsTextSelectionEnabled="True" AutomationProperties.Name="Device activation code"/>
-      <TextBlock x:Name="ExpiryText" Foreground="{StaticResource Muted}"/>
+      <TextBlock x:Name="ExpiryText" Foreground="{ThemeResource TuberMuted}"/>
       <Button x:Name="OpenActivationButton" Content="Open activation page in browser" IsEnabled="False"/>
     </StackPanel>
     <ScrollViewer x:Name="SettingsPanel" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
       <StackPanel Spacing="20">
         <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold"/>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="760"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Border Padding="16" CornerRadius="8" BorderThickness="1" Background="{ThemeResource TuberRaised}" BorderBrush="{ThemeResource TuberLine}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Appearance" FontSize="18" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+              <ComboBox x:Name="AppearanceTheme" Header="Theme" MinWidth="180">
+                <ComboBoxItem Content="Root Cellar"/><ComboBoxItem Content="Ember Yam"/>
+              </ComboBox>
+              <TextBlock x:Name="AppearanceStatus" Visibility="Collapsed" Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+          </Border>
+        </Grid>
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="760"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <ContentControl x:Name="SettingsHost" HorizontalContentAlignment="Stretch" IsTabStop="False"/>
@@ -336,25 +378,25 @@
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
           <StackPanel Spacing="14">
             <StackPanel Orientation="Horizontal" Spacing="11">
-              <Border Width="36" Height="36" CornerRadius="6" Background="#364337">
-                <FontIcon Glyph="&#xE756;" FontSize="18" Foreground="#c0d7ae" AutomationProperties.AccessibilityView="Raw"/>
+              <Border Width="36" Height="36" CornerRadius="6" Background="{ThemeResource TuberSelected}">
+                <FontIcon Glyph="&#xE756;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
               </Border>
               <StackPanel>
                 <TextBlock Text="FFmpeg" FontSize="18" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
-                <TextBlock Text="Portable copy used by YourTube for media exports." Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                <TextBlock Text="Portable copy used by Tuber for media exports." Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap"/>
               </StackPanel>
             </StackPanel>
             <Grid x:Name="FfmpegFacts" ColumnSpacing="12" RowSpacing="8">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="FfmpegVersionColumn" Width="Auto"/></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <StackPanel Spacing="4">
-                <TextBlock x:Name="FfmpegPathLabel" Text="Executable path" Foreground="{StaticResource Muted}" FontSize="12"/>
+                <TextBlock x:Name="FfmpegPathLabel" Text="Executable path" Foreground="{ThemeResource TuberMuted}" FontSize="12"/>
                 <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="9,7">
                   <TextBlock x:Name="FfmpegExecutable" Text="Looking for FFmpeg…" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LabeledBy="{Binding ElementName=FfmpegPathLabel}"/>
                 </Border>
               </StackPanel>
               <StackPanel x:Name="FfmpegVersionFact" Grid.Column="1" Spacing="4" Visibility="Collapsed">
-                <TextBlock x:Name="FfmpegVersionLabel" Text="Installed version" Foreground="{StaticResource Muted}" FontSize="12"/>
+                <TextBlock x:Name="FfmpegVersionLabel" Text="Installed version" Foreground="{ThemeResource TuberMuted}" FontSize="12"/>
                 <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="9,7">
                   <TextBlock x:Name="FfmpegVersion" FontFamily="Consolas" AutomationProperties.LabeledBy="{Binding ElementName=FfmpegVersionLabel}"/>
                 </Border>
@@ -369,7 +411,7 @@
                   <FontIcon x:Name="FfmpegStatusIcon" Glyph="&#xE946;" FontSize="15" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Top" Margin="0,2,0,0" AutomationProperties.AccessibilityView="Raw"/>
                   <StackPanel Grid.Column="1" Spacing="2">
                     <TextBlock x:Name="FfmpegStatus" Text="Looking for FFmpeg…" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock x:Name="FfmpegDetail" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="FfmpegDetail" Foreground="{ThemeResource TuberMuted}" FontSize="12" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Grid>
                 <StackPanel x:Name="FfmpegActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -379,7 +421,7 @@
               </Grid>
             </Border>
             <StackPanel x:Name="FfmpegProgressArea" Spacing="5" Visibility="Collapsed">
-              <TextBlock x:Name="FfmpegProgressText" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+              <TextBlock x:Name="FfmpegProgressText" FontSize="12" Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
               <ProgressBar x:Name="FfmpegProgress" AutomationProperties.Name="FFmpeg download progress"/>
             </StackPanel>
           </StackPanel>
@@ -388,11 +430,11 @@
         <StackPanel Spacing="8">
           <TextBlock Text="Playback" FontSize="18" FontWeight="SemiBold"/>
           <ComboBox x:Name="StartupQualityChooser" Header="Auto startup quality" MinWidth="180"/>
-          <TextBlock Text="Preferred starting quality for Auto. Playback can still adjust to your connection." Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+          <TextBlock Text="Preferred starting quality for Auto. Playback can still adjust to your connection." Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap"/>
           <TextBlock x:Name="StartupQualityStatus" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
           <ToggleSwitch x:Name="WatchHistorySync" Header="Update YouTube History" IsOn="True"/>
-          <TextBlock x:Name="WatchHistoryHelp" Text="On each time the app opens. Reports playback starts and watched progress to the selected YouTube account. YouTube decides what appears in History." Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
-          <TextBlock x:Name="WatchHistoryStatus" Foreground="{StaticResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+          <TextBlock x:Name="WatchHistoryHelp" Text="On each time the app opens. Reports playback starts and watched progress to the selected YouTube account. YouTube decides what appears in History." Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap"/>
+          <TextBlock x:Name="WatchHistoryStatus" Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
       </StackPanel>
     </ScrollViewer>
@@ -425,11 +467,11 @@
               <ResourceDictionary>
                 <ResourceDictionary.ThemeDictionaries>
                   <ResourceDictionary x:Key="Default">
-                    <SolidColorBrush x:Key="SliderTrackFill" Color="#54604f"/>
-                    <SolidColorBrush x:Key="SliderTrackValueFill" Color="#c0d7ae"/>
-                    <SolidColorBrush x:Key="SliderThumbBackground" Color="#c0d7ae"/>
-                    <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="#474c47"/>
-                    <SolidColorBrush x:Key="SliderThumbBorderBrush" Color="#686e68"/>
+                    <SolidColorBrush x:Key="SliderTrackFill" Color="#667260"/>
+                    <SolidColorBrush x:Key="SliderTrackValueFill" Color="#c8df9f"/>
+                    <SolidColorBrush x:Key="SliderThumbBackground" Color="#c8df9f"/>
+                    <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="#465342"/>
+                    <SolidColorBrush x:Key="SliderThumbBorderBrush" Color="#667260"/>
                   </ResourceDictionary>
                   <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="SliderTrackFill" Color="{ThemeResource SystemColorButtonTextColor}"/>
@@ -484,7 +526,7 @@
               </ResourceDictionary>
             </StackPanel.Resources>
             <StackPanel.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#E6000000" Offset="0.55"/><GradientStop Color="#F5000000" Offset="1"/></LinearGradientBrush></StackPanel.Background>
-            <TextBlock x:Name="PlayerQualityStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
+            <TextBlock x:Name="PlayerQualityStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TuberMuted}" Visibility="Collapsed"/>
             <TextBlock x:Name="PlayerVideoAccountStatus" TextWrapping="Wrap" HorizontalAlignment="Right" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
             <StackPanel x:Name="PlayerDownloadFeedback" Visibility="Collapsed" Spacing="3">
               <Grid ColumnSpacing="8">
@@ -617,9 +659,9 @@
         <TextBlock x:Name="PlayerTitle" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap"/>
         <Grid ColumnSpacing="10">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock x:Name="PlayerAuthor" Foreground="#c0d7ae" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          <TextBlock x:Name="PlayerAuthor" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
           <Button x:Name="PlayerChannelButton" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="0,6" Visibility="Collapsed">
-            <TextBlock x:Name="PlayerChannelName" Foreground="#c0d7ae" TextWrapping="Wrap" FontWeight="SemiBold"/>
+            <TextBlock x:Name="PlayerChannelName" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="Wrap" FontWeight="SemiBold"/>
           </Button>
           <Button x:Name="PlayerSubscriptionButton" Grid.Column="1" Visibility="Collapsed" MinHeight="36"/>
         </Grid>
@@ -651,7 +693,7 @@
         <TextBlock x:Name="ChannelSubscriptionStatus" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
         <Button x:Name="ChannelSubscriptionDismiss" Grid.Column="1" Content="×" AutomationProperties.Name="Dismiss subscription notification"/>
       </Grid>
-      <TextBlock x:Name="ChannelOriginVideo" TextWrapping="Wrap" Foreground="#c0d7ae"/>
+      <TextBlock x:Name="ChannelOriginVideo" TextWrapping="Wrap" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
     </StackPanel>
   </ScrollViewer>
 </Grid>

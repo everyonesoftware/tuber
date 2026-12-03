@@ -3,8 +3,11 @@ package com.everyonesoftware.yourtube;
 import static org.junit.Assert.*;
 
 import android.content.Context;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.SystemClock;
+import android.view.View;
+import android.widget.RadioButton;
 import androidx.lifecycle.Lifecycle;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -26,6 +29,48 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class PlaybackTest {
+    @Test public void liveThemeSwitchWhilePlayingKeepsActivityAndAdvancingPlayer() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Player[] owner = {null};
+            MainActivity[] initial = {null};
+            long[] position = {0};
+            scenario.onActivity(activity -> activity.openSource(fixture(), true));
+            await(scenario, player -> player.isPlaying() && player.getCurrentPosition() > 700, "before theme switch");
+            scenario.onActivity(activity -> {
+                initial[0] = activity;
+                owner[0] = stage(activity).getPlayer();
+                position[0] = owner[0].getCurrentPosition();
+                chooseTheme(activity, "ember-yam");
+                assertEquals(0xff251e25, background(activity));
+                activity.getOnBackPressedDispatcher().onBackPressed();
+                assertTrue("Back returns to local playback", stage(activity).isShown());
+            });
+            await(scenario, player -> player == owner[0] && player.isPlaying()
+                    && player.getCurrentPosition() > position[0] + 400, "after theme switch");
+            scenario.onActivity(activity -> {
+                assertSame(initial[0], activity);
+                chooseTheme(activity, "root-cellar");
+                assertEquals(0xff22291f, background(activity));
+            });
+        }
+    }
+
+    static void chooseTheme(MainActivity activity, String key) {
+        View settings = activity.findViewById(android.R.id.content).findViewWithTag("settings");
+        assertNotNull("Settings must be available on this screen", settings);
+        assertTrue(settings.isShown());
+        settings.performClick();
+        RadioButton option = activity.findViewById(android.R.id.content).findViewWithTag(key);
+        assertNotNull("Theme option " + key, option);
+        assertTrue(option.isShown());
+        option.performClick();
+        assertTrue(option.isChecked());
+    }
+
+    static int background(MainActivity activity) {
+        return ((ColorDrawable) activity.findViewById(R.id.root).getBackground()).getColor();
+    }
+
     @Test public void nativeStageRendersDashAndSeeksWhilePaused() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             AtomicBoolean firstFrame = new AtomicBoolean();

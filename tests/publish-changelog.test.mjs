@@ -9,7 +9,7 @@ import { sha256 } from '../scripts/release-tools.mjs';
 
 const publisher=fileURLToPath(new URL('../scripts/publish-release.mjs',import.meta.url));
 const manifestName='yourtube-windows.json';
-const repo='everyonesoftware/yourtube';
+const repo='everyonesoftware/tuber';
 const fixtureGh=`#!/usr/bin/env node
 const fs=require('node:fs'), p=require('node:path');
 const a=process.argv.slice(2), f=JSON.parse(fs.readFileSync(process.env.FIXTURE));

@@ -119,12 +119,12 @@ internal sealed partial class MainWindow
             var availableFormats = formats.Where(fileFormat => options.Any(option => option.Format == fileFormat)).ToArray();
             if (availableFormats.Length == 0) return;
             if (card.Children.Count > 1)
-                card.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 59, 69, 61)) });
+                card.Children.Add(new Border { Height = 1, Background = cardLine });
             var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            var icon = new FontIcon { Glyph = glyph, FontSize = 13, Foreground = (Brush)root.Resources["AccentFillColorDefaultBrush"] };
+            var icon = new FontIcon { Glyph = glyph, FontSize = 13, Foreground = cardAccent };
             AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
             header.Children.Add(icon);
-            var heading = new TextBlock { Text = label, FontSize = 12, Foreground = (Brush)root.Resources["Muted"],
+            var heading = new TextBlock { Text = label, FontSize = 12, Foreground = cardMuted,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
             AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
             header.Children.Add(heading);
@@ -393,7 +393,7 @@ internal sealed partial class MainWindow
         var safe = new string(title.Select(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format ||
             "<>:\"/\\|?*".Contains(c) ? ' ' : c).ToArray()).Trim(' ', '.');
         if (safe.Length > 120) safe = safe[..(char.IsHighSurrogate(safe[119]) ? 119 : 120)].TrimEnd(' ', '.');
-        return safe.Length == 0 ? "YourTube video" : "YourTube - " + safe;
+        return safe.Length == 0 ? "Tuber video" : "Tuber - " + safe;
     }
 
     private static string DownloadFormatLabel(MediaExportFormat format) => format switch
