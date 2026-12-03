@@ -5,140 +5,16 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: yourtube-main
-  cancel-in-progress: false
 jobs:
-  validate:
-    runs-on: ubuntu-latest
+  release:
+    if: github.repository == 'everyonesoftware/yourtube' && github.ref == 'refs/heads/main'
+    uses: everyonesoftware/workflows-common/.github/workflows/release-v1.yml@7d92d18fa25fb8130b2ab4772f05cc0a0ca1e4d2
     permissions:
-      contents: read
-      actions: read
-    outputs:
-      windows: ${{ steps.select.outputs.windows }}
-      android: ${{ steps.android.outputs.android }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - run: node --test tests/*.test.mjs
-      - id: select
-        run: node scripts/select-windows.mjs
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - id: android
-        run: node scripts/select-android.mjs
-        env:
-          GH_TOKEN: ${{ github.token }}
-  android:
-    needs: validate
-    if: github.repository == 'everyonesoftware/yourtube' && github.ref == 'refs/heads/main' && needs.validate.outputs.android == 'true'
-    uses: everyonesoftware/workflows-common/.github/workflows/build-android-v1.yml@df37f65a36289c97101bf31e06602deec683e54f
-    permissions:
-      contents: read
+      contents: write
     with:
-      build-script: scripts/build-android.sh
-      version: 0.1.${{ github.run_number }}
-      artifact-name: android-signed-${{ github.sha }}
-      artifact-path: artifacts/android-ci
-      signing-enabled: true
+      config: .github/release.json
     secrets:
       keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
       key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
-  windows:
-    needs: validate
-    if: needs.validate.outputs.windows == 'true'
-    runs-on: windows-2022
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - name: Test HTTP protocol, app state, and updater
-        shell: pwsh
-        run: |
-          ./scripts/test-packaging.ps1
-          dotnet test apps/windows/YourTube.Core.Tests/YourTube.Core.Tests.csproj -c Release
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test apps/windows/YourTube.Update.Tests/YourTube.Update.Tests.csproj -c Release
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test apps/windows/YourTube.Playback.Tests/YourTube.Playback.Tests.csproj -c Release
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project apps/windows/validation/YourTube.App.Validation.csproj -c Release
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --test apps/windows/YourTube.Update.Tests/panel-contracts.test.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Native self-contained publish and Velopack package
-        shell: pwsh
-        run: ./scripts/build-windows.ps1 -Version "0.1.${{ github.run_number }}" -SourceSha '${{ github.sha }}'
-      - name: Installed app native smoke and uninstall
-        shell: pwsh
-        timeout-minutes: 6
-        run: |
-          $releases = 'artifacts/windows/releases'
-          $manifest = Get-Content -LiteralPath (Join-Path $releases 'yourtube-windows.json') -Raw | ConvertFrom-Json
-          ./scripts/test-windows-native.ps1 -InstallerPath (Join-Path $releases $manifest.installer.name) -EvidenceDirectory artifacts/native-smoke
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows-native-evidence
-          path: artifacts/native-smoke
-          if-no-files-found: warn
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-release
-          path: artifacts/windows/releases
-          if-no-files-found: error
-  release:
-    needs: [validate, windows, android]
-    if: always() && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped') && (needs.android.result == 'success' || needs.android.result == 'skipped')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/download-artifact@v4
-        if: needs.android.result == 'success'
-        with:
-          name: android-signed-${{ github.sha }}
-          path: artifacts/android-release
-      - name: Set up Android publication verification
-        if: needs.android.result == 'success'
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
-      - name: Publish verified Android assets
-        if: needs.android.result == 'success'
-        run: node scripts/publish-android-release.mjs artifacts/android-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        if: needs.windows.result == 'success'
-        with:
-          name: windows-release
-          path: artifacts/release
-      - name: Publish verified Windows assets
-        if: needs.windows.result == 'success'
-        run: node scripts/publish-release.mjs artifacts/release
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - name: Refresh verified current downloads (also repairs docs-only runs)
-        run: node scripts/current-downloads.mjs --write
-        env:
-          GH_TOKEN: ${{ github.token }}

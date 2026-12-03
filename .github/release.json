@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "name": "YourTube",
+  "verify": "scripts/verify-release.sh",
+  "androidOnlyTagSuffix": "-android",
+  "platforms": {
+    "android": {
+      "label": "Android",
+      "script": "scripts/build-android.sh",
+      "path": "artifacts/android-ci",
+      "prepare": "scripts/prepare-android-release.mjs",
+      "baseline": "scripts/legacy-release-baseline.mjs",
+      "inputs": [
+        "apps/android/", "scripts/test-android-native.sh",
+        "apps/windows/YourTube.Playback.NativeValidation/Fixtures/manifest.mpd",
+        "apps/windows/YourTube.Playback.NativeValidation/Fixtures/audio.mp4",
+        "apps/windows/YourTube.Playback.NativeValidation/Fixtures/video.mp4"
+      ]
+    },
+    "windows": {
+      "label": "Windows x64",
+      "script": "scripts/build-windows-release.ps1",
+      "path": "artifacts/windows/releases",
+      "evidencePath": "artifacts/native-smoke",
+      "prepare": "scripts/prepare-windows-release.mjs",
+      "baseline": "scripts/legacy-release-baseline.mjs",
+      "inputs": [
+        "apps/windows/", "global.json", "scripts/build-windows.ps1",
+        "scripts/test-windows-native.ps1", "scripts/test-packaging.ps1", "scripts/generate-windows-icons.mjs"
+      ]
+    }
+  },
+  "ignoredInputs": [
+    ".github/workflows/ci.yml", ".github/release.json", ".github/workflows/live-playback.yml", ".github/workflows/windows-fixtures.yml",
+    "README.md", "AGENTS.md", "THIRD-PARTY-NOTICES.md", ".gitignore", "package.json", "package-lock.json",
+    "docs/", "mockups/", "tests/", "apps/web/", "apps/android-tv/",
+    "apps/windows/YourTube.Playback.NativeValidation/", "apps/windows/YourTube.Settings.NativeValidation/",
+    "scripts/test-windows-playback.ps1", "scripts/test-windows-settings.ps1", "scripts/verify-owner-playback.mjs", "scripts/verify-playback-proof.mjs",
+    "scripts/verify-release.sh", "scripts/build-windows-release.ps1", "scripts/prepare-android-release.mjs", "scripts/prepare-windows-release.mjs", "scripts/legacy-release-baseline.mjs",
+    "scripts/publish-android-release.mjs", "scripts/publish-release.mjs", "scripts/publication.mjs", "scripts/release-tools.mjs",
+    "scripts/select-android.mjs", "scripts/select-windows.mjs", "scripts/current-downloads.mjs", "scripts/download-table.mjs", "scripts/release-changelog.mjs"
+  ]
+}

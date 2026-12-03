@@ -105,7 +105,7 @@ function verifyRemoteBytes(assets,expected) {
  }
 }
 
-function stage(dir,workspace,sourceSha,run) {
+export function stageAndroid(dir,workspace,sourceSha,run) {
  const version=`0.1.${run}`, apk=`YourTube-${version}.apk`, checksum=apk+'.sha256';
  const limits=new Map([[apk,maxApkBytes],[checksum,1024],['build.json',4096]]);
  const names=lstatSync(dir).isDirectory()?readdirSync(dir):[];
@@ -142,7 +142,7 @@ function releaseNotes(body,version,apk,downloadBase) {
 }
 
 function publish(dir,workspace,sourceSha,run) {
- const {version,apk,expected}=stage(dir,workspace,sourceSha,run);
+ const {version,apk,expected}=stageAndroid(dir,workspace,sourceSha,run);
  const tag=`v${version}-android`, title=`YourTube ${version} for Android`;
  const downloadBase=`https://github.com/${repository}/releases/download/${tag}/`;
  let current=existingRelease(tag);
@@ -205,10 +205,12 @@ function publish(dir,workspace,sourceSha,run) {
  console.log(JSON.stringify({tag,sourceSha,verifiedAssets:expected.size,url:release.html_url}));
 }
 
-const dir=process.argv[2], run=process.env.GITHUB_RUN_NUMBER, sourceSha=process.env.GITHUB_SHA;
-if(!dir || process.argv.length!==3) throw new Error('Usage: node scripts/publish-android-release.mjs RELEASE_DIRECTORY');
-if(!/^[1-9]\d{0,4}$/.test(run??'')) throw new Error('Invalid GITHUB_RUN_NUMBER for Android release');
-if(!shaPattern.test(sourceSha??'') || sourceSha!==execFileSync('git',['rev-parse','--verify','HEAD'],{encoding:'utf8'}).trim()) throw new Error('Android checkout does not match the workflow SHA');
-const workspace=mkdtempSync(join(tmpdir(),'yourtube-android-publish-'));
-try { publish(dir,workspace,sourceSha,run); }
-finally { rmSync(workspace,{recursive:true,force:true}); }
+if (import.meta.main) {
+ const dir=process.argv[2], run=process.env.GITHUB_RUN_NUMBER, sourceSha=process.env.GITHUB_SHA;
+ if(!dir || process.argv.length!==3) throw new Error('Usage: node scripts/publish-android-release.mjs RELEASE_DIRECTORY');
+ if(!/^[1-9]\d{0,4}$/.test(run??'')) throw new Error('Invalid GITHUB_RUN_NUMBER for Android release');
+ if(!shaPattern.test(sourceSha??'') || sourceSha!==execFileSync('git',['rev-parse','--verify','HEAD'],{encoding:'utf8'}).trim()) throw new Error('Android checkout does not match the workflow SHA');
+ const workspace=mkdtempSync(join(tmpdir(),'yourtube-android-publish-'));
+ try { publish(dir,workspace,sourceSha,run); }
+ finally { rmSync(workspace,{recursive:true,force:true}); }
+}
