@@ -2,7 +2,12 @@ package com.everyonesoftware.yourtube;
 
 import static org.junit.Assert.*;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.os.SystemClock;
+import android.text.Selection;
+import android.text.Spannable;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -23,6 +28,64 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class SignInFlowTest {
+    @Test public void copiesOnlyTheVisibleUserCodeOnExplicitRequest() throws Exception {
+        withFixture(new Fake(false), store -> {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                waitFor(scenario, MainActivity::hasWindowFocus, "foreground clipboard access");
+                scenario.onActivity(activity -> activity.getSystemService(ClipboardManager.class)
+                        .setPrimaryClip(ClipData.newPlainText("Test", "unchanged")));
+                tap(scenario, "signin");
+                await(scenario, "SAMPLE");
+                var stale = new AtomicReference<View>();
+                scenario.onActivity(activity -> {
+                    var clipboard = activity.getSystemService(ClipboardManager.class);
+                    assertEquals("unchanged", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+                    View root = activity.findViewById(android.R.id.content);
+                    TextView code = root.findViewWithTag("connectCode");
+                    assertNotNull("Selectable code view", code);
+                    assertTrue(code.isTextSelectable());
+                    assertSame("Code selection must not invoke a classifier",
+                            android.view.textclassifier.TextClassifier.NO_OP, code.getTextClassifier());
+                    Selection.setSelection((Spannable) code.getText(), 1, 4);
+                    long now = SystemClock.uptimeMillis();
+                    float x = code.getWidth() / 2f, y = code.getHeight() / 2f;
+                    var down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+                    var up = MotionEvent.obtain(now, now, MotionEvent.ACTION_UP, x, y, 0);
+                    try {
+                        code.onTouchEvent(down);
+                        assertTrue("Consume a long press on an existing selection without dragging it", code.performLongClick());
+                        code.onTouchEvent(up);
+                    } finally {
+                        down.recycle();
+                        up.recycle();
+                    }
+                    assertEquals(1, code.getSelectionStart());
+                    assertEquals(4, code.getSelectionEnd());
+                    assertTrue(code.onTextContextMenuItem(android.R.id.copy));
+                    assertSensitiveClip(clipboard, "AMP");
+                    stale.set(root.findViewWithTag("copyConnectCode"));
+                });
+                tap(scenario, "copyConnectCode");
+                scenario.onActivity(activity -> assertSensitiveClip(activity.getSystemService(ClipboardManager.class), "SAMPLE"));
+                tap(scenario, "cancel");
+                scenario.onActivity(activity -> {
+                    var clipboard = activity.getSystemService(ClipboardManager.class);
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Test", "replacement"));
+                    stale.get().performClick();
+                    assertEquals("replacement", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+                });
+            }
+        });
+    }
+
+    private static void assertSensitiveClip(ClipboardManager clipboard, String expected) {
+        var clip = clipboard.getPrimaryClip();
+        assertNotNull(clip);
+        assertEquals(1, clip.getItemCount());
+        assertEquals(expected, clip.getItemAt(0).getText().toString());
+        assertTrue(clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"));
+    }
+
     @Test public void launcherDoesNotCreateAnIndependentSignedInTask() throws Exception {
         var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         var activity = context.getPackageManager().getActivityInfo(new android.content.ComponentName(context, MainActivity.class), 0);

@@ -2,18 +2,28 @@ package com.everyonesoftware.yourtube;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
+import android.os.PersistableBundle;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.ActionMode;
+import android.view.ContextMenu;
 import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.view.textclassifier.TextClassifier;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -73,12 +83,7 @@ final class SignInScreen {
                 eyebrow(R.string.auth_step_browser);
                 heading(R.string.auth_browser_title);
                 body(R.string.auth_browser_instructions);
-                TextView code = text(model.authorization.userCode(), 27, SAGE, true);
-                code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-                code.setGravity(Gravity.CENTER);
-                code.setPadding(dp(8), dp(14), dp(8), dp(14));
-                code.setBackground(shape(0xff243025, 0xff526652));
-                code.setContentDescription(context.getString(R.string.auth_code_label) + ": " + model.authorization.userCode());
+                showConnectCode();
                 if (model.screen == SignInModel.Screen.CODE) {
                     browserError = body(R.string.auth_browser_error);
                     browserError.setVisibility(View.GONE);
@@ -213,6 +218,87 @@ final class SignInScreen {
             @Override public void afterTextChanged(Editable s) { }
         });
         update.run();
+    }
+
+    private void showConnectCode() {
+        var authorization = model.authorization;
+        TextView code = new TextView(context) {
+            @Override public boolean onTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_MOVE
+                        && event.isFromSource(InputDevice.SOURCE_MOUSE) && hasSelection()) {
+                    int start = Math.min(getSelectionStart(), getSelectionEnd());
+                    int end = Math.max(getSelectionStart(), getSelectionEnd());
+                    int offset = getOffsetForPosition(event.getX(), event.getY());
+                    // Editor can start a global drag when a mouse move enters the selection,
+                    // even if the original press was outside it.
+                    if (offset >= start && offset <= end) return true;
+                }
+                return super.onTouchEvent(event);
+            }
+
+            @Override protected void onCreateContextMenu(ContextMenu menu) {
+                super.onCreateContextMenu(menu);
+                restrictCodeMenu(menu);
+            }
+
+            @Override public boolean onTextContextMenuItem(int id) {
+                if (id == android.R.id.selectAll) return super.onTextContextMenuItem(id);
+                if (id != android.R.id.copy) return false;
+                int start = Math.min(getSelectionStart(), getSelectionEnd());
+                int end = Math.max(getSelectionStart(), getSelectionEnd());
+                return isShown() && start >= 0 && start < end && end <= length()
+                        && copyConnectCode(authorization, getText().subSequence(start, end).toString());
+            }
+        };
+        code.setTag("connectCode");
+        code.setText(authorization.userCode());
+        code.setTextSize(27);
+        code.setTextColor(SAGE);
+        code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        code.setGravity(Gravity.CENTER);
+        code.setPadding(dp(8), dp(14), dp(8), dp(14));
+        code.setBackground(shape(0xff243025, 0xff526652));
+        code.setSaveEnabled(false);
+        code.setTextIsSelectable(true);
+        code.setTextClassifier(TextClassifier.NO_OP);
+        // Let TextView consume the following finger release without starting a drag.
+        code.setOnLongClickListener(view -> code.hasSelection());
+        code.setCustomSelectionActionModeCallback(new ActionMode.Callback() {
+            @Override public boolean onCreateActionMode(ActionMode mode, Menu menu) { return true; }
+            @Override public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                // Do not offer code sharing or third-party text processors from the selection menu.
+                restrictCodeMenu(menu);
+                return true;
+            }
+            @Override public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                if (item.getItemId() == android.R.id.selectAll) return false;
+                if (item.getItemId() == android.R.id.copy && code.onTextContextMenuItem(android.R.id.copy)) mode.finish();
+                return true;
+            }
+            @Override public void onDestroyActionMode(ActionMode mode) { }
+        });
+        code.setContentDescription(context.getString(R.string.auth_code_label) + ": " + authorization.userCode());
+        content.addView(code, params(dp(10)));
+        inlineAction("copyConnectCode", R.string.auth_copy_code, () -> copyConnectCode(authorization, authorization.userCode()));
+    }
+
+    private static void restrictCodeMenu(Menu menu) {
+        for (int i = menu.size() - 1; i >= 0; i--) {
+            int id = menu.getItem(i).getItemId();
+            if (id != android.R.id.copy && id != android.R.id.selectAll) menu.removeItem(id);
+        }
+    }
+
+    private boolean copyConnectCode(YouTubeAuth.Authorization authorization, String text) {
+        if (model.authorization != authorization || authorization.expiresAtMs() <= System.currentTimeMillis()) return false;
+        var clipboard = context.getSystemService(ClipboardManager.class);
+        if (clipboard == null) return false;
+        var clip = ClipData.newPlainText(context.getString(R.string.auth_code_label), text);
+        var extras = new PersistableBundle();
+        extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+        clip.getDescription().setExtras(extras);
+        clipboard.setPrimaryClip(clip);
+        return true;
     }
 
     private void openBrowser() {
