@@ -93,3 +93,8 @@ test('signed packaging requires emulator smoke before staging the APK', () => {
   const script = readFileSync(packageScript, 'utf8');
   assert.match(script, /unset RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_PASSWORD RELEASE_KEY_ALIAS[\s\S]*bash scripts\/test-android-native\.sh "\$apk"[\s\S]*cp -- "\$apk"/);
 });
+
+test('GitHub runners use the Central mirror for plugins and dependencies without changing local builds', () => {
+  const settings = readFileSync(new URL('../apps/android/settings.gradle.kts', import.meta.url), 'utf8');
+  assert.equal((settings.match(/if \(System.getenv\("GITHUB_ACTIONS"\) == "true"\) \{\s*maven \{ url = uri\("https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\/"\) \}\s*\} else \{\s*mavenCentral\(\)\s*\}/g) ?? []).length, 2);
+});
