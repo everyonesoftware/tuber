@@ -45,28 +45,61 @@ final class SignInScreen {
     private final SignInModel model;
     private final Consumer<URI> launchBrowser;
     private final Runnable local;
+    private final Runnable history;
     private final PhoneTheme theme;
     private TextView browserError;
     private YouTubeAuth.Identity renderedHistory;
 
-    SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser, Runnable local, PhoneTheme theme) {
+    SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser, Runnable local,
+            Runnable history, PhoneTheme theme) {
         context = activity;
         scroll = activity.findViewById(R.id.account_scroll);
         content = activity.findViewById(R.id.account_content);
         this.model = model;
         this.launchBrowser = launchBrowser;
         this.local = local;
+        this.history = history;
         this.theme = theme;
     }
 
-    void render() {
+    void render(PhoneTabs.Page page) {
         content.removeAllViews();
-        var visibleHistory = model.screen == SignInModel.Screen.HISTORY ? model.selected : null;
+        var visibleHistory = model.screen == SignInModel.Screen.HISTORY && page == PhoneTabs.Page.History ? model.selected : null;
         if (visibleHistory == null || visibleHistory != renderedHistory) scroll.scrollTo(0, 0);
         renderedHistory = visibleHistory;
         actionAtBottom = null;
         browserError = null;
         content.setPadding(dp(4), dp(28), dp(4), dp(12));
+        if (model.screen == SignInModel.Screen.HISTORY || model.screen == SignInModel.Screen.WELCOME
+                || model.screen == SignInModel.Screen.ERROR && model.retry == SignInModel.Retry.HISTORY) {
+            if (page == PhoneTabs.Page.Subscriptions) {
+                body(R.string.nav_subscriptions_unavailable);
+                return;
+            }
+            if (model.selected != null && page == PhoneTabs.Page.You) {
+                text(model.selected.name(), 25, TEXT, true);
+                if (model.canSwitchIdentity()) inlineAction("switch", R.string.auth_switch, model::switchIdentity);
+                inlineAction("signout", R.string.auth_signout, model::signOut);
+                inlineAction("viewHistory", R.string.nav_view_history, history);
+                inlineAction("local", R.string.auth_local, local);
+                return;
+            }
+            if (model.selected != null && page == PhoneTabs.Page.Home) {
+                heading(R.string.nav_recently_watched);
+                var videos = model.history.videos();
+                if (videos == null && model.loading) progress(R.string.auth_history_wait);
+                else if (videos == null || videos.isEmpty()) body(R.string.nav_no_recent);
+                else {
+                    TextView error = body(R.string.auth_history_open_error);
+                    error.setVisibility(View.GONE);
+                    error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                    for (var video : videos.subList(0, Math.min(6, videos.size()))) videoRow(content, video, "homeVideo:", error);
+                }
+                inlineAction("viewHistory", R.string.nav_view_history, history);
+                inlineAction("local", R.string.auth_local, local);
+                return;
+            }
+        }
         switch (model.screen) {
             case WELCOME -> {
                 eyebrow(R.string.auth_welcome);
@@ -121,14 +154,6 @@ final class SignInScreen {
                 cancel();
             }
             case HISTORY -> {
-                eyebrow(R.string.auth_history_scope);
-                heading(R.string.auth_history);
-                text(model.selected.name(), 16, ACCENT, true);
-                if (model.canSwitchIdentity()) {
-                    inlineAction("switch", R.string.auth_switch, model::switchIdentity);
-                }
-                inlineAction("signout", R.string.auth_signout, model::signOut);
-                inlineAction("local", R.string.auth_local, local);
                 if (model.history.videos() == null) {
                     progress(R.string.auth_history_wait);
                     break;
@@ -155,12 +180,8 @@ final class SignInScreen {
                 error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                 int retryLabel = model.message == R.string.auth_expired ? R.string.auth_new_code : R.string.auth_retry;
                 action("retry", retryLabel, true, model::retry);
-                if (model.retry == SignInModel.Retry.HISTORY) {
-                    if (model.canSwitchIdentity()) action("switch", R.string.auth_switch, false, model::switchIdentity);
-                    action("signout", R.string.auth_signout, false, model::signOut);
-                    action("local", R.string.auth_local, false, local);
-                } else if (model.retry != SignInModel.Retry.SIGN_OUT) cancel();
-                else action("local", R.string.auth_local, false, local);
+                if (model.retry == SignInModel.Retry.SIGN_OUT) action("local", R.string.auth_local, false, local);
+                else if (model.retry != SignInModel.Retry.HISTORY) cancel();
             }
         }
     }
@@ -206,27 +227,7 @@ final class SignInScreen {
                 text(results, context.getString(R.string.auth_history_no_matches), 16, MUTED, false)
                         .setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             }
-            for (var video : matches) {
-                var url = HistoryResults.watchUri(video.videoId());
-                if (url == null) continue;
-                LinearLayout row = new LinearLayout(context);
-                row.setOrientation(LinearLayout.VERTICAL);
-                results.addView(row, params(dp(8)));
-                Button button = addButton(row, "historyVideo:" + video.videoId(), video.title(), false, true, () -> {
-                    if (row.getParent() != results || results.getParent() != content || !row.isShown()) return;
-                    try {
-                        launchBrowser.accept(url);
-                    } catch (ActivityNotFoundException | SecurityException ignored) {
-                        error.setVisibility(View.VISIBLE);
-                        scroll.smoothScrollTo(0, error.getTop());
-                    }
-                });
-                button.setContentDescription(context.getString(R.string.auth_history_open_video, video.title()));
-                if (video.channel() != null && !video.channel().trim().isEmpty()) text(row, video.channel(), 14, MUTED, false);
-                if (video.percentWatched() != null) {
-                    text(row, context.getString(R.string.auth_percent, video.percentWatched()), 13, ACCENT, false);
-                }
-            }
+            for (var video : matches) videoRow(results, video, "historyVideo:", error);
         };
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -238,6 +239,26 @@ final class SignInScreen {
             @Override public void afterTextChanged(Editable s) { }
         });
         update.run();
+    }
+
+    private void videoRow(LinearLayout parent, YouTubeAuth.Video video, String tagPrefix, TextView error) {
+        var url = HistoryResults.watchUri(video.videoId());
+        if (url == null) return;
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.VERTICAL);
+        parent.addView(row, params(dp(8)));
+        Button button = addButton(row, tagPrefix + video.videoId(), video.title(), false, true, () -> {
+            if (row.getParent() != parent || (parent != content && parent.getParent() != content) || !row.isShown()) return;
+            try {
+                launchBrowser.accept(url);
+            } catch (ActivityNotFoundException | SecurityException ignored) {
+                error.setVisibility(View.VISIBLE);
+                scroll.smoothScrollTo(0, error.getTop());
+            }
+        });
+        button.setContentDescription(context.getString(R.string.auth_history_open_video, video.title()));
+        if (video.channel() != null && !video.channel().trim().isEmpty()) text(row, video.channel(), 14, MUTED, false);
+        if (video.percentWatched() != null) text(row, context.getString(R.string.auth_percent, video.percentWatched()), 13, ACCENT, false);
     }
 
     private void showConnectCode() {

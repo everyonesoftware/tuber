@@ -61,6 +61,9 @@ public final class MainActivity extends ComponentActivity {
     private ScrollView settings;
     private Button settingsButton;
     private ViewGroup destinations;
+    private PhoneTabs tabs;
+    private PhoneTabs.Page page = PhoneTabs.Page.Home;
+    private boolean firstLoginInProgress;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -68,6 +71,11 @@ public final class MainActivity extends ComponentActivity {
         stage = findViewById(R.id.player);
         status = findViewById(R.id.status);
         local = savedInstanceState != null && savedInstanceState.getBoolean("local");
+        if (savedInstanceState != null) {
+            try { page = PhoneTabs.Page.valueOf(savedInstanceState.getString("tab", PhoneTabs.Page.Home.name())); }
+            catch (IllegalArgumentException ignored) { page = PhoneTabs.Page.Home; }
+            firstLoginInProgress = savedInstanceState.getBoolean("firstLoginInProgress");
+        }
         View root = findViewById(R.id.root);
         theme = new PhoneTheme(this);
         theme.bind(root, p -> {
@@ -83,7 +91,14 @@ public final class MainActivity extends ComponentActivity {
         bindAction(settingsButton, false);
         Button openVideo = findViewById(R.id.open_video);
         bindAction(openVideo, true);
-        bindAction(findViewById(R.id.account), false);
+        tabs = new PhoneTabs(findViewById(R.id.phone_tabs), theme, this::selectPage);
+        View mini = findViewById(R.id.mini_player);
+        theme.bind(mini, p -> mini.setBackgroundColor(p.surface));
+        playerAction(R.id.minimize_player, () -> setLocal(false));
+        playerAction(R.id.close_player, this::closePlayer);
+        playerAction(R.id.restore_player, () -> setLocal(true));
+        playerAction(R.id.dismiss_mini_player, this::closePlayer);
+        playerAction(R.id.toggle_mini_player, this::toggleMiniPlayer);
         View timeBar = stage.findViewById(androidx.media3.ui.R.id.exo_progress);
         if (timeBar instanceof DefaultTimeBar bar) {
             theme.bind(bar, p -> {
@@ -118,8 +133,8 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         signIn = new ViewModelProvider(this).get(SignInModel.class);
-        accountScreen = new SignInScreen(this, signIn, this::openBrowser, () -> setLocal(true), theme);
-        findViewById(R.id.account).setOnClickListener(v -> setLocal(false));
+        accountScreen = new SignInScreen(this, signIn, this::openBrowser, () -> setLocal(true),
+                () -> selectPage(PhoneTabs.Page.History), theme);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (settings.isShown()) { setSettingsOpen(false); return; }
@@ -128,9 +143,14 @@ public final class MainActivity extends ComponentActivity {
                     case REQUEST, CODE, BROWSER, APPROVAL, WAITING, ACCOUNTS, CHOOSE -> signIn.cancel();
                     case ERROR -> {
                         if (signIn.retry == SignInModel.Retry.BEGIN) signIn.cancel();
+                        else if (signIn.retry == SignInModel.Retry.HISTORY && page != PhoneTabs.Page.Home) selectPage(PhoneTabs.Page.Home);
+                        else if (signIn.retry == SignInModel.Retry.HISTORY) finish();
                         else setLocal(true);
                     }
-                    default -> finish();
+                    default -> {
+                        if (page != PhoneTabs.Page.Home) selectPage(PhoneTabs.Page.Home);
+                        else finish();
+                    }
                 }
             }
         });
@@ -138,14 +158,24 @@ public final class MainActivity extends ComponentActivity {
                 new YouTubeLoginStore(getApplicationContext()), this::renderDestination);
     }
 
+    private void playerAction(int id, Runnable action) {
+        Button button = findViewById(id);
+        bindAction(button, false);
+        if (id != R.id.restore_player) {
+            button.setTextSize(21);
+            button.setPadding(0, 0, 0, 0);
+        }
+        button.setOnClickListener(v -> action.run());
+    }
+
     private void bindAction(Button button, boolean primary) {
         button.setAllCaps(false);
         button.setMinHeight(PhoneTheme.dp(button, 48));
         theme.bind(button, palette -> {
             PhoneTheme.styleAction(button, palette, primary);
-            button.setPaddingRelative(PhoneTheme.dp(button, 14), PhoneTheme.dp(button, 6),
-                    PhoneTheme.dp(button, 14), PhoneTheme.dp(button, 6));
         });
+        button.setPaddingRelative(PhoneTheme.dp(button, 14), PhoneTheme.dp(button, 6),
+                PhoneTheme.dp(button, 14), PhoneTheme.dp(button, 6));
     }
 
     private void setSettingsOpen(boolean open) {
@@ -162,6 +192,7 @@ public final class MainActivity extends ComponentActivity {
                 : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         settings.setVisibility(open ? View.VISIBLE : View.GONE);
         settingsButton.setText(open ? R.string.close_settings : R.string.settings);
+        renderChrome();
         if (!settingsButton.isInTouchMode()) settingsButton.requestFocus();
     }
 
@@ -220,7 +251,17 @@ public final class MainActivity extends ComponentActivity {
 
     private void setLocal(boolean next) {
         local = next;
-        if (!local && player != null) player.pause();
+        renderChrome();
+    }
+
+    private void selectPage(PhoneTabs.Page next) {
+        if (page == next) return;
+        page = next;
+        View focus = destinations.findFocus();
+        if (focus != null) {
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focus.getWindowToken(), 0);
+            focus.clearFocus();
+        }
         renderDestination();
     }
 
@@ -229,15 +270,88 @@ public final class MainActivity extends ComponentActivity {
             browserReturnArmed = false;
             browserFocusLost = false;
         }
+        switch (signIn.screen) {
+            case REQUEST -> firstLoginInProgress = true;
+            case WELCOME, RESTORE -> firstLoginInProgress = false;
+            case HISTORY -> {
+                if (firstLoginInProgress) page = PhoneTabs.Page.History;
+                firstLoginInProgress = false;
+            }
+            default -> { }
+        }
+        accountScreen.render(page);
+        renderChrome();
+    }
+
+    private boolean isBrowsing() {
+        return signIn != null && switch (signIn.screen) {
+            case WELCOME, HISTORY -> true;
+            case RESTORE -> !signIn.isSigningOut();
+            case ERROR -> signIn.retry == SignInModel.Retry.HISTORY;
+            default -> false;
+        };
+    }
+
+    private void renderChrome() {
+        boolean settingsOpen = settings.isShown();
+        boolean browse = isBrowsing();
+        boolean watch = local && !settingsOpen;
+        if (!local && !browse && source != null) {
+            // The account flow owns the screen; don't leave transport running out of reach.
+            playWhenAttached = false;
+            if (player != null) player.pause();
+        }
         findViewById(R.id.local_player).setVisibility(local ? View.VISIBLE : View.GONE);
         findViewById(R.id.account_scroll).setVisibility(local ? View.GONE : View.VISIBLE);
-        accountScreen.render();
+        TextView title = findViewById(R.id.brand_title);
+        title.setTag(watch ? "nowPlayingTitle" : null);
+        title.setText(watch ? R.string.nav_now_playing : !settingsOpen && browse && page != PhoneTabs.Page.Home ? page.label : R.string.app_name);
+        findViewById(R.id.brand_mark).setVisibility(!local && (!browse || page == PhoneTabs.Page.Home) ? View.VISIBLE : View.GONE);
+        findViewById(R.id.minimize_player).setVisibility(watch ? View.VISIBLE : View.GONE);
+        findViewById(R.id.close_player).setVisibility(watch && source != null ? View.VISIBLE : View.GONE);
+        findViewById(R.id.mini_player).setVisibility(!settingsOpen && !local && browse && source != null ? View.VISIBLE : View.GONE);
+        tabs.render(page, !settingsOpen && !local && browse);
+        updateMiniTransport();
+        updateKeepAwake();
+    }
+
+    private void updateMiniTransport() {
+        Button toggle = findViewById(R.id.toggle_mini_player);
+        boolean playing = player != null && player.getPlaybackState() != Player.STATE_ENDED && player.getPlayWhenReady();
+        toggle.setText(playing ? R.string.nav_pause_icon : R.string.nav_play_icon);
+        toggle.setContentDescription(getString(playing ? R.string.nav_pause : R.string.nav_play));
+        toggle.setEnabled(player != null);
+    }
+
+    private void toggleMiniPlayer() {
+        if (player == null) return;
+        if (player.getPlaybackState() == Player.STATE_ENDED) {
+            player.seekTo(0);
+            player.play();
+        } else if (player.getPlayWhenReady()) player.pause();
+        else player.play();
+    }
+
+    private void closePlayer() {
+        source = null;
+        playWhenAttached = false;
+        resumePosition = 0;
+        releasePlayer();
+        setLocal(false);
+    }
+
+    private void updateKeepAwake() {
+        if (local && !settings.isShown() && player != null && player.isPlaying()) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     @Override protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putBoolean("local", local);
         outState.putBoolean("settingsOpen", settings.isShown());
+        outState.putString("tab", page.name());
+        outState.putBoolean("firstLoginInProgress", firstLoginInProgress);
     }
 
     @Override protected void onDestroy() {
@@ -256,9 +370,9 @@ public final class MainActivity extends ComponentActivity {
     }
 
     void openSource(MediaSource source, boolean autoplay) {
-        setLocal(true);
         releasePlayer();
         this.source = source;
+        setLocal(true);
         resumePosition = 0;
         playWhenAttached = autoplay;
         status.setText(R.string.local_status);
@@ -289,8 +403,15 @@ public final class MainActivity extends ComponentActivity {
         attached.addListener(new Player.Listener() {
             @Override public void onIsPlayingChanged(boolean playing) {
                 if (player != attached) return;
-                if (playing) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                updateKeepAwake();
+            }
+
+            @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                if (player == attached) updateMiniTransport();
+            }
+
+            @Override public void onPlaybackStateChanged(int state) {
+                if (player == attached) updateMiniTransport();
             }
 
             @Override public void onPlayerError(PlaybackException error) {
@@ -300,6 +421,7 @@ public final class MainActivity extends ComponentActivity {
         attached.setMediaSource(source, resumePosition);
         attached.setPlayWhenReady(playWhenAttached);
         attached.prepare();
+        updateMiniTransport();
     }
 
     private void releasePlayer() {
@@ -308,5 +430,6 @@ public final class MainActivity extends ComponentActivity {
         stage.setPlayer(null);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (retiring != null) retiring.release();
+        updateMiniTransport();
     }
 }

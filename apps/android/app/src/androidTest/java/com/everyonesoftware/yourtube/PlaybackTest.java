@@ -7,7 +7,9 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.RadioButton;
+import android.widget.TextView;
 import androidx.lifecycle.Lifecycle;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -29,6 +31,44 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class PlaybackTest {
+    @Test public void nowPlayingMinimizesWithoutReplacingPlayerAndHasNoRecommendationShelf() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Player[] current = {null};
+            scenario.onActivity(activity -> activity.openSource(fixture(), true));
+            await(scenario, player -> player.isPlaying() && player.getCurrentPosition() > 500, "start playback");
+            scenario.onActivity(activity -> {
+                View root = activity.findViewById(R.id.root);
+                View title = root.findViewWithTag("nowPlayingTitle");
+                assertNotNull("Now playing title", title);
+                assertTrue(title.isShown());
+                assertFalse(containsLabel(root, "More to watch"));
+                current[0] = stage(activity).getPlayer();
+                View minimize = root.findViewWithTag("minimizePlayer");
+                assertNotNull(minimize);
+                assertTrue(minimize.performClick());
+                assertFalse(stage(activity).isShown());
+                for (String tab : new String[]{"Home", "Subscriptions", "History", "You"}) {
+                    assertTrue("Missing bottom tab: " + tab, root.findViewWithTag("tab:" + tab).isShown());
+                }
+                View history = root.findViewWithTag("tab:History");
+                assertTrue(history.isShown());
+                assertTrue(history.performClick());
+                assertSame(current[0], stage(activity).getPlayer());
+            });
+            await(scenario, player -> player == current[0] && player.isPlaying()
+                    && player.getCurrentPosition() > 1000, "mini-player advances across tabs");
+            scenario.onActivity(activity -> {
+                View root = activity.findViewById(R.id.root);
+                assertTrue(root.findViewWithTag("restorePlayer").performClick());
+                assertTrue(stage(activity).isShown());
+                assertSame(current[0], stage(activity).getPlayer());
+                assertTrue(root.findViewWithTag("closePlayer").performClick());
+                assertNull(stage(activity).getPlayer());
+                assertTrue(root.findViewWithTag("tab:History").isSelected());
+            });
+        }
+    }
+
     @Test public void liveThemeSwitchWhilePlayingKeepsActivityAndAdvancingPlayer() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Player[] owner = {null};
@@ -52,6 +92,26 @@ public final class PlaybackTest {
                 chooseTheme(activity, "root-cellar");
                 assertEquals(0xff22291f, background(activity));
             });
+        }
+    }
+
+    @Test public void endedMiniPlayerOffersReplayInOneTap() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> activity.openSource(fixture(), true));
+            await(scenario, player -> player.isPlaying() && player.getDuration() > 1000, "before seeking to end");
+            scenario.onActivity(activity -> {
+                Player player = stage(activity).getPlayer();
+                activity.findViewById(R.id.minimize_player).performClick();
+                player.seekTo(player.getDuration() - 50);
+            });
+            await(scenario, player -> player.getPlaybackState() == Player.STATE_ENDED, "minimized playback ends");
+            scenario.onActivity(activity -> {
+                View toggle = activity.findViewById(R.id.toggle_mini_player);
+                assertTrue(toggle.isShown());
+                assertEquals(activity.getString(R.string.nav_play), toggle.getContentDescription());
+                assertTrue(toggle.performClick());
+            });
+            await(scenario, player -> player.isPlaying() && player.getCurrentPosition() < 5000, "replay near start");
         }
     }
 
@@ -115,7 +175,18 @@ public final class PlaybackTest {
 
     private static PlayerView stage(MainActivity activity) { return activity.findViewById(R.id.player); }
 
-    private static DashMediaSource fixture() {
+    private static boolean containsLabel(View view, String label) {
+        if (!view.isShown()) return false;
+        if (view instanceof TextView text && label.contentEquals(text.getText())) return true;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (containsLabel(group.getChildAt(i), label)) return true;
+            }
+        }
+        return false;
+    }
+
+    static DashMediaSource fixture() {
         Context test = InstrumentationRegistry.getInstrumentation().getContext();
         return new DashMediaSource.Factory(() -> new AssetDataSource(test))
                 .createMediaSource(MediaItem.fromUri(Uri.parse("asset:///manifest.mpd")));

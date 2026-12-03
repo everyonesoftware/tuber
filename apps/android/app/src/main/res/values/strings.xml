@@ -1,6 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tuber</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_subscriptions">Subscriptions</string>
+    <string name="nav_you">You</string>
+    <string name="nav_now_playing">Now playing</string>
+    <string name="nav_minimize_player">Minimize player</string>
+    <string name="nav_close_player">Close player</string>
+    <string name="nav_minimize_icon">⌄</string>
+    <string name="nav_close_icon">×</string>
+    <string name="nav_play_icon">▶</string>
+    <string name="nav_pause_icon">Ⅱ</string>
+    <string name="nav_play">Play</string>
+    <string name="nav_pause">Pause</string>
+    <string name="nav_recently_watched">Recently watched</string>
+    <string name="nav_view_history">View History</string>
+    <string name="nav_no_recent">No recent videos to show. Visit History to refresh or troubleshoot your connection.</string>
+    <string name="nav_subscriptions_unavailable">Subscriptions aren’t available in Tuber for Android yet.</string>
+
     <string name="local_status">Local playback</string>
     <string name="open_video">Open a video file</string>
     <string name="playback_error">Couldn’t play this video. Try opening it again or choose a different file.</string>

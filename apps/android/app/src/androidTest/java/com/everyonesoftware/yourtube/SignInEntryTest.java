@@ -14,6 +14,25 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class SignInEntryTest {
+    @Test public void historyIsAnAlwaysReachableBottomDestination() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                View root = activity.findViewById(android.R.id.content);
+                for (String name : new String[]{"Home", "Subscriptions", "History", "You"}) {
+                    View tab = root.findViewWithTag("tab:" + name);
+                    assertNotNull("Missing bottom tab: " + name, tab);
+                    assertTrue(tab.isShown());
+                }
+                View history = root.findViewWithTag("tab:History");
+                assertTrue(history.performClick());
+                assertTrue(history.isSelected());
+                assertFalse(root.findViewWithTag("tab:Home").isSelected());
+                assertTrue(root.findViewWithTag("tab:You").performClick());
+                assertFalse(history.isSelected());
+            });
+        }
+    }
+
     @Test public void tuberLauncherLabelPreservesPackageIdentity() {
         var context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertEquals("com.everyonesoftware.yourtube", context.getPackageName());
@@ -41,7 +60,7 @@ public final class SignInEntryTest {
         }
     }
 
-    @Test public void welcomeOffersSignInAndLocalPlaybackStillHasAccountEntry() {
+    @Test public void welcomeOffersSignInAndOfflinePlayerCanReturnToBrowsing() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             boolean[] ready = {false};
             long deadline = android.os.SystemClock.elapsedRealtime() + 8_000;
@@ -56,8 +75,8 @@ public final class SignInEntryTest {
                 assertNotNull("Local playback must not require authorization", local);
                 local.performClick();
                 assertTrue(activity.findViewById(R.id.open_video).isShown());
-                assertTrue(visible(root, "Account"));
-                root.findViewWithTag("account").performClick();
+                assertTrue(visible(root, "Now playing"));
+                root.findViewWithTag("minimizePlayer").performClick();
                 assertTrue(visible(root, "Sign in to YouTube"));
             });
         }

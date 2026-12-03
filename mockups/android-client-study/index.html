@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tuber for Android · Navigation study</title><link rel="stylesheet" href="study.css"></head>
+<body>
+<main class="board">
+  <aside class="brief">
+    <p class="kicker">TUBER / ANDROID DESIGN STUDY</p>
+    <h1>Open to something worth watching.</h1>
+    <p class="intro">Two ways to turn the working History screen into a video-first client, without bringing the Windows sidebar to your phone.</p>
+    <div class="variants" aria-label="Compare phone layouts">
+      <button data-layout="feed" aria-pressed="true"><span>A</span><strong>Feed first</strong><small>Big thumbnails</small></button>
+      <button data-layout="history" aria-pressed="false"><span>B</span><strong>Compact feed</strong><small>Smaller thumbnails in rows</small></button>
+    </div>
+    <p class="kicker jump-label">JUMP TO A SCREEN</p>
+    <div class="jumps" aria-label="Study shortcuts"><button data-go="Home">Home</button><button data-go="Subscriptions">Subscriptions</button><button data-go="History">History</button><button data-go="You">You</button><button data-act="watch" data-id="2">Watch</button><button data-go="Downloads">Downloads</button></div>
+    <p class="study-note">Interactive prototype · Sample data only. No real sign-in, playback, downloads or account changes.</p>
+    <details class="study-note"><summary>How Windows features translate to Android</summary>
+      <p><strong>Browse:</strong> Home recommendations and Shorts, channel-filtered Subscriptions and scoped search. Both layouts put History in the bottom bar. History, Likes and Playlists are also under You.</p>
+      <p><strong>Watch:</strong> Replace desktop Theater with a watch screen, fullscreen and a mini player. Keep resume, chapters, quality, speed and captions. Put Like, Save, Share and Download below the video, and playback diagnostics one level down.</p>
+      <p><strong>Device:</strong> Keep exports and local playback separate from YouTube playlists. Use Android’s file picker and Files app, not Windows paths. Windows-only integration (Velopack, launch at sign-in and FFmpeg setup) is not copied; Android update and export mechanisms need their own implementation.</p>
+      <p><strong>Account:</strong> Keep browser approval, connected identities, account switching and sign-out. History reporting is separate from reading History or playing a video.</p>
+    </details>
+  </aside>
+  <section class="phone" id="phone" data-layout="feed" aria-label="Interactive Tuber phone preview">
+    <div class="status" aria-hidden="true"><span>9:41</span><span>▴ ◔ ▰</span></div>
+    <header id="toolbar"></header>
+    <div id="screen" class="screen" tabindex="-1"></div>
+    <div id="mini"></div>
+    <nav id="nav" aria-label="Tuber destinations"></nav>
+    <div class="gesture"><button data-act="back" aria-label="Android Back"></button></div>
+    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  </section>
+</main>
+<script src="study.js"></script>
+</body></html>

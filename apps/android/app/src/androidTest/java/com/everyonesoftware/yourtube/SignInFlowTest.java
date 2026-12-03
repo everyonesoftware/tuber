@@ -141,10 +141,26 @@ public final class SignInFlowTest {
         provider.singleIdentity = true;
         withFixture(provider, store -> {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:You");
+                scenario.onActivity(activity -> {
+                    activity.openSource(PlaybackTest.fixture(), true);
+                    activity.findViewById(R.id.minimize_player).performClick();
+                    assertTrue(activity.findViewById(R.id.mini_player).isShown());
+                });
                 tap(scenario, "signin");
+                scenario.onActivity(activity -> {
+                    assertFalse(activity.findViewById(R.id.mini_player).isShown());
+                    androidx.media3.ui.PlayerView stage = activity.findViewById(R.id.player);
+                    assertFalse(stage.getPlayer().getPlayWhenReady());
+                });
                 tap(scenario, "browser");
                 returnFromBrowser(scenario);
                 await(scenario, "Brand history");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(R.id.root);
+                    assertTrue(root.findViewWithTag("tab:History").isSelected());
+                    assertTrue(root.findViewWithTag("historySearch").isShown());
+                });
                 assertEquals("brand-page", provider.historyIdentity);
                 var saved = store.load();
                 assertTrue(saved.hasSelection());
@@ -152,6 +168,7 @@ public final class SignInFlowTest {
             }
             try (ActivityScenario<MainActivity> reopened = ActivityScenario.launch(MainActivity.class)) {
                 await(reopened, "Brand history");
+                await(reopened, "Recently watched");
                 assertEquals(1, provider.registrations.get());
                 assertEquals(1, provider.polls.get());
                 assertEquals(1, provider.refreshes.get());
@@ -359,6 +376,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> reopened = ActivityScenario.launch(MainActivity.class)) {
                 await(reopened, "Brand history");
                 assertEquals(1, provider.refreshes.get());
+                tap(reopened, "tab:You");
                 tap(reopened, "signout");
                 await(reopened, "Connect your YouTube account");
                 assertNull(store.load());
@@ -395,8 +413,10 @@ public final class SignInFlowTest {
                 tap(scenario, "identity1");
                 await(scenario, "YouTube did not allow access to this identity’s History.");
                 assertEquals("brand-page", store.load().pageId());
+                tap(scenario, "tab:You");
                 tap(scenario, "switch");
                 tap(scenario, "identity0");
+                tap(scenario, "tab:History");
                 await(scenario, "Owner history");
                 assertTrue(store.load().hasSelection());
                 assertNull(store.load().pageId());
@@ -410,6 +430,8 @@ public final class SignInFlowTest {
         withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Recently watched");
+                tap(scenario, "tab:History");
                 await(scenario, "Another video");
                 search(scenario, "studio");
                 scenario.onActivity(activity -> {
@@ -439,6 +461,7 @@ public final class SignInFlowTest {
             var opened = new AtomicReference<URI>();
             MainActivity.browserForTest = opened::set;
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 await(scenario, "Another video");
                 assertNull(opened.get());
@@ -446,6 +469,9 @@ public final class SignInFlowTest {
                 scenario.onActivity(activity -> previousRow.set(activity.findViewById(android.R.id.content)
                         .findViewWithTag("historyVideo:01234567890")));
                 search(scenario, "  STUDIO  ");
+                tap(scenario, "tab:Home");
+                await(scenario, "Recently watched");
+                tap(scenario, "tab:History");
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(android.R.id.content);
                     assertFalse(visible(root, "Brand history"));
@@ -466,8 +492,10 @@ public final class SignInFlowTest {
                 await(scenario, "Another video");
                 search(scenario, "studio");
                 assertEquals(1, provider.historyReads.get());
+                tap(scenario, "tab:You");
                 tap(scenario, "switch");
                 tap(scenario, "identity0");
+                tap(scenario, "tab:History");
                 await(scenario, "Owner history");
                 scenario.onActivity(activity -> assertEquals("", ((EditText) activity.findViewById(android.R.id.content)
                         .findViewWithTag("historySearch")).getText().toString()));
@@ -482,6 +510,7 @@ public final class SignInFlowTest {
         withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 await(scenario, "Load older videos");
                 search(scenario, "studio");
@@ -526,11 +555,14 @@ public final class SignInFlowTest {
         withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 tap(scenario, "historyMore");
                 assertTrue(provider.started.await(5, TimeUnit.SECONDS));
+                tap(scenario, "tab:You");
                 tap(scenario, "switch");
                 tap(scenario, "identity0");
+                tap(scenario, "tab:History");
                 provider.release.countDown();
                 await(scenario, "Owner history");
                 scenario.onActivity(activity -> {
