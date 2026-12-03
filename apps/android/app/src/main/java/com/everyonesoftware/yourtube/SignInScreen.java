@@ -26,6 +26,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.textclassifier.TextClassifier;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -263,8 +264,8 @@ final class SignInScreen {
         code.setTextColor(SAGE);
         code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         code.setGravity(Gravity.CENTER);
-        code.setPadding(dp(8), dp(14), dp(8), dp(14));
-        code.setBackground(shape(0xff243025, 0xff526652));
+        code.setPadding(dp(52), dp(14), dp(52), dp(14));
+        code.setMinHeight(dp(48));
         code.setSaveEnabled(false);
         code.setTextIsSelectable(true);
         code.setTextClassifier(TextClassifier.NO_OP);
@@ -285,8 +286,19 @@ final class SignInScreen {
             @Override public void onDestroyActionMode(ActionMode mode) { }
         });
         code.setContentDescription(context.getString(R.string.auth_code_label) + ": " + authorization.userCode());
-        content.addView(code, params(dp(10)));
-        inlineAction("copyConnectCode", R.string.auth_copy_code, () -> copyConnectCode(authorization, authorization.userCode()));
+        var box = new FrameLayout(context);
+        box.setBackground(shape(0xff243025, 0xff526652));
+        box.addView(code, new FrameLayout.LayoutParams(-1, -2));
+        var copy = new ConnectCodeCopyButton(context);
+        var target = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END | Gravity.CENTER_VERTICAL);
+        target.setMarginEnd(dp(4));
+        box.addView(copy, target);
+        copy.setOnClickListener(view -> {
+            if (!copy.isShown() || !copy.hasWindowFocus()) return;
+            if (copyConnectCode(authorization, authorization.userCode())) copy.copied();
+            else copy.announceForAccessibility(context.getString(R.string.auth_code_copy_failed));
+        });
+        content.addView(box, params(dp(10)));
     }
 
     private static void restrictCodeMenu(Menu menu) {
@@ -304,8 +316,12 @@ final class SignInScreen {
         var extras = new PersistableBundle();
         extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
         clip.getDescription().setExtras(extras);
-        clipboard.setPrimaryClip(clip);
-        return true;
+        try {
+            clipboard.setPrimaryClip(clip);
+            return true;
+        } catch (SecurityException ignored) {
+            return false;
+        }
     }
 
     private void openBrowser() {

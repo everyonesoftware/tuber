@@ -169,15 +169,50 @@ public final class SignInFlowTest {
                     assertTrue(code.onTextContextMenuItem(android.R.id.copy));
                     assertSensitiveClip(clipboard, "AMP");
                     stale.set(root.findViewWithTag("copyConnectCode"));
+                    assertTrue("Copy is an inline icon button", stale.get() instanceof android.widget.ImageButton);
+                    assertSame("The copy target belongs inside the code box", code.getParent(), stale.get().getParent());
                 });
-                tap(scenario, "copyConnectCode");
-                scenario.onActivity(activity -> assertSensitiveClip(activity.getSystemService(ClipboardManager.class), "SAMPLE"));
+                scenario.onActivity(activity -> {
+                    var button = (android.widget.ImageButton) stale.get();
+                    assertEquals("Copy code", button.getContentDescription());
+                    assertEquals("Copy code", button.getTooltipText());
+                    assertTrue(button.getWidth() >= Math.round(48 * activity.getResources().getDisplayMetrics().density));
+                    var glyphs = (android.graphics.drawable.LayerDrawable) button.getDrawable();
+                    assertEquals(0, glyphs.getDrawable(0).getAlpha());
+                    assertEquals(255, glyphs.getDrawable(1).getAlpha());
+                    assertEquals(0, glyphs.getDrawable(2).getAlpha());
+                    var before = new int[2];
+                    button.getLocationOnScreen(before);
+                    assertTrue(button.performClick());
+                    assertSensitiveClip(activity.getSystemService(ClipboardManager.class), "SAMPLE");
+                    assertEquals(255, glyphs.getDrawable(0).getAlpha());
+                    assertEquals(0, glyphs.getDrawable(1).getAlpha());
+                    assertEquals(255, glyphs.getDrawable(2).getAlpha());
+                    var after = new int[2];
+                    button.getLocationOnScreen(after);
+                    assertArrayEquals(before, after);
+                });
+                if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    waitFor(scenario, activity -> {
+                        var glyphs = (android.graphics.drawable.LayerDrawable) ((android.widget.ImageButton) stale.get()).getDrawable();
+                        int copyAlpha = glyphs.getDrawable(1).getAlpha();
+                        return copyAlpha > 0 && copyAlpha < 255 && glyphs.getDrawable(2).getAlpha() == 255 - copyAlpha
+                                && glyphs.getDrawable(0).getAlpha() == 255 - copyAlpha;
+                    }, "both glyphs and the plate during the crossfade");
+                }
+                waitFor(scenario, activity -> {
+                    var button = (android.widget.ImageButton) stale.get();
+                    var glyphs = (android.graphics.drawable.LayerDrawable) button.getDrawable();
+                    return glyphs.getDrawable(1).getAlpha() == 255 && glyphs.getDrawable(2).getAlpha() == 0;
+                }, "copy glyph restored after its checkmark");
                 tap(scenario, "cancel");
                 scenario.onActivity(activity -> {
                     var clipboard = activity.getSystemService(ClipboardManager.class);
                     clipboard.setPrimaryClip(ClipData.newPlainText("Test", "replacement"));
                     stale.get().performClick();
                     assertEquals("replacement", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+                    var glyphs = (android.graphics.drawable.LayerDrawable) ((android.widget.ImageButton) stale.get()).getDrawable();
+                    assertEquals(0, glyphs.getDrawable(2).getAlpha());
                 });
             }
         });

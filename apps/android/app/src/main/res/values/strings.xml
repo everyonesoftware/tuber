@@ -21,6 +21,8 @@
     <string name="auth_browser_return">Once you’ve approved in the browser, return here. YourTube checks when you return. If it doesn’t start, tap Check approval.</string>
     <string name="auth_code_label">Your sign-in code</string>
     <string name="auth_copy_code">Copy code</string>
+    <string name="auth_code_copied">Code copied.</string>
+    <string name="auth_code_copy_failed">Couldn’t copy the code. You can select and copy it manually.</string>
     <string name="auth_open_browser">Open browser</string>
     <string name="auth_check_approval">Check approval</string>
     <string name="auth_wait">Waiting for approval…</string>
