@@ -35,7 +35,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
-                await(scenario, "Couldn’t confirm approval with YouTube (YT-APPROVAL-429). No account was connected in YourTube.");
+                await(scenario, "Couldn’t confirm approval with YouTube (YT-APPROVAL-READ). No account was connected in YourTube.");
                 assertNull(store.load());
                 tap(scenario, "retry");
                 await(scenario, "SAMPLE");
@@ -424,7 +424,7 @@ public final class SignInFlowTest {
         @Override public Session complete(Authorization authorization) throws Failure {
             assertSame(issued, authorization);
             if (polls.incrementAndGet() == 1 && failFirstPoll) {
-                throw new Failure(Problem.NETWORK, ApprovalDiagnostic.THROTTLED);
+                throw new Failure(Problem.NETWORK, ApprovalDiagnostic.READ);
             }
             started.countDown();
             while (held && release.getCount() > 0) {

@@ -8,8 +8,20 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import okio.Buffer;
+import okio.BufferedSource;
+import okio.Okio;
+import okio.Source;
+import okio.Timeout;
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -247,7 +259,15 @@ public final class TvYouTubeAuthTest {
     }
 
     @Test public void approvalTransportFailureAndTimeoutHaveDifferentSafeCodes() throws Exception {
-        for (var problem : Arrays.asList(new IOException("private-marker"), new java.net.SocketTimeoutException("private-marker"))) {
+        var failures = new LinkedHashMap<IOException, String>();
+        failures.put(new IOException("private-marker"), "REQUEST");
+        failures.put(new java.net.UnknownHostException("private-marker"), "DNS");
+        failures.put(new javax.net.ssl.SSLException("private-marker"), "TLS");
+        failures.put(new java.net.ConnectException("private-marker"), "CONNECT");
+        failures.put(new java.net.SocketException("private-marker"), "SOCKET");
+        failures.put(new java.net.SocketTimeoutException("private-marker"), "TIMEOUT");
+        for (var entry : failures.entrySet()) {
+            var problem = entry.getKey();
             Fixture f = new Fixture();
             f.add(200, DEVICE);
             f.missingReply = problem;
@@ -255,10 +275,54 @@ public final class TvYouTubeAuthTest {
             var failure = assertThrows(YouTubeAuth.Failure.class, () -> f.client.complete(authorization));
             assertEquals(YouTubeAuth.Problem.NETWORK, failure.problem);
             boolean timeout = problem instanceof java.net.SocketTimeoutException;
-            assertTrue(failure.getMessage().contains(timeout ? "YT-APPROVAL-TIMEOUT" : "YT-APPROVAL-CONNECTION"));
+            assertTrue(failure.getMessage(), failure.getMessage().contains("(YT-APPROVAL-" + entry.getValue() + ")"));
             assertFalse(failure.getMessage().contains("private-marker"));
             assertNull(failure.getCause());
             assertEquals(timeout ? 6 : 4, f.requests.size());
+        }
+    }
+
+    @Test public void okhttpApprovalCallbacksDistinguishConnectionFromReadingResponse() throws Exception {
+        for (boolean reading : new boolean[] {false, true}) {
+            Fixture fixture = new Fixture();
+            fixture.add(200, DEVICE);
+            AtomicInteger polls = new AtomicInteger();
+            var client = new OkHttpClient.Builder().addInterceptor(chain -> {
+                var request = chain.request();
+                ResponseBody body;
+                if ("/o/oauth2/token".equals(request.url().encodedPath())) {
+                    polls.incrementAndGet();
+                    if (!reading) throw new java.net.UnknownHostException("private-host-marker");
+                    body = new ResponseBody() {
+                        private final BufferedSource source = Okio.buffer(new Source() {
+                            @Override public long read(Buffer target, long count) throws IOException {
+                                throw new java.net.SocketException("private-body-marker");
+                            }
+                            @Override public Timeout timeout() { return Timeout.NONE; }
+                            @Override public void close() {}
+                        });
+                        @Override public MediaType contentType() { return null; }
+                        @Override public long contentLength() { return -1; }
+                        @Override public BufferedSource source() { return source; }
+                    };
+                } else {
+                    body = ResponseBody.create(fixture.replies.removeFirst().body(), null);
+                }
+                return new Response.Builder().request(request).protocol(Protocol.HTTP_2)
+                        .code(200).message("OK").body(body).build();
+            }).build();
+            try {
+                var auth = new TvYouTubeAuth(new TvYouTubeAuth.HttpTransport(client), () -> 1_000L, millis -> {});
+                var authorization = auth.begin("device-id");
+                var failure = assertThrows(YouTubeAuth.Failure.class, () -> auth.complete(authorization));
+                assertEquals(YouTubeAuth.Problem.NETWORK, failure.problem);
+                assertEquals(reading ? YouTubeAuth.ApprovalDiagnostic.READ : YouTubeAuth.ApprovalDiagnostic.DNS, failure.approvalDiagnostic);
+                assertFalse(failure.getMessage().contains("private-"));
+                assertNull(failure.getCause());
+                assertEquals(1, polls.get());
+            } finally {
+                client.dispatcher().executorService().shutdownNow();
+            }
         }
     }
 

@@ -2,7 +2,10 @@ package com.everyonesoftware.yourtube;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.net.ConnectException;
+import java.net.SocketException;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -15,6 +18,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.net.ssl.SSLException;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.CookieJar;
@@ -562,25 +566,48 @@ final class TvYouTubeAuth implements YouTubeAuth {
             Reply reply = transport.fetch(uri, headers, body, limit);
             checkInterrupted();
             return reply;
-        } catch (InterruptedIOException timeout) {
+        } catch (IOException problem) {
             checkInterrupted();
-            throw polling ? new Failure(Problem.POLL_TRANSIENT, ApprovalDiagnostic.TIMEOUT) : new Failure(Problem.NETWORK);
-        } catch (IOException | IllegalArgumentException ignored) {
+            var diagnostic = problem instanceof TransportFailure safe ? safe.diagnostic : transportDiagnostic(problem, false);
+            throw new Failure(polling && diagnostic == ApprovalDiagnostic.TIMEOUT ? Problem.POLL_TRANSIENT : Problem.NETWORK,
+                    polling ? diagnostic : null);
+        } catch (IllegalArgumentException ignored) {
             checkInterrupted();
-            throw new Failure(Problem.NETWORK, polling ? ApprovalDiagnostic.CONNECTION : null);
+            throw new Failure(Problem.NETWORK, polling ? ApprovalDiagnostic.REQUEST : null);
         }
     }
 
-    private static final class HttpTransport implements Transport {
+    private static ApprovalDiagnostic transportDiagnostic(IOException problem, boolean readingResponse) {
+        if (problem instanceof InterruptedIOException) return ApprovalDiagnostic.TIMEOUT;
+        if (readingResponse) return ApprovalDiagnostic.READ;
+        if (problem instanceof UnknownHostException) return ApprovalDiagnostic.DNS;
+        if (problem instanceof SSLException) return ApprovalDiagnostic.TLS;
+        if (problem instanceof ConnectException) return ApprovalDiagnostic.CONNECT;
+        if (problem instanceof SocketException) return ApprovalDiagnostic.SOCKET;
+        return ApprovalDiagnostic.REQUEST;
+    }
+
+    // Only the allowlisted category crosses the asynchronous boundary: never the raw cause.
+    private static final class TransportFailure extends IOException {
+        final ApprovalDiagnostic diagnostic;
+        TransportFailure(IOException problem, boolean readingResponse) {
+            diagnostic = transportDiagnostic(problem, readingResponse);
+        }
+    }
+
+    static final class HttpTransport implements Transport {
         private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
-        private final OkHttpClient client = new OkHttpClient.Builder()
+        private final Call.Factory client;
+        HttpTransport() { this(new OkHttpClient.Builder()
                 .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
                 .cookieJar(CookieJar.NO_COOKIES).callTimeout(20, TimeUnit.SECONDS)
                 .addNetworkInterceptor(chain -> {
                     Response response = chain.proceed(chain.request());
                     // OkHttp can replay a 503 with Retry-After: 0 even with connection retries off.
                     return response.code() == 503 ? response.newBuilder().removeHeader("Retry-After").build() : response;
-                }).build();
+                }).build()); }
+
+        HttpTransport(Call.Factory client) { this.client = client; }
 
         @Override public Reply fetch(URI uri, Map<String, String> headers, String body, int limit)
                 throws IOException, InterruptedException, Failure {
@@ -590,7 +617,9 @@ final class TvYouTubeAuth implements YouTubeAuth {
             Call call = client.newCall(request.build());
             var pending = new CompletableFuture<Reply>();
             call.enqueue(new Callback() {
-                @Override public void onFailure(Call ignored, IOException problem) { pending.completeExceptionally(problem); }
+                @Override public void onFailure(Call ignored, IOException problem) {
+                    pending.completeExceptionally(new TransportFailure(problem, false));
+                }
                 @Override public void onResponse(Call ignored, Response response) {
                     try (Response closeable = response) {
                         int status = closeable.code();
@@ -611,7 +640,9 @@ final class TvYouTubeAuth implements YouTubeAuth {
                         boolean oversized = source.request(limit + 1L);
                         if (oversized && !historyForbidden) throw invalid();
                         pending.complete(new Reply(status, oversized ? "" : source.readUtf8()));
-                    } catch (IOException | Failure problem) {
+                    } catch (IOException problem) {
+                        pending.completeExceptionally(new TransportFailure(problem, true));
+                    } catch (Failure problem) {
                         pending.completeExceptionally(problem);
                     }
                 }
@@ -623,7 +654,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 throw interrupted;
             } catch (ExecutionException failed) {
                 if (failed.getCause() instanceof Failure safe) throw safe;
-                if (failed.getCause() instanceof InterruptedIOException) throw new InterruptedIOException();
+                if (failed.getCause() instanceof TransportFailure safe) throw safe;
                 throw new IOException();
             }
         }
