@@ -237,10 +237,28 @@ public final class TvYouTubeAuthTest {
             f.add(200, DEVICE);
             f.replies.add(throttle);
             var authorization = f.client.begin("device-id");
-            assertEquals(YouTubeAuth.Problem.NETWORK,
-                    assertThrows(YouTubeAuth.Failure.class, () -> f.client.complete(authorization)).problem);
+            var failure = assertThrows(YouTubeAuth.Failure.class, () -> f.client.complete(authorization));
+            assertEquals(YouTubeAuth.Problem.NETWORK, failure.problem);
+            assertTrue(failure.getMessage().contains(throttle.status() == 429 ? "YT-APPROVAL-429" : "YT-APPROVAL-5XX"));
+            assertFalse(failure.getMessage().contains("private-body-marker"));
             assertEquals(Collections.singletonList(5_000L), f.waits);
             assertEquals(4, f.requests.size());
+        }
+    }
+
+    @Test public void approvalTransportFailureAndTimeoutHaveDifferentSafeCodes() throws Exception {
+        for (var problem : Arrays.asList(new IOException("private-marker"), new java.net.SocketTimeoutException("private-marker"))) {
+            Fixture f = new Fixture();
+            f.add(200, DEVICE);
+            f.missingReply = problem;
+            var authorization = f.client.begin("device-id");
+            var failure = assertThrows(YouTubeAuth.Failure.class, () -> f.client.complete(authorization));
+            assertEquals(YouTubeAuth.Problem.NETWORK, failure.problem);
+            boolean timeout = problem instanceof java.net.SocketTimeoutException;
+            assertTrue(failure.getMessage().contains(timeout ? "YT-APPROVAL-TIMEOUT" : "YT-APPROVAL-CONNECTION"));
+            assertFalse(failure.getMessage().contains("private-marker"));
+            assertNull(failure.getCause());
+            assertEquals(timeout ? 6 : 4, f.requests.size());
         }
     }
 
@@ -475,6 +493,7 @@ public final class TvYouTubeAuthTest {
         final TvYouTubeAuth client;
         long now = 1_000;
         boolean interruptDelay;
+        IOException missingReply = new IOException("private-marker");
 
         int timeOutOnRequest = -1;
 
@@ -491,7 +510,7 @@ public final class TvYouTubeAuthTest {
                     now += 2_000;
                     throw new java.net.SocketTimeoutException("private-marker");
                 }
-                if (replies.isEmpty()) throw new IOException("private-marker");
+                if (replies.isEmpty()) throw missingReply;
                 return replies.removeFirst();
             }, () -> now, millis -> {
                 if (interruptDelay) throw new InterruptedException();

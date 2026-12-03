@@ -27,19 +27,31 @@ interface YouTubeAuth {
 
     enum Problem { EXPIRED, DECLINED, AUTH_REQUIRED, REFRESH_GRANT_REJECTED, HISTORY_DENIED, NETWORK, POLL_TRANSIENT, INVALID_RESPONSE }
 
+    enum ApprovalDiagnostic {
+        CONNECTION("YT-APPROVAL-CONNECTION"), TIMEOUT("YT-APPROVAL-TIMEOUT"),
+        THROTTLED("YT-APPROVAL-429"), SERVER("YT-APPROVAL-5XX");
+
+        final String label;
+        ApprovalDiagnostic(String label) { this.label = label; }
+    }
+
     final class Failure extends Exception {
         final Problem problem;
+        final ApprovalDiagnostic approvalDiagnostic;
 
-        Failure(Problem problem) {
-            super(switch (problem) {
+        Failure(Problem problem) { this(problem, null); }
+
+        Failure(Problem problem, ApprovalDiagnostic approvalDiagnostic) {
+            super((switch (problem) {
                 case EXPIRED -> "The activation code expired. Start sign-in again.";
                 case DECLINED -> "YouTube sign-in was declined.";
                 case AUTH_REQUIRED, REFRESH_GRANT_REJECTED -> "Sign in to YouTube again.";
                 case HISTORY_DENIED -> "YouTube did not allow access to this identity’s History.";
                 case NETWORK, POLL_TRANSIENT -> "YouTube could not be reached. Try again later.";
                 case INVALID_RESPONSE -> "YouTube returned an unsupported response.";
-            });
+            }) + (approvalDiagnostic == null ? "" : " (" + approvalDiagnostic.label + ")"));
             this.problem = problem;
+            this.approvalDiagnostic = approvalDiagnostic;
         }
     }
 

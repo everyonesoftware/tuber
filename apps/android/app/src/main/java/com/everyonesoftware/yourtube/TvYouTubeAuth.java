@@ -110,7 +110,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
             } catch (Failure failure) {
                 if (failure.problem != Problem.POLL_TRANSIENT) throw failure;
                 if (now.getAsLong() >= authorization.expiresAtMs()) throw new Failure(Problem.EXPIRED);
-                if (++consecutiveFailures == 3) throw new Failure(Problem.NETWORK);
+                if (++consecutiveFailures == 3) throw new Failure(Problem.NETWORK, failure.approvalDiagnostic);
                 interval *= 2;
                 continue;
             }
@@ -507,8 +507,13 @@ final class TvYouTubeAuth implements YouTubeAuth {
             throw new Failure(!history || explicitlyUnauthenticated(reply.body())
                     ? Problem.AUTH_REQUIRED : Problem.HISTORY_DENIED);
         }
-        if (polling && !reply.hasRetryAfter() && (status == 502 || status == 504)) throw new Failure(Problem.POLL_TRANSIENT);
-        if (status == 429 || status >= 500) throw new Failure(Problem.NETWORK);
+        if (polling && !reply.hasRetryAfter() && (status == 502 || status == 504)) {
+            throw new Failure(Problem.POLL_TRANSIENT, ApprovalDiagnostic.SERVER);
+        }
+        if (status == 429 || status >= 500) {
+            throw new Failure(Problem.NETWORK,
+                    !polling ? null : status == 429 ? ApprovalDiagnostic.THROTTLED : ApprovalDiagnostic.SERVER);
+        }
         if (status < 200 || (status >= 300 && status < 400)) throw invalid();
         JSONObject result = json(reply.body());
         Object error = result.opt("error");
@@ -559,10 +564,10 @@ final class TvYouTubeAuth implements YouTubeAuth {
             return reply;
         } catch (InterruptedIOException timeout) {
             checkInterrupted();
-            throw new Failure(polling ? Problem.POLL_TRANSIENT : Problem.NETWORK);
+            throw polling ? new Failure(Problem.POLL_TRANSIENT, ApprovalDiagnostic.TIMEOUT) : new Failure(Problem.NETWORK);
         } catch (IOException | IllegalArgumentException ignored) {
             checkInterrupted();
-            throw new Failure(Problem.NETWORK);
+            throw new Failure(Problem.NETWORK, polling ? ApprovalDiagnostic.CONNECTION : null);
         }
     }
 

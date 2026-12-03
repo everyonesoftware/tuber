@@ -37,6 +37,7 @@ public final class SignInModel extends ViewModel {
     Screen screen = Screen.RESTORE;
     Retry retry;
     int message;
+    YouTubeAuth.ApprovalDiagnostic approvalDiagnostic;
     YouTubeAuth.Authorization authorization;
     List<YouTubeAuth.Identity> identities = Collections.emptyList();
     YouTubeAuth.Identity selected;
@@ -351,19 +352,20 @@ public final class SignInModel extends ViewModel {
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             } catch (YouTubeAuth.Failure failure) {
-                main.post(() -> { if (generation == owner) handleFailure(recovery, failure.problem); });
+                main.post(() -> { if (generation == owner) handleFailure(recovery, failure); });
             } catch (YouTubeLoginStore.Failure failure) {
                 main.post(() -> { if (generation == owner) error(recovery, R.string.auth_storage_error); });
             }
         });
     }
 
-    private void handleFailure(Retry recovery, YouTubeAuth.Problem problem) {
+    private void handleFailure(Retry recovery, YouTubeAuth.Failure failure) {
+        var problem = failure.problem;
         if (problem == YouTubeAuth.Problem.REFRESH_GRANT_REJECTED) {
             signOut();
             return;
         }
-        error(recovery, switch (problem) {
+        int text = switch (problem) {
             case EXPIRED -> R.string.auth_expired;
             case DECLINED -> R.string.auth_declined;
             case AUTH_REQUIRED, REFRESH_GRANT_REJECTED -> R.string.auth_rejected;
@@ -374,10 +376,15 @@ public final class SignInModel extends ViewModel {
                 default -> R.string.auth_network_error;
             };
             case INVALID_RESPONSE -> R.string.auth_response_error;
-        });
+        };
+        error(recovery, text, text == R.string.auth_approval_connection_error ? failure.approvalDiagnostic : null);
     }
 
     private void error(Retry recovery, int text) {
+        error(recovery, text, null);
+    }
+
+    private void error(Retry recovery, int text, YouTubeAuth.ApprovalDiagnostic diagnostic) {
         if (recovery == Retry.HISTORY && history.videos() != null) {
             loading = false;
             pending = null;
@@ -394,12 +401,16 @@ public final class SignInModel extends ViewModel {
         if (recovery == Retry.SIGN_OUT) clearing = false;
         retry = recovery;
         message = text;
+        approvalDiagnostic = diagnostic;
         show(Screen.ERROR);
     }
 
     private void show(Screen next) {
         screen = next;
-        if (next != Screen.ERROR) retry = null;
+        if (next != Screen.ERROR) {
+            retry = null;
+            approvalDiagnostic = null;
+        }
         if (observer != null) observer.run();
     }
 

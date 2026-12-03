@@ -136,6 +136,9 @@ final class SignInScreen {
             case ERROR -> {
                 heading(R.string.auth_error_title);
                 TextView error = body(model.message);
+                if (model.approvalDiagnostic != null) {
+                    error.setText(context.getString(R.string.auth_approval_diagnostic, model.approvalDiagnostic.label));
+                }
                 error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                 int retryLabel = model.message == R.string.auth_expired ? R.string.auth_new_code : R.string.auth_retry;
                 action("retry", retryLabel, true, model::retry);
