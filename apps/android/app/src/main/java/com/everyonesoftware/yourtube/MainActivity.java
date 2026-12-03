@@ -74,7 +74,7 @@ public final class MainActivity extends ComponentActivity {
             @Override public void handleOnBackPressed() {
                 if (local) { setLocal(false); return; }
                 switch (signIn.screen) {
-                    case REQUEST, CODE, WAITING, ACCOUNTS, CHOOSE -> signIn.cancel();
+                    case REQUEST, CODE, APPROVAL, WAITING, ACCOUNTS, CHOOSE -> signIn.cancel();
                     case ERROR -> {
                         if (signIn.retry == SignInModel.Retry.BEGIN) signIn.cancel();
                         else setLocal(true);

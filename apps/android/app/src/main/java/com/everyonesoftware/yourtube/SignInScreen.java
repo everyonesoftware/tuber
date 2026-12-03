@@ -79,16 +79,18 @@ final class SignInScreen {
                 progress(R.string.auth_request);
                 cancel();
             }
-            case CODE, WAITING -> {
+            case CODE, APPROVAL, WAITING -> {
                 eyebrow(R.string.auth_step_browser);
                 heading(R.string.auth_browser_title);
-                body(R.string.auth_browser_instructions);
+                if (model.screen != SignInModel.Screen.WAITING) body(R.string.auth_browser_instructions);
                 showConnectCode();
-                if (model.screen == SignInModel.Screen.CODE) {
+                if (model.screen != SignInModel.Screen.WAITING) {
+                    boolean ready = model.screen == SignInModel.Screen.APPROVAL;
                     browserError = body(R.string.auth_browser_error);
                     browserError.setVisibility(View.GONE);
                     browserError.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-                    action("browser", R.string.auth_open_browser, true, this::openBrowser);
+                    if (ready) action("checkApproval", R.string.auth_check_approval, true, model::checkApproval);
+                    action("browser", R.string.auth_open_browser, !ready, this::openBrowser);
                 } else {
                     progress(R.string.auth_wait);
                 }

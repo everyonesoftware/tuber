@@ -28,6 +28,27 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class SignInFlowTest {
+    @Test public void openingBrowserDoesNotPollUntilUserChecksApprovalAfterReturn() throws Exception {
+        Fake provider = new Fake(false);
+        withFixture(provider, store -> {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "signin");
+                tap(scenario, "browser");
+                assertFalse("Opening the browser must not poll", provider.started.await(500, TimeUnit.MILLISECONDS));
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+                await(scenario, "Check approval");
+                assertEquals(0, provider.polls.get());
+                assertNull(store.load());
+                scenario.recreate();
+                tap(scenario, "checkApproval");
+                await(scenario, "Choose an identity");
+                assertEquals(1, provider.registrations.get());
+                assertEquals(1, provider.polls.get());
+            }
+        });
+    }
+
     @Test public void approvalConnectionFailureIsDistinguishedFromOtherSignInStages() throws Exception {
         Fake provider = new Fake(false);
         provider.failFirstPoll = true;
@@ -35,6 +56,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
+                tap(scenario, "checkApproval");
                 await(scenario, "Couldn’t confirm approval with YouTube (YT-APPROVAL-READ). No account was connected in YourTube.");
                 assertNull(store.load());
                 tap(scenario, "retry");
@@ -53,6 +75,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
+                tap(scenario, "checkApproval");
                 await(scenario, "YourTube couldn’t load your YouTube identities (YT-IDENTITIES). Try again to reload them.");
                 assertNull(store.load());
                 tap(scenario, "retry");
@@ -179,6 +202,7 @@ public final class SignInFlowTest {
                 tap(scenario, "signin");
                 assertEquals(0, provider.polls.get());
                 tap(scenario, "browser");
+                tap(scenario, "checkApproval");
                 tap(scenario, "identity1");
                 await(scenario, "Brand history");
                 assertEquals("brand-page", provider.historyIdentity);
@@ -202,6 +226,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
+                tap(scenario, "checkApproval");
                 assertTrue(provider.started.await(5, TimeUnit.SECONDS));
                 tap(scenario, "cancel");
                 provider.release.countDown();
@@ -220,6 +245,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
+                tap(scenario, "checkApproval");
                 tap(scenario, "identity1");
                 await(scenario, "YouTube did not allow access to this identity’s History.");
                 assertEquals("brand-page", store.load().pageId());

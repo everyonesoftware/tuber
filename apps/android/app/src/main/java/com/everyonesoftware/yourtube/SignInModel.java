@@ -14,7 +14,7 @@ import java.util.function.Consumer;
 
 /** Main-thread state, retained while Android recreates the activity. */
 public final class SignInModel extends ViewModel {
-    enum Screen { RESTORE, WELCOME, REQUEST, CODE, WAITING, ACCOUNTS, CHOOSE, HISTORY, ERROR }
+    enum Screen { RESTORE, WELCOME, REQUEST, CODE, APPROVAL, WAITING, ACCOUNTS, CHOOSE, HISTORY, ERROR }
     enum Retry { BEGIN, RESTORE, ACCOUNTS, HISTORY, SIGN_OUT }
     enum HistoryOperation { INITIAL, REFRESH, OLDER }
 
@@ -126,10 +126,16 @@ public final class SignInModel extends ViewModel {
         return true;
     }
 
-    boolean canOpenBrowser() { return screen == Screen.CODE && !expireCode(); }
+    boolean canOpenBrowser() {
+        return (screen == Screen.CODE || screen == Screen.APPROVAL) && authorization != null && !expireCode();
+    }
 
     void browserOpened() {
-        if (!canOpenBrowser()) return;
+        if (screen == Screen.CODE && canOpenBrowser()) show(Screen.APPROVAL);
+    }
+
+    void checkApproval() {
+        if (screen != Screen.APPROVAL || authorization == null || expireCode()) return;
         var request = authorization;
         show(Screen.WAITING);
         run(Retry.BEGIN, owner -> api.complete(request), result -> {
