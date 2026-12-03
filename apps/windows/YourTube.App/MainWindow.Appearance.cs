@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using EveryoneSoftware.WindowsCommon;
 using Microsoft.UI;
+using Microsoft.UI.System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -13,7 +14,7 @@ namespace YourTube.App;
 internal sealed partial class MainWindow
 {
     private static readonly string AppearancePath = Path.Combine(DeviceIdentity.ProfileDirectory, "appearance.txt");
-    private readonly AccessibilitySettings appearanceAccessibility = new();
+    private ThemeSettings? appearanceAccessibility;
     private readonly UISettings appearanceSystemColors = new();
     private TuberTheme theme;
     private readonly SolidColorBrush activeRailBackground = new();
@@ -27,6 +28,7 @@ internal sealed partial class MainWindow
 
     private void InitializeAppearance()
     {
+        appearanceAccessibility = ThemeSettings.CreateForWindowId(AppWindow.Id);
         theme = AppearancePreference.Load(AppearancePath);
         var chooser = C<ComboBox>("AppearanceTheme");
         chooser.SelectedIndex = (int)theme;
@@ -41,17 +43,18 @@ internal sealed partial class MainWindow
             status.Text = saved ? "" : "Theme changed for this session, but couldn't be saved.";
             status.Visibility = saved ? Visibility.Collapsed : Visibility.Visible;
         };
-        appearanceAccessibility.HighContrastChanged += ContrastChanged;
+        appearanceAccessibility.Changed += ContrastChanged;
         appearanceSystemColors.ColorValuesChanged += SystemColorsChanged;
     }
 
     private void DisposeAppearance()
     {
-        appearanceAccessibility.HighContrastChanged -= ContrastChanged;
+        if (appearanceAccessibility is not null)
+            appearanceAccessibility.Changed -= ContrastChanged;
         appearanceSystemColors.ColorValuesChanged -= SystemColorsChanged;
     }
 
-    private void ContrastChanged(AccessibilitySettings _, object args) => QueueSystemAppearance();
+    private void ContrastChanged(ThemeSettings _, object args) => QueueSystemAppearance();
     private void SystemColorsChanged(UISettings _, object args) => QueueSystemAppearance();
 
     private void QueueSystemAppearance() => DispatcherQueue.TryEnqueue(() =>
@@ -90,7 +93,7 @@ internal sealed partial class MainWindow
     private void ApplySystemAppearance()
     {
         var palette = TuberPalette.For(theme);
-        bool contrast = appearanceAccessibility.HighContrast;
+        bool contrast = appearanceAccessibility?.HighContrast == true;
         // WinUI theme resources handle the XAML automatically. Programmatic cards and native
         // caption buttons consume the same system window/highlight roles when contrast is on.
         Color surface = contrast ? SystemColor(SystemRole.Window) : palette.Surface;

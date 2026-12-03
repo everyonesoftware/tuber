@@ -33,7 +33,10 @@ internal static class AppearanceTests
             .Elements().SingleOrDefault(e => (string?)e.Attribute(x + "Key") == key)?.Attribute("Color");
         StateTests.Verify(Color("Default", "TuberSurface") == "#22291f" && Color("Default", "TuberAccent") == "#c8df9f" &&
             Color("HighContrast", "TuberSurface") == "{ThemeResource SystemColorWindowColor}" &&
-            Color("HighContrast", "TuberAccent") == "{ThemeResource SystemColorHighlightColor}" && theme.Contains("HighContrastChanged"),
+            Color("HighContrast", "TuberAccent") == "{ThemeResource SystemColorHighlightColor}" &&
+            theme.Contains("ThemeSettings.CreateForWindowId(AppWindow.Id)") &&
+            theme.Contains("appearanceAccessibility.Changed += ContrastChanged") &&
+            theme.Contains("appearanceAccessibility.Changed -= ContrastChanged") && !theme.Contains("HighContrastChanged"),
             "Root Cellar defaults delegate contrast colors and updates to Windows");
         var normal = resources.Descendants().First(e => (string?)e.Attribute(x + "Key") == "Default");
         StateTests.Verify(normal.Elements().All(e => Color("HighContrast", (string)e.Attribute(x + "Key")!)?.StartsWith("{ThemeResource SystemColor") == true),
