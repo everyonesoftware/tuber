@@ -49,18 +49,21 @@ test('Android uses one pinned, read-only common build and never hands an unsigne
  assert.equal((yaml.match(/^  android:$/gm)??[]).length,1);
  const android=yaml.match(/^  android:\r?\n((?: {4}[^\n]*\r?\n)+)/m)?.[1]??'';
  assert.match(android,/needs: validate/);
- assert.match(android,/if: needs.validate.outputs.android == 'true'/);
+ assert.match(android,/if: .*needs.validate.outputs.android == 'true'/);
  assert.match(android,/uses: everyonesoftware\/workflows-common\/\.github\/workflows\/build-android-v1\.yml@[0-9a-f]{40}/);
  assert.match(android,/permissions:\s+contents: read/);
  assert.match(android,/build-script: scripts\/build-android\.sh/);
- assert.match(yaml,/sign_android:\s+description:[^\n]+\s+type: boolean\s+default: false/);
- assert.match(android,/signing-enabled: \$\{\{ github.event_name == 'workflow_dispatch' && github.ref == 'refs\/heads\/main' && inputs.sign_android \}\}/);
- assert.match(android,/artifact-name: .*android-signed.*android-unsigned/);
+ assert.match(android,/signing-enabled: true/);
+ assert.match(android,/artifact-name: android-signed-\$\{\{ github.sha \}\}/);
  for (const name of ['KEYSTORE_BASE64','KEYSTORE_PASSWORD','KEY_ALIAS','KEY_PASSWORD']) {
-   assert.match(android,new RegExp(`refs/heads/main' && inputs.sign_android && secrets.ANDROID_${name}`));
+   assert.match(android,new RegExp(`secrets.ANDROID_${name}`));
  }
  const release=yaml.slice(yaml.indexOf('\n  release:\n'));
- assert.doesNotMatch(release,/android/);
+ assert.match(android,/refs\/heads\/main/);
+ assert.match(release,/needs: \[validate, windows, android\]/);
+ assert.match(release,/needs.android.result == 'success' \|\| needs.android.result == 'skipped'/);
+ assert.match(release,/name: android-signed-\$\{\{ github.sha \}\}/);
+ assert.match(release,/Publish verified Android assets\n\s+if: needs.android.result == 'success'\n\s+run: node scripts\/publish-android-release\.mjs artifacts\/android-release/);
 });
 
 test('only explicitly Android-owned workflow edits can preserve Windows binaries',()=>{

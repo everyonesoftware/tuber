@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 export const manifestName = 'yourtube-windows.json';
 export const maxManifestBytes = 1024 * 1024;
 
-const androidTools = ['scripts/build-android.sh', 'scripts/select-android.mjs'];
+const androidTools = ['scripts/build-android.sh', 'scripts/test-android-native.sh'];
+const androidControl = ['scripts/select-android.mjs', 'scripts/publish-android-release.mjs'];
 const androidFixtures = 'apps/windows/YourTube.Playback.NativeValidation/Fixtures/';
 export function selectsAndroid(paths) {
   return paths.some(path => path.startsWith('apps/android/') || androidTools.includes(path) ||
@@ -24,18 +25,43 @@ export function affectsWindowsWorkflow(before, after) {
       `      ${name}: \${{ ${signCondition} && secrets.ANDROID_${name.toUpperCase().replaceAll('-', '_')} || '' }}`),
     '  windows:',
   ].join('\n');
+  const publicBuild = [
+    "    if: github.repository == 'everyonesoftware/yourtube' && github.ref == 'refs/heads/main' && needs.validate.outputs.android == 'true'",
+    '    uses: everyonesoftware/workflows-common/.github/workflows/build-android-v1.yml@PIN',
+    '    permissions:', '      contents: read', '    with:', '      build-script: scripts/build-android.sh',
+    '      version: 0.1.${{ github.run_number }}', '      artifact-name: android-signed-${{ github.sha }}',
+    '      artifact-path: artifacts/android-ci', '      signing-enabled: true', '    secrets:',
+    ...['keystore-base64', 'keystore-password', 'key-alias', 'key-password'].map(name =>
+      `      ${name}: \${{ secrets.ANDROID_${name.toUpperCase().replaceAll('-', '_')} }}`),
+    '  windows:',
+  ].join('\n');
+  const androidPublish = [
+    '      - uses: actions/download-artifact@v4',
+    "        if: needs.android.result == 'success'", '        with:',
+    '          name: android-signed-${{ github.sha }}', '          path: artifacts/android-release',
+    '      - name: Set up Android publication verification', "        if: needs.android.result == 'success'",
+    `        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'`,
+    '      - name: Publish verified Android assets', "        if: needs.android.result == 'success'",
+    '        run: node scripts/publish-android-release.mjs artifacts/android-release',
+    '        env:', '          GH_TOKEN: ${{ github.token }}', '',
+  ].join('\n');
   const withoutAndroid = text => text
+    .replace(/(^    uses: everyonesoftware\/workflows-common\/\.github\/workflows\/build-android-v1\.yml@)[0-9a-f]{40}$/m, '$1PIN')
+    .replace(publicBuild, "    if: needs.validate.outputs.android == 'true'\n    uses: everyonesoftware/workflows-common/.github/workflows/build-android-v1.yml@PIN\n    permissions:\n      contents: read\n    with:\n      build-script: scripts/build-android.sh\n      version: 0.1.${{ github.run_number }}\n      artifact-name: android-unsigned-${{ github.sha }}\n      artifact-path: artifacts/android-ci\n      signing-enabled: false\n  windows:")
+    .replace(/^  release:\n    needs: \[validate, windows, android\]$/m, '  release:\n    needs: [validate, windows]')
+    .replace(" && (needs.android.result == 'success' || needs.android.result == 'skipped')\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write", '\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write')
+    .replace(androidPublish, '')
     .replace('  workflow_dispatch:\n    inputs:\n      sign_android:\n        description: Build a signed Android release candidate\n        type: boolean\n        default: false\npermissions:', '  workflow_dispatch:\npermissions:')
     .replace(signedBlock, "      artifact-name: android-unsigned-${{ github.sha }}\n      artifact-path: artifacts/android-ci\n      signing-enabled: false\n  windows:")
     .replace(/^(jobs:\n  validate:\n    runs-on: ubuntu-latest\n)    permissions:\n      contents: read\n      actions: read\n(    outputs:\n      windows: \$\{\{ steps\.select\.outputs\.windows \}\}\n)      android: \$\{\{ steps\.android\.outputs\.android \}\}\n/m, '$1$2')
     .replace(/^      - id: android\n        run: node scripts\/select-android\.mjs\n        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n(?=  android:\n)/m, '')
-    .replace(/^  android:\n    needs: validate\n    if: needs\.validate\.outputs\.android == 'true'\n    uses: everyonesoftware\/workflows-common\/\.github\/workflows\/build-android-v1\.yml@[0-9a-f]{40}\n    permissions:\n      contents: read\n    with:\n      build-script: scripts\/build-android\.sh\n      version: 0\.1\.\$\{\{ github\.run_number \}\}\n      artifact-name: android-unsigned-\$\{\{ github\.sha \}\}\n      artifact-path: artifacts\/android-ci\n      signing-enabled: (?:true|false)\n(?=  windows:\n)/m, '');
+    .replace(/^  android:\n    needs: validate\n    if: needs\.validate\.outputs\.android == 'true'\n    uses: everyonesoftware\/workflows-common\/\.github\/workflows\/build-android-v1\.yml@PIN\n    permissions:\n      contents: read\n    with:\n      build-script: scripts\/build-android\.sh\n      version: 0\.1\.\$\{\{ github\.run_number \}\}\n      artifact-name: android-unsigned-\$\{\{ github\.sha \}\}\n      artifact-path: artifacts\/android-ci\n      signing-enabled: (?:true|false)\n(?=  windows:\n)/m, '');
   return withoutAndroid(before) !== withoutAndroid(after);
 }
 
 export function selectsWindows(paths) {
   return paths.some(path => {
-    if (path.startsWith('apps/android/') || androidTools.includes(path)) return false;
+    if (path.startsWith('apps/android/') || androidTools.includes(path) || androidControl.includes(path)) return false;
     if (/^apps\/windows\/YourTube\.(Playback|Settings)\.NativeValidation\//.test(path) ||
         ['scripts/test-windows-playback.ps1', 'scripts/test-windows-settings.ps1'].includes(path)) return false;
     if (path.startsWith('apps/windows/') || ['global.json', '.github/workflows/ci.yml', 'scripts/build-windows.ps1', 'scripts/test-windows-native.ps1'].includes(path)) return true;

@@ -5,8 +5,8 @@ set +x
 
 [[ ${RELEASE_SIGNING_ENABLED:-} == true || ${RELEASE_SIGNING_ENABLED:-} == false ]] || { printf 'Invalid signing mode.\n' >&2; exit 1; }
 if [[ $RELEASE_SIGNING_ENABLED == true ]]; then
-    [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch && ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_REPOSITORY:-} == everyonesoftware/yourtube ]] || {
-        printf 'Android signing requires a manual YourTube main run.\n' >&2; exit 1;
+    [[ ( ${GITHUB_EVENT_NAME:-} == push || ${GITHUB_EVENT_NAME:-} == workflow_dispatch ) && ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_REPOSITORY:-} == everyonesoftware/yourtube ]] || {
+        printf 'Android signing requires a trusted YourTube main run.\n' >&2; exit 1;
     }
     for setting in RELEASE_KEYSTORE_BASE64 RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
         [[ -n ${!setting:-} ]] || { printf 'Missing Android signing input: %s\n' "$setting" >&2; exit 1; }
@@ -27,7 +27,7 @@ fi
 
 env -u RELEASE_KEYSTORE_BASE64 -u RELEASE_KEYSTORE_PASSWORD -u RELEASE_KEY_ALIAS -u RELEASE_KEY_PASSWORD \
     bash apps/android/gradlew -p apps/android -PyourtubeBuildVersion="$RELEASE_VERSION" \
-    :app:lintDebug :app:assembleDebugAndroidTest :app:assembleRelease --console=plain --max-workers=2
+    :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --console=plain --max-workers=2
 
 apk=apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
 sdk_bin="${ANDROID_HOME:?Android SDK required}/build-tools/36.0.0"
@@ -55,6 +55,7 @@ if [[ $RELEASE_SIGNING_ENABLED == true ]]; then
     "$sdk_bin/apksigner" sign --ks "$private/key.jks" --ks-type JKS --ks-key-alias "$RELEASE_KEY_ALIAS" \
         --ks-pass env:RELEASE_KEYSTORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD --out "$private/$name" "$apk"
     unset RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_PASSWORD RELEASE_KEY_ALIAS
+    rm -- "$private/key.jks"
     # Public certificate; private signing material remains in GitHub Actions secrets.
     signer=a33a5795b34a59d9c7df53f787c2c112508cd7c81d5be78392a9e6a247ab21ee
     verified=$(LC_ALL=C "$sdk_bin/apksigner" verify --verbose --print-certs "$private/$name")
@@ -62,6 +63,7 @@ if [[ $RELEASE_SIGNING_ENABLED == true ]]; then
     [[ $signers == "$signer" ]] || { printf 'Unexpected Android signer.\n' >&2; exit 1; }
     apk="$private/$name"
     fingerprint="\"$signer\""
+    bash scripts/test-android-native.sh "$apk"
     umask 022
 fi
 mkdir -p -- "$RELEASE_ARTIFACT_DIR"

@@ -3,11 +3,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      sign_android:
-        description: Build a signed Android release candidate
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -40,21 +35,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
   android:
     needs: validate
-    if: needs.validate.outputs.android == 'true'
+    if: github.repository == 'everyonesoftware/yourtube' && github.ref == 'refs/heads/main' && needs.validate.outputs.android == 'true'
     uses: everyonesoftware/workflows-common/.github/workflows/build-android-v1.yml@df37f65a36289c97101bf31e06602deec683e54f
     permissions:
       contents: read
     with:
       build-script: scripts/build-android.sh
       version: 0.1.${{ github.run_number }}
-      artifact-name: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_android && 'android-signed' || 'android-unsigned' }}-${{ github.sha }}
+      artifact-name: android-signed-${{ github.sha }}
       artifact-path: artifacts/android-ci
-      signing-enabled: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_android }}
+      signing-enabled: true
     secrets:
-      keystore-base64: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_android && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
-      keystore-password: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_android && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
-      key-alias: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_android && secrets.ANDROID_KEY_ALIAS || '' }}
-      key-password: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_android && secrets.ANDROID_KEY_PASSWORD || '' }}
+      keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+      key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
   windows:
     needs: validate
     if: needs.validate.outputs.windows == 'true'
@@ -107,8 +102,8 @@ jobs:
           path: artifacts/windows/releases
           if-no-files-found: error
   release:
-    needs: [validate, windows]
-    if: always() && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
+    needs: [validate, windows, android]
+    if: always() && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped') && (needs.android.result == 'success' || needs.android.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -120,6 +115,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - uses: actions/download-artifact@v4
+        if: needs.android.result == 'success'
+        with:
+          name: android-signed-${{ github.sha }}
+          path: artifacts/android-release
+      - name: Set up Android publication verification
+        if: needs.android.result == 'success'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - name: Publish verified Android assets
+        if: needs.android.result == 'success'
+        run: node scripts/publish-android-release.mjs artifacts/android-release
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/download-artifact@v4
         if: needs.windows.result == 'success'
         with:

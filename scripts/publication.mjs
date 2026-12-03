@@ -18,7 +18,7 @@ function* pages(path) {
 }
 
 export function resolveTagSource(tag) {
- if(!/^v0\.1\.[1-9]\d{0,4}$/.test(tag)) throw new Error('Invalid Windows release tag');
+ if(!/^v0\.1\.[1-9]\d{0,4}(?:-android)?$/.test(tag)) throw new Error('Invalid release tag');
  let {object}=JSON.parse(gh('api',`repos/${repository}/git/ref/tags/${tag}`));
  const seen=new Set();
  while(object?.type==='tag') {
@@ -68,7 +68,7 @@ export function* windowsPublications() {
 
 export function discoverWindows() { return windowsPublications().next().value ?? null; }
 
-export function discoverAndroidDownload() {
+export function discoverAndroidDownload({verifySource=false}={}) {
  const tagPattern=/^v(0\.1\.([1-9]\d{0,4}))-android$/;
  const candidates=[...pages('releases')].filter(r=>r.draft===false && r.prerelease===false && tagPattern.test(r.tag_name));
  candidates.sort((a,b)=>Number(tagPattern.exec(b.tag_name)[2])-Number(tagPattern.exec(a.tag_name)[2]));
@@ -94,6 +94,15 @@ export function discoverAndroidDownload() {
   }
   if(readAsset(checksum).toString('utf8').trim()!==`${apk.digest.slice(7)}  ${name}`) throw new Error('Published Android checksum content mismatch');
   readAsset(apk);
-  return {version,apkUrl:apk.browser_download_url,checksumUrl:checksum.browser_download_url};
+  const download={version,apkUrl:apk.browser_download_url,checksumUrl:checksum.browser_download_url};
+  if(!verifySource) return download;
+  const manifest=JSON.parse(readAsset(requireAsset('build.json',4096)));
+  const sourceSha=resolveTagSource(tag);
+  if(manifest.platform!=='android' || manifest.packageId!=='com.everyonesoftware.yourtube' || manifest.version!==version ||
+     manifest.versionCode!==Number(version.split('.')[2]) || manifest.signed!==true ||
+     manifest.signerSha256!=='a33a5795b34a59d9c7df53f787c2c112508cd7c81d5be78392a9e6a247ab21ee' || manifest.sourceSha!==sourceSha) {
+   throw new Error('Android publication source or identity mismatch');
+  }
+  return {...download,sourceSha};
  } finally { rmSync(dir,{recursive:true,force:true}); }
 }
