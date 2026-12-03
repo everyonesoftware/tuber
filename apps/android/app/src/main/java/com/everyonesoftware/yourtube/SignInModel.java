@@ -16,6 +16,7 @@ import java.util.function.Consumer;
 public final class SignInModel extends ViewModel {
     enum Screen { RESTORE, WELCOME, REQUEST, CODE, WAITING, ACCOUNTS, CHOOSE, HISTORY, ERROR }
     enum Retry { BEGIN, RESTORE, ACCOUNTS, HISTORY, SIGN_OUT }
+    enum HistoryOperation { INITIAL, REFRESH, OLDER }
 
     // One ordered lane for credential operations, including when an activity is closed/reopened.
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
@@ -39,7 +40,11 @@ public final class SignInModel extends ViewModel {
     YouTubeAuth.Authorization authorization;
     List<YouTubeAuth.Identity> identities = Collections.emptyList();
     YouTubeAuth.Identity selected;
-    List<YouTubeAuth.Video> history;
+    final HistoryPages history = new HistoryPages();
+    HistoryOperation historyOperation = HistoryOperation.INITIAL;
+    int historyStatus;
+    boolean historyAppendFailed;
+    String historyQuery = "";
     boolean loading;
 
     void connect(YouTubeAuth provider, YouTubeLoginStore loginStore, Runnable redraw) {
@@ -166,25 +171,43 @@ public final class SignInModel extends ViewModel {
     void switchIdentity() {
         if (!canSwitchIdentity()) return;
         invalidate();
-        history = null;
+        clearHistory();
+        historyQuery = "";
         show(Screen.CHOOSE);
     }
 
     boolean canSwitchIdentity() {
-        return identities.size() > 1 && !persistSelection && ((screen == Screen.HISTORY && !loading)
+        return identities.size() > 1 && !persistSelection && ((screen == Screen.HISTORY && (!loading || (history.videos() != null && !finishOnClose)))
                 || (screen == Screen.ERROR && retry == Retry.HISTORY));
     }
 
     private void loadHistory(boolean persist) {
         if (!hasSelection || selected == null || session == null) return;
-        history = null;
+        clearHistory();
         persistSelection = persist;
+        requestHistory(HistoryOperation.INITIAL);
+    }
+
+    void refreshHistory() {
+        if (screen == Screen.HISTORY && !loading && history.videos() != null) requestHistory(HistoryOperation.REFRESH);
+    }
+
+    void loadOlderHistory() {
+        if (screen == Screen.HISTORY && !loading && history.next() != null) requestHistory(HistoryOperation.OLDER);
+    }
+
+    private void requestHistory(HistoryOperation operation) {
+        historyOperation = operation;
+        historyStatus = 0;
+        historyAppendFailed = false;
         loading = true;
-        show(Screen.HISTORY);
         var snapshot = session;
+        var cursor = operation == HistoryOperation.OLDER ? history.next() : null;
         if (snapshot.expiresAtMs() <= System.currentTimeMillis() + 60_000) {
             var identity = selected;
+            boolean persist = persistSelection;
             run(Retry.HISTORY, true, owner -> {
+                current(owner);
                 var active = api.refresh(snapshot.refreshToken());
                 boolean mustSave = persist || !snapshot.refreshToken().equals(active.refreshToken());
                 boolean stored = !mustSave || trySave(new YouTubeLoginStore.Saved(active.refreshToken(), true, identity.pageId()));
@@ -195,15 +218,16 @@ public final class SignInModel extends ViewModel {
                 if (persistSelection) error(Retry.HISTORY, R.string.auth_storage_error);
                 else {
                     saved = true;
-                    readHistory(session, identity);
+                    readHistory(session, identity, cursor);
                 }
             });
-        } else saveAndReadHistory();
+        } else saveAndReadHistory(cursor);
+        show(Screen.HISTORY);
     }
 
     private record Refreshed(YouTubeAuth.Session session, boolean stored) { }
 
-    private void saveAndReadHistory() {
+    private void saveAndReadHistory(String cursor) {
         var identity = selected;
         var active = session;
         if (persistSelection) {
@@ -213,17 +237,37 @@ public final class SignInModel extends ViewModel {
             }, ignored -> {
                 saved = true;
                 persistSelection = false;
-                readHistory(active, identity);
+                readHistory(active, identity, cursor);
             });
-        } else readHistory(active, identity);
+        } else readHistory(active, identity, cursor);
     }
 
-    private void readHistory(YouTubeAuth.Session active, YouTubeAuth.Identity identity) {
-        run(Retry.HISTORY, owner -> new ArrayList<>(api.history(active, identity)), result -> {
+    private void readHistory(YouTubeAuth.Session active, YouTubeAuth.Identity identity, String cursor) {
+        String target = cursor == null ? null : history.target();
+        run(Retry.HISTORY, owner -> {
+            try { return api.historyPage(active, identity, cursor, target); }
+            catch (YouTubeAuth.Failure failure) {
+                // A browse denial isn't evidence that the refresh grant is invalid.
+                if (failure.problem == YouTubeAuth.Problem.AUTH_REQUIRED) return null;
+                throw failure;
+            }
+        }, result -> {
+            if (result == null) {
+                // Renew the access token on an explicit retry, without deleting the saved grant.
+                session = new YouTubeAuth.Session(active.accessToken(), active.refreshToken(), 0);
+                error(Retry.HISTORY, R.string.auth_history_denied);
+                return;
+            }
             loading = false;
-            history = result;
+            history.accept(cursor, result);
             show(Screen.HISTORY);
         });
+    }
+
+    private void clearHistory() {
+        history.clear();
+        historyStatus = 0;
+        historyAppendFailed = false;
     }
 
     void cancel() {
@@ -271,7 +315,8 @@ public final class SignInModel extends ViewModel {
         selected = null;
         restoreChoice = null;
         pendingRestore = null;
-        history = null;
+        clearHistory();
+        historyQuery = "";
         hasSelection = false;
         persistSelection = false;
         saved = false;
@@ -314,14 +359,14 @@ public final class SignInModel extends ViewModel {
     }
 
     private void handleFailure(Retry recovery, YouTubeAuth.Problem problem) {
-        if (problem == YouTubeAuth.Problem.AUTH_REQUIRED && recovery != Retry.BEGIN) {
+        if (problem == YouTubeAuth.Problem.REFRESH_GRANT_REJECTED) {
             signOut();
             return;
         }
         error(recovery, switch (problem) {
             case EXPIRED -> R.string.auth_expired;
             case DECLINED -> R.string.auth_declined;
-            case AUTH_REQUIRED -> R.string.auth_rejected;
+            case AUTH_REQUIRED, REFRESH_GRANT_REJECTED -> R.string.auth_rejected;
             case HISTORY_DENIED -> R.string.auth_history_denied;
             case NETWORK -> R.string.auth_network_error;
             case INVALID_RESPONSE -> R.string.auth_response_error;
@@ -329,6 +374,16 @@ public final class SignInModel extends ViewModel {
     }
 
     private void error(Retry recovery, int text) {
+        if (recovery == Retry.HISTORY && history.videos() != null) {
+            loading = false;
+            pending = null;
+            finishOnClose = false;
+            historyAppendFailed = historyOperation == HistoryOperation.OLDER;
+            historyStatus = text == R.string.auth_storage_error ? text : historyAppendFailed
+                    ? R.string.auth_history_older_failed : R.string.auth_history_refresh_failed;
+            show(Screen.HISTORY);
+            return;
+        }
         authorization = null;
         main.removeCallbacks(expiry);
         loading = false;

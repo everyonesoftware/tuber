@@ -1,6 +1,6 @@
 # YourTube for Android phones
 
-The first Android release is a native player, not a web wrapper. It can open a video selected from Android's file picker without broad storage permission. The app does not accept network URLs or request Internet permission yet. The phone build does not implement Google sign-in, Home, Subscriptions, History, or history reporting. Android TV remains out of scope for this slice.
+The Android phone source includes native playback for files selected in Android's file picker, without broad storage permission. It also includes experimental browser-based YouTube sign-in, identity selection, and read-only History for the selected identity. See [Android sign-in acceptance](ANDROID-SIGN-IN.md) for account-owner testing. These are source capabilities, not a claim about an installed or published Android version.
 
 ## Build and verify
 
@@ -17,9 +17,10 @@ Require a successful JUnit result, not only a zero `adb` exit code. The test APK
 
 ## Next acceptance gates
 
-1. Pass a validated public video ID to credential-free resolution, attach only resolver-owned resources to the native player, and test one known public video on a real phone. Preserve Windows' transport boundaries for signed URLs, redirects, range validation, cancellation and sanitized errors. Do not treat the fixture as provider evidence.
-2. Separately verify browser-based owner authorization, identity selection, and read-only feeds. Keep refresh credentials protected by Android Keystore, never expose them to playback, and clear private data on sign-out. Do not claim owner acceptance from fixture tests.
-3. Establish a verified Android release feed before wiring in-app update discovery. Do not reuse the Windows package feed.
+1. Verify browser consent, identity selection, restoration, and read-only History (including refresh and paging) with the account owner. Next, port read-only Home, Subscriptions (including channel filters), Likes, and Playlists. Keep private feed search local to loaded rows; public Home search and link lookup use a separate credential-free transport.
+2. Pass validated public video IDs to credential-free resolution, attach only resolver-owned resources to the native player, and test public playback on a real phone. Preserve the signed-URL, redirect, range, cancellation, and sanitized-error boundaries. Then add resume, quality and speed, captions, and chapter/seek previews as supported by native playback. Local file playback remains available without an account.
+3. Add explicit Like, playlist, and subscription changes only after validating selected-identity scope and readback. Verify playback History reporting separately; playback and read-only browsing must not depend on reporting. Extend account management to multiple saved logins and identity preferences.
+4. Port media export and Downloads using Android's file APIs and native lifecycle. Establish a verified Android release feed and update flow without reusing the Windows feed or Windows FFmpeg setup. Android TV remains a separate platform and acceptance target.
 
 ## CI artifact (not a public release)
 

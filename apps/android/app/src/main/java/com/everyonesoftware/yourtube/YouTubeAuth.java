@@ -18,9 +18,14 @@ interface YouTubeAuth {
         @Override public String toString() { return "Identity[redacted]"; }
     }
 
-    record Video(String title, String channel, Integer percentWatched) {}
+    record Video(String videoId, String title, String channel, Integer percentWatched) {}
 
-    enum Problem { EXPIRED, DECLINED, AUTH_REQUIRED, HISTORY_DENIED, NETWORK, INVALID_RESPONSE }
+    record HistoryPage(List<Video> videos, String next, String target) {
+        HistoryPage(List<Video> videos, String next) { this(videos, next, null); }
+        @Override public String toString() { return "HistoryPage[redacted]"; }
+    }
+
+    enum Problem { EXPIRED, DECLINED, AUTH_REQUIRED, REFRESH_GRANT_REJECTED, HISTORY_DENIED, NETWORK, INVALID_RESPONSE }
 
     final class Failure extends Exception {
         final Problem problem;
@@ -29,7 +34,7 @@ interface YouTubeAuth {
             super(switch (problem) {
                 case EXPIRED -> "The activation code expired. Start sign-in again.";
                 case DECLINED -> "YouTube sign-in was declined.";
-                case AUTH_REQUIRED -> "Sign in to YouTube again.";
+                case AUTH_REQUIRED, REFRESH_GRANT_REJECTED -> "Sign in to YouTube again.";
                 case HISTORY_DENIED -> "YouTube did not allow access to this identity’s History.";
                 case NETWORK -> "YouTube could not be reached. Try again later.";
                 case INVALID_RESPONSE -> "YouTube returned an unsupported response.";
@@ -42,7 +47,10 @@ interface YouTubeAuth {
     Session complete(Authorization authorization) throws Failure, InterruptedException;
     Session refresh(String token) throws Failure, InterruptedException;
     List<Identity> identities(Session session) throws Failure, InterruptedException;
-    List<Video> history(Session session, Identity identity) throws Failure, InterruptedException;
+    HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure, InterruptedException;
+    default HistoryPage historyPage(Session session, Identity identity, String cursor) throws Failure, InterruptedException {
+        return historyPage(session, identity, cursor, null);
+    }
 
     static boolean allowedActivation(URI uri) {
         if (uri == null || !"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null

@@ -14,6 +14,145 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class TvYouTubeAuthTest {
+    @Test public void pagesTheSelectedHistoryBodyAndUsesOnlyItsCursor() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, """
+                {"header":{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"header-decoy"}}}},
+                "contents":{"gridRenderer":{"items":[{"videoRenderer":{"videoId":"abcdefghijk","title":"Recent"}},
+                {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"next-history"}}}}]}}}
+                """);
+        f.add(200, """
+                {"contents":{"gridRenderer":{"items":[{"videoRenderer":{"videoId":"abcdefghijk","title":"Wrong body"}}]}},
+                 "continuationContents":{"gridContinuation":{"items":[{"gridVideoRenderer":{"videoId":"lmnopqrstuv","title":"Older",
+                   "thumbnailOverlays":[{"thumbnailOverlayResumePlaybackRenderer":{"percentDurationWatched":35}}]}}],
+                   "continuations":[{"nextContinuationData":{"continuation":"last-history"}}]}}}
+                """);
+        f.add(200, """
+                {"continuationContents":{},"onResponseReceivedEndpoints":[
+                  {"reloadContinuationItemsCommand":{"slot":"RELOAD_CONTINUATION_SLOT_HEADER","continuationItems":[{"videoRenderer":{"videoId":"abcdefghijk","title":"Header"}}]}},
+                  {"reloadContinuationItemsCommand":{"slot":"RELOAD_CONTINUATION_SLOT_BODY","continuationItems":[]}},
+                  {"updateToggleButtonStateCommand":{}}]}
+                """);
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var brand = new YouTubeAuth.Identity("Brand", null, "page-one");
+        var first = f.client.historyPage(session, brand, null);
+        assertEquals("Recent", first.videos().get(0).title());
+        assertEquals("next-history", first.next());
+        assertFalse(first.toString().contains(first.next()));
+        var second = f.client.historyPage(session, brand, first.next());
+        assertEquals(Collections.singletonList(new YouTubeAuth.Video("lmnopqrstuv", "Older", "", 35)), second.videos());
+        assertEquals("last-history", second.next());
+        var end = f.client.historyPage(session, brand, second.next());
+        assertTrue(end.videos().isEmpty());
+        assertNull(end.next());
+        assertEquals(Arrays.asList("/tv", "/s/tv/fixture/base.js", "/youtubei/v1/browse", "/youtubei/v1/browse", "/youtubei/v1/browse"), f.paths());
+        for (int i = 3; i <= 4; i++) {
+            Request request = f.requests.get(i);
+            JSONObject body = request.json();
+            assertEquals(i == 3 ? first.next() : second.next(), body.getString("continuation"));
+            assertFalse(body.has("browseId"));
+            assertEquals("page-one", request.headers.get("X-Goog-PageId"));
+            assertEquals("page-one", body.getJSONObject("context").getJSONObject("user").getString("onBehalfOfUser"));
+            assertEquals("https://www.youtube.com/tv", request.headers.get("Referer"));
+        }
+    }
+
+    @Test public void doesNotTreatHeaderOnlyOrMalformedContinuationAsEndOfHistory() throws Exception {
+        for (String response : new String[] {
+                "{\"continuationContents\":{\"gridContinuation\":{\"targetId\":{},\"items\":[],\"continuations\":[{\"reloadContinuationData\":{\"continuation\":\"decoy\"}}]}}}",
+                "{\"continuationContents\":{},\"onResponseReceivedActions\":[{\"appendContinuationItemsAction\":{\"targetId\":{},\"continuationItems\":[]}}]}",
+                "{\"continuationContents\":{\"gridContinuation\":{\"items\":[],\"continuations\":[]}},\"onResponseReceivedActions\":[{\"reloadContinuationItemsCommand\":{\"slot\":\"RELOAD_CONTINUATION_SLOT_HEADER\",\"continuationItems\":[]}}]}",
+                "{\"continuationContents\":{},\"onResponseReceivedActions\":[{\"reloadContinuationItemsCommand\":{\"continuationItems\":[]}}]}",
+                "{\"onResponseReceivedActions\":[{\"appendContinuationItemsAction\":{\"targetId\":\"foreign-pane\",\"continuationItems\":[]}}]}",
+                "{\"onResponseReceivedActions\":[{\"reloadContinuationItemsCommand\":{\"slot\":\"RELOAD_CONTINUATION_SLOT_HEADER\",\"continuationItems\":[]}}]}",
+                "{\"onResponseReceivedCommands\":[{\"appendContinuationItemsAction\":{\"continuationItems\":{}}}]}",
+                "{\"onResponseReceivedActions\":[{\"appendContinuationItemsAction\":{\"continuationItems\":[{\"unknownRenderer\":{}}]}}]}",
+                "{\"continuationContents\":{\"gridContinuation\":{\"items\":[{\"continuationItemRenderer\":{}}]}}}",
+                "{\"continuationContents\":{\"gridContinuation\":{\"items\":[]}},\"onResponseReceivedActions\":[{\"appendContinuationItemsAction\":{\"continuationItems\":[{\"continuationItemRenderer\":{}}]}}]}"
+        }) {
+            Fixture f = new Fixture();
+            f.add(200, response);
+            var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+            var owner = new YouTubeAuth.Identity("Owner", null, null);
+            var failure = assertThrows(YouTubeAuth.Failure.class, () -> f.client.historyPage(session, owner, "fixture-next"));
+            assertEquals(YouTubeAuth.Problem.INVALID_RESPONSE, failure.problem);
+            assertEquals(Arrays.asList("/tv", "/s/tv/fixture/base.js", "/youtubei/v1/browse"), f.paths());
+        }
+    }
+
+    @Test public void acceptsAnExplicitEmptyContinuationEnvelopeWithUnrelatedCommands() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, "{\"continuationContents\":{},\"onResponseReceivedActions\":[{\"updateToggleButtonStateCommand\":{}}]}");
+        var page = f.client.historyPage(new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000),
+                new YouTubeAuth.Identity("Owner", null, null), "fixture-next");
+        assertTrue(page.videos().isEmpty());
+        assertNull(page.next());
+    }
+
+    @Test public void ignoresForeignPagingTargetsAndUnrelatedSignInRenderer() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, """
+                {"contents":{"tvSignInRenderer":{},"gridRenderer":{"targetId":"history-pane","items":[
+                  {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"fixture-next"}}}}]}}}
+                """);
+        f.add(200, """
+                {"contents":{"tvSignInRenderer":{}},
+                 "continuationContents":{"gridContinuation":{"items":[],"continuations":[{"reloadContinuationData":{"continuation":"unrelated-reload"}}]}},
+                 "onResponseReceivedActions":[
+                  {"appendContinuationItemsAction":{"targetId":"foreign-pane","continuationItems":[{"videoRenderer":{"videoId":"abcdefghijk","title":"Foreign"}}]}},
+                  {"reloadContinuationItemsCommand":{"targetId":"history-pane","slot":"RELOAD_CONTINUATION_SLOT_BODY","continuationItems":[{"videoRenderer":{"videoId":"lmnopqrstuv","title":"Older"}}]}}]}
+                """);
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var owner = new YouTubeAuth.Identity("Owner", null, null);
+        var first = f.client.historyPage(session, owner, null);
+        assertEquals("history-pane", first.target());
+        var page = f.client.historyPage(session, owner, first.next(), first.target());
+        assertEquals(Collections.singletonList(new YouTubeAuth.Video("lmnopqrstuv", "Older", "", null)), page.videos());
+    }
+
+    @Test public void aForeignCommandCannotInvalidateARecognizedEmptyHistoryBody() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, """
+                {"continuationContents":{"gridContinuation":{"targetId":"history-pane","items":[]}},
+                 "onResponseReceivedActions":[{"appendContinuationItemsAction":{"targetId":"foreign-pane","continuationItems":[
+                    {"videoRenderer":{"videoId":"abcdefghijk","title":"Foreign"}}]}}]}
+                """);
+        var page = f.client.historyPage(new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000),
+                new YouTubeAuth.Identity("Owner", null, null), "fixture-next", "history-pane");
+        assertTrue(page.videos().isEmpty());
+        assertNull(page.next());
+    }
+
+    @Test public void aSignInRowDoesNotHideAValidGridButASignInOnlyListStillRequiresAuth() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, """
+                {"contents":{"sectionListRenderer":{"contents":[{"tvSignInRenderer":{}},
+                  {"gridRenderer":{"items":[{"videoRenderer":{"title":"Recent","videoId":"abcdefghijk"}}]}}]}}}
+                """);
+        f.add(200, "{\"contents\":{\"sectionListRenderer\":{\"contents\":[{\"tvSignInRenderer\":{}}]}}}");
+        f.add(200, """
+                {"contents":{"sectionListRenderer":{"contents":[{"tvSignInRenderer":{}}],
+                  "continuations":[{"nextContinuationData":{"continuation":"sign-in-decoy"}}]}}}
+                """);
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var owner = new YouTubeAuth.Identity("Owner", null, null);
+        assertEquals(Collections.singletonList(new YouTubeAuth.Video("abcdefghijk", "Recent", "", null)),
+                f.client.historyPage(session, owner, null).videos());
+        for (int i = 0; i < 2; i++) {
+            assertEquals(YouTubeAuth.Problem.AUTH_REQUIRED,
+                    assertThrows(YouTubeAuth.Failure.class, () -> f.client.historyPage(session, owner, null)).problem);
+        }
+    }
+
+    @Test public void rejectsAnUnsupportedFirstPageInsteadOfClearingHistory() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, "{\"contents\":{\"gridRenderer\":{\"items\":[{\"unknownRenderer\":{}}]}}}");
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var owner = new YouTubeAuth.Identity("Owner", null, null);
+        assertEquals(YouTubeAuth.Problem.INVALID_RESPONSE,
+                assertThrows(YouTubeAuth.Failure.class, () -> f.client.historyPage(session, owner, null)).problem);
+    }
+
     private static final String TOKEN = "{\"access_token\":\"access-fixture\",\"refresh_token\":\"refresh-fixture\",\"expires_in\":3600,\"token_type\":\"Bearer\"}";
     private static final String DEVICE = "{\"user_code\":\"TEST-CODE\",\"device_code\":\"device-fixture\",\"verification_url\":\"https://www.youtube.com/activate\",\"expires_in\":1800,\"interval\":5}";
 
@@ -124,9 +263,10 @@ public final class TvYouTubeAuthTest {
         var accounts = f.client.identities(session);
         assertEquals(Arrays.asList(new YouTubeAuth.Identity("Owner", null, null), new YouTubeAuth.Identity("Brand", "@brand", "page-one")), accounts);
         assertFalse(accounts.get(1).toString().contains("page-one"));
-        assertEquals(Arrays.asList(new YouTubeAuth.Video("First", "Channel A", 100), new YouTubeAuth.Video("Second", "Channel B", 0),
-                new YouTubeAuth.Video("Third", "Channel C", null)), f.client.history(session, accounts.get(1)));
-        assertTrue(f.client.history(session, accounts.get(0)).isEmpty());
+        assertEquals(Arrays.asList(new YouTubeAuth.Video("abcdefghijk", "First", "Channel A", 100),
+                new YouTubeAuth.Video("lmnopqrstuv", "Second", "Channel B", 0),
+                new YouTubeAuth.Video("12345678901", "Third", "Channel C", null)), f.client.historyPage(session, accounts.get(1), null).videos());
+        assertTrue(f.client.historyPage(session, accounts.get(0), null).videos().isEmpty());
         assertEquals(Arrays.asList("/tv", "/s/tv/fixture/base.js", "/youtubei/v1/account/accounts_list", "/youtubei/v1/browse", "/youtubei/v1/browse"), f.paths());
         Request accountsRequest = f.requests.get(2);
         assertEquals("Bearer access-fixture", accountsRequest.headers.get("Authorization"));
@@ -202,7 +342,7 @@ public final class TvYouTubeAuthTest {
         for (var expected : Arrays.asList(YouTubeAuth.Problem.INVALID_RESPONSE, YouTubeAuth.Problem.INVALID_RESPONSE,
                 YouTubeAuth.Problem.INVALID_RESPONSE, YouTubeAuth.Problem.AUTH_REQUIRED, YouTubeAuth.Problem.INVALID_RESPONSE,
                 YouTubeAuth.Problem.INVALID_RESPONSE)) {
-            var failure = assertThrows(YouTubeAuth.Failure.class, () -> f.client.history(session, owner));
+            var failure = assertThrows(YouTubeAuth.Failure.class, () -> f.client.historyPage(session, owner, null));
             assertEquals(expected, failure.problem);
             assertFalse(failure.toString().contains("private-marker"));
             assertNull(failure.getCause());
@@ -223,7 +363,7 @@ public final class TvYouTubeAuthTest {
         for (var expected : Arrays.asList(YouTubeAuth.Problem.HISTORY_DENIED, YouTubeAuth.Problem.HISTORY_DENIED,
                 YouTubeAuth.Problem.HISTORY_DENIED, YouTubeAuth.Problem.AUTH_REQUIRED,
                 YouTubeAuth.Problem.AUTH_REQUIRED, YouTubeAuth.Problem.AUTH_REQUIRED)) {
-            var failure = assertThrows(YouTubeAuth.Failure.class, () -> f.client.history(session, brand));
+            var failure = assertThrows(YouTubeAuth.Failure.class, () -> f.client.historyPage(session, brand, null));
             assertEquals(expected, failure.problem);
             assertFalse(failure.toString().contains("private-marker"));
             assertNull(failure.getCause());
@@ -245,6 +385,16 @@ public final class TvYouTubeAuthTest {
         assertEquals(YouTubeAuth.Problem.AUTH_REQUIRED,
                 assertThrows(YouTubeAuth.Failure.class, () -> f.client.refresh("refresh")).problem);
         assertEquals(Arrays.asList("/tv", "/s/tv/fixture/base.js", "/youtubei/v1/account/accounts_list", "/o/oauth2/token"), f.paths());
+    }
+
+    @Test public void onlyRefreshHttp400WithInvalidGrantConfirmsRejection() throws Exception {
+        Fixture f = new Fixture();
+        for (int status : new int[] {401, 403, 200, 400}) f.add(status, "{\"error\":\"invalid_grant\"}");
+        for (int i = 0; i < 4; i++) {
+            var failure = assertThrows(YouTubeAuth.Failure.class, () -> f.client.refresh("refresh-fixture"));
+            assertEquals(i == 3 ? YouTubeAuth.Problem.REFRESH_GRANT_REJECTED : YouTubeAuth.Problem.AUTH_REQUIRED,
+                    failure.problem);
+        }
     }
 
     @Test public void providerDenialAndIoAreSanitized() throws Exception {

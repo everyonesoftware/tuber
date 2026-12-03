@@ -7,9 +7,15 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -28,6 +34,7 @@ final class SignInScreen {
     private final Consumer<URI> launchBrowser;
     private final Runnable local;
     private TextView browserError;
+    private YouTubeAuth.Identity renderedHistory;
 
     SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser, Runnable local) {
         context = activity;
@@ -40,7 +47,9 @@ final class SignInScreen {
 
     void render() {
         content.removeAllViews();
-        scroll.scrollTo(0, 0);
+        var visibleHistory = model.screen == SignInModel.Screen.HISTORY ? model.selected : null;
+        if (visibleHistory == null || visibleHistory != renderedHistory) scroll.scrollTo(0, 0);
+        renderedHistory = visibleHistory;
         actionAtBottom = null;
         browserError = null;
         content.setPadding(dp(4), dp(28), dp(4), dp(12));
@@ -97,19 +106,27 @@ final class SignInScreen {
                 eyebrow(R.string.auth_history_scope);
                 heading(R.string.auth_history);
                 text(model.selected.name(), 16, SAGE, true);
-                if (!model.loading && model.identities.size() > 1) {
+                if (model.canSwitchIdentity()) {
                     inlineAction("switch", R.string.auth_switch, model::switchIdentity);
                 }
                 inlineAction("signout", R.string.auth_signout, model::signOut);
                 inlineAction("local", R.string.auth_local, local);
-                if (model.loading) progress(R.string.auth_history_wait);
-                else if (model.history.isEmpty()) body(R.string.auth_history_empty);
-                else for (var video : model.history) {
-                    text(video.title(), 16, TEXT, true);
-                    if (video.channel() != null && !video.channel().trim().isEmpty()) text(video.channel(), 14, MUTED, false);
-                    if (video.percentWatched() != null) text(context.getString(R.string.auth_percent, video.percentWatched()), 13, SAGE, false);
+                if (model.history.videos() == null) {
+                    progress(R.string.auth_history_wait);
+                    break;
                 }
-
+                if (!model.loading) inlineAction("historyRefresh", R.string.auth_history_refresh, model::refreshHistory);
+                else if (model.historyOperation == SignInModel.HistoryOperation.REFRESH) progress(R.string.auth_history_refreshing);
+                if (!model.historyAppendFailed) historyStatus();
+                if (model.history.videos().isEmpty()) body(R.string.auth_history_empty);
+                else showHistoryResults();
+                if (model.historyAppendFailed) historyStatus();
+                if (model.loading && model.historyOperation == SignInModel.HistoryOperation.OLDER) progress(R.string.auth_history_older_wait);
+                else if (!model.loading && model.history.next() != null) {
+                    inlineAction("historyMore", model.historyAppendFailed ? R.string.auth_history_older_retry : R.string.auth_history_older,
+                            model::loadOlderHistory);
+                }
+                if (model.history.limited()) body(R.string.auth_history_limit);
             }
             case ERROR -> {
                 heading(R.string.auth_error_title);
@@ -125,6 +142,77 @@ final class SignInScreen {
                 else action("local", R.string.auth_local, false, local);
             }
         }
+    }
+
+    private void historyStatus() {
+        if (model.historyStatus != 0) body(model.historyStatus).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+
+    private void showHistoryResults() {
+        var history = model.history.videos();
+        EditText search = new EditText(context);
+        search.setTag("historySearch");
+        search.setSingleLine(true);
+        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        search.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        search.setSaveEnabled(false);
+        search.setFilters(new InputFilter[] {new InputFilter.LengthFilter(256)});
+        search.setTextColor(TEXT);
+        search.setHintTextColor(MUTED);
+        search.setHint(R.string.auth_history_search);
+        search.setText(model.historyQuery);
+        search.setSelection(search.length());
+        content.addView(search, params(dp(8)));
+        body(R.string.auth_history_open_hint);
+
+        TextView error = body(R.string.auth_history_open_error);
+        error.setVisibility(View.GONE);
+        error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout results = new LinearLayout(context);
+        results.setOrientation(LinearLayout.VERTICAL);
+        content.addView(results, params(0));
+
+        Runnable update = () -> {
+            error.setVisibility(View.GONE);
+            results.removeAllViews();
+            var matches = HistoryResults.filter(history, model.historyQuery);
+            if (matches.isEmpty()) {
+                text(results, context.getString(R.string.auth_history_no_matches), 16, MUTED, false)
+                        .setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            }
+            for (var video : matches) {
+                var url = HistoryResults.watchUri(video.videoId());
+                if (url == null) continue;
+                LinearLayout row = new LinearLayout(context);
+                row.setOrientation(LinearLayout.VERTICAL);
+                results.addView(row, params(dp(8)));
+                Button button = addButton(row, "historyVideo:" + video.videoId(), video.title(), false, true, () -> {
+                    if (row.getParent() != results || results.getParent() != content || !row.isShown()) return;
+                    try {
+                        launchBrowser.accept(url);
+                    } catch (ActivityNotFoundException | SecurityException ignored) {
+                        error.setVisibility(View.VISIBLE);
+                        scroll.smoothScrollTo(0, error.getTop());
+                    }
+                });
+                button.setContentDescription(context.getString(R.string.auth_history_open_video, video.title()));
+                if (video.channel() != null && !video.channel().trim().isEmpty()) text(row, video.channel(), 14, MUTED, false);
+                if (video.percentWatched() != null) {
+                    text(row, context.getString(R.string.auth_percent, video.percentWatched()), 13, SAGE, false);
+                }
+            }
+        };
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (search.getParent() != content || !search.isShown()) return;
+                model.historyQuery = s.toString();
+                update.run();
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        update.run();
     }
 
     private void openBrowser() {
@@ -161,12 +249,16 @@ final class SignInScreen {
     private TextView body(int value) { return text(context.getString(value), 16, MUTED, false); }
 
     private TextView text(String value, int sp, int color, boolean bold) {
+        return text(content, value, sp, color, bold);
+    }
+
+    private TextView text(LinearLayout group, String value, int sp, int color, boolean bold) {
         TextView view = new TextView(context);
         view.setText(value);
         view.setTextSize(sp);
         view.setTextColor(color);
         if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        content.addView(view, params(dp(10)));
+        group.addView(view, params(dp(10)));
         return view;
     }
 
@@ -193,7 +285,7 @@ final class SignInScreen {
         addButton(actionAtBottom, tag, context.getString(title), primary, false, press);
     }
 
-    private void addButton(LinearLayout group, String tag, String title, boolean primary, boolean alignStart, Runnable press) {
+    private Button addButton(LinearLayout group, String tag, String title, boolean primary, boolean alignStart, Runnable press) {
         Button button = new Button(context);
         button.setAllCaps(false);
         button.setText(title);
@@ -207,8 +299,9 @@ final class SignInScreen {
         int fill = primary ? SAGE : 0xff202820;
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(primary ? 0x3020351c : 0x60cee3c4),
                 shape(fill, primary ? SAGE : 0xff536354), null));
-        button.setOnClickListener(v -> press.run());
+        button.setOnClickListener(v -> { if (button.isShown()) press.run(); });
         group.addView(button, params(dp(8)));
+        return button;
     }
 
     private GradientDrawable shape(int fill, int edge) {

@@ -47,7 +47,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
     private static final Pattern CREDENTIALS = Pattern.compile("clientId:\"([-\\w]{1,256}\\.apps\\.googleusercontent\\.com)\",\\s{0,100}[$\\w]{1,100}:\"(\\w{1,256})\"");
     private static final Pattern VERSION = Pattern.compile("\"INNERTUBE_CLIENT_VERSION\"\\s*:\\s*\"([0-9.]{1,40})\"");
     private static final Pattern VISITOR = Pattern.compile("\"visitorData\"\\s*:\\s*\"([A-Za-z0-9_%=+/-]{1,512})\"");
-    private static final Pattern VIDEO_ID = Pattern.compile("[A-Za-z0-9_-]{11}");
+
 
     interface Transport {
         Reply fetch(URI uri, Map<String, String> headers, String body, int limit)
@@ -169,25 +169,108 @@ final class TvYouTubeAuth implements YouTubeAuth {
         return true;
     }
 
-    @Override public List<Video> history(Session session, Identity identity) throws Failure, InterruptedException {
+    @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure, InterruptedException {
         validateSession(session);
         if (identity == null || (identity.pageId() != null && !validHeader(identity.pageId()))) throw invalid();
+        if (cursor != null) historyCursor(cursor);
         Client client = bootstrap();
         String pageId = identity.pageId();
-        JSONObject result = post(HISTORY_PATH, object("context", context(client, pageId), "browseId", "FEhistory",
+        JSONObject result = post(HISTORY_PATH, object("context", context(client, pageId),
+                cursor == null ? "browseId" : "continuation", cursor == null ? "FEhistory" : cursor,
                 "racyCheckOk", true, "contentCheckOk", true), session, pageId, false);
-        List<Video> videos = new ArrayList<>();
-        readHistory(result.opt("contents"), videos);
+        var page = new HistoryBody(cursor == null ? null : target);
+        if (cursor == null) readHistory(result.opt("contents"), page);
+        else readHistoryContinuation(result, page);
+        // With a sign-in row present, a token alone does not prove History was returned.
+        if (page.sawSignInRow && page.videos.isEmpty()) throw new Failure(Problem.AUTH_REQUIRED);
+        if (page.hasUnsupportedItems && page.videos.isEmpty()) throw invalid();
         checkInterrupted();
-        return Collections.unmodifiableList(videos);
+        return new HistoryPage(Collections.unmodifiableList(page.videos), page.next, page.nextTarget);
     }
 
-    private static void readHistory(Object value, List<Video> videos) throws Failure {
+    private static final class HistoryBody {
+        final List<Video> videos = new ArrayList<>();
+        final String expectedTarget;
+        String next;
+        String nextTarget;
+        String scope;
+        boolean hasUnsupportedItems;
+        boolean sawSignInRow;
+
+        HistoryBody(String expectedTarget) { this.expectedTarget = scope = expectedTarget; }
+
+        void addCursor(Object value) throws Failure {
+            String cursor = historyCursor(value);
+            if (next != null && (!next.equals(cursor) || !java.util.Objects.equals(nextTarget, scope))) throw invalid();
+            next = cursor;
+            nextTarget = scope;
+        }
+    }
+
+    private static String historyCursor(Object value) throws Failure {
+        if (!(value instanceof String cursor) || cursor.isEmpty() || cursor.length() > 8192) throw invalid();
+        for (int i = 0; i < cursor.length(); i++) {
+            char ch = cursor.charAt(i);
+            if (ch < '!' || ch > '~') throw invalid();
+        }
+        return cursor;
+    }
+
+    private static void readHistoryContinuation(JSONObject result, HistoryBody page) throws Failure {
+        Object containers = result.opt("continuationContents");
+        boolean emptyLegacy = containers instanceof JSONObject envelope && envelope.length() == 0;
+        String[][] legacy = {{"gridContinuation", "items"}, {"sectionListContinuation", "contents"},
+                {"horizontalListContinuation", "items"}, {"playlistVideoListContinuation", "contents"}};
+        for (var route : legacy) {
+            Object container = at(containers, route[0]);
+            if (container == null) continue;
+            String target = historyTarget(container);
+            if (target != null && page.expectedTarget != null && !page.expectedTarget.equals(target)) continue;
+            var rows = historyRows(container, route[1]);
+            if (rows.length() == 0 && readLegacyNext(container) == null) {
+                emptyLegacy = true;
+                continue;
+            }
+            readContainer(container, route[1], page);
+            return;
+        }
+        Object surface = at(containers, "tvSurfaceContentContinuation", "content");
+        if (surface != null) {
+            readHistory(surface, page);
+            return;
+        }
+        JSONArray selected = null;
+        boolean sawPagingCommand = false;
+        for (String envelope : new String[] {"onResponseReceivedActions", "onResponseReceivedEndpoints", "onResponseReceivedCommands"}) {
+            if (!result.has(envelope)) continue;
+            JSONArray commands = array(result.opt(envelope));
+            for (int i = 0; i < commands.length(); i++) {
+                if (!(commands.opt(i) instanceof JSONObject entry)) throw invalid();
+                for (String kind : new String[] {"appendContinuationItemsAction", "reloadContinuationItemsCommand", "reloadContinuationItemsAction"}) {
+                    if (!entry.has(kind)) continue;
+                    Object command = entry.opt(kind);
+                    String target = historyTarget(command);
+                    if (target != null && !target.equals(page.expectedTarget)) continue;
+                    sawPagingCommand = true;
+                    Object slot = at(command, "slot");
+                    if ("RELOAD_CONTINUATION_SLOT_HEADER".equals(slot)) continue;
+                    boolean append = "appendContinuationItemsAction".equals(kind);
+                    if ((!append || slot != null) && !"RELOAD_CONTINUATION_SLOT_BODY".equals(slot)) throw invalid();
+                    if (selected != null) throw invalid();
+                    selected = array(at(command, "continuationItems"));
+                }
+            }
+        }
+        if (selected != null) readItems(selected, page);
+        else if (sawPagingCommand || !emptyLegacy) throw invalid();
+    }
+
+    private static void readHistory(Object value, HistoryBody page) throws Failure {
         if (!(value instanceof JSONObject node)) throw invalid();
         if (node.has("tvBrowseRenderer")) {
-            readHistory(at(node, "tvBrowseRenderer", "content"), videos);
+            readHistory(at(node, "tvBrowseRenderer", "content"), page);
         } else if (node.has("tvSurfaceContentRenderer")) {
-            readHistory(at(node, "tvSurfaceContentRenderer", "content"), videos);
+            readHistory(at(node, "tvSurfaceContentRenderer", "content"), page);
         } else if (node.has("tvSecondaryNavRenderer")) {
             JSONArray sections = array(at(node, "tvSecondaryNavRenderer", "sections"));
             JSONObject active = null;
@@ -199,25 +282,27 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 if (active != null) throw invalid();
                 active = selected;
             }
-            readHistory(at(active, "content"), videos);
+            readHistory(at(active, "content"), page);
         } else if (node.has("tabs")) {
-            readHistory(at(selectedTab(array(node.opt("tabs"))), "content"), videos);
+            readHistory(at(selectedTab(array(node.opt("tabs"))), "content"), page);
         } else if (node.has("twoColumnRenderer")) {
-            readHistory(at(node, "twoColumnRenderer", "rightColumn"), videos);
+            readHistory(at(node, "twoColumnRenderer", "rightColumn"), page);
         } else if (node.has("gridRenderer")) {
-            readItems(at(node, "gridRenderer", "items"), videos);
+            readContainer(node.opt("gridRenderer"), "items", page);
         } else if (node.has("horizontalListRenderer")) {
-            readItems(at(node, "horizontalListRenderer", "items"), videos);
+            readContainer(node.opt("horizontalListRenderer"), "items", page);
         } else if (node.has("sectionListRenderer")) {
-            readItems(at(node, "sectionListRenderer", "contents"), videos);
+            readContainer(node.opt("sectionListRenderer"), "contents", page);
         } else if (node.has("itemSectionRenderer")) {
-            readItems(at(node, "itemSectionRenderer", "contents"), videos);
+            readContainer(node.opt("itemSectionRenderer"), "contents", page);
         } else if (node.has("playlistVideoListRenderer")) {
-            readItems(at(node, "playlistVideoListRenderer", "contents"), videos);
+            readContainer(node.opt("playlistVideoListRenderer"), "contents", page);
         } else if (node.has("shelfRenderer")) {
-            readHistory(at(node, "shelfRenderer", "content"), videos);
+            readHistory(at(node, "shelfRenderer", "content"), page);
         } else if (node.has("items")) {
-            readItems(node.opt("items"), videos);
+            readContainer(node, "items", page);
+        } else if (node.opt("tvSignInRenderer") instanceof JSONObject) {
+            throw new Failure(Problem.AUTH_REQUIRED);
         } else if (!(node.opt("messageRenderer") instanceof JSONObject)) {
             throw invalid();
         }
@@ -234,17 +319,65 @@ final class TvYouTubeAuth implements YouTubeAuth {
         return active;
     }
 
-    private static void readItems(Object value, List<Video> videos) throws Failure {
+    private static JSONArray historyRows(Object container, String key) throws Failure {
+        Object rows = at(container, key);
+        if (rows == null && at(container, "tvSignInRenderer") instanceof JSONObject) throw new Failure(Problem.AUTH_REQUIRED);
+        return array(rows);
+    }
+
+    private static void readContainer(Object container, String items, HistoryBody page) throws Failure {
+        JSONArray rows = historyRows(container, items);
+        String outer = page.scope;
+        String target = historyTarget(container);
+        if (target != null) {
+            if (page.expectedTarget != null && !page.expectedTarget.equals(target)) throw invalid();
+            page.scope = target;
+        }
+        String next = readLegacyNext(container);
+        if (next != null) page.addCursor(next);
+        readItems(rows, page);
+        page.scope = outer;
+    }
+
+    private static String historyTarget(Object container) throws Failure {
+        Object target = at(container, "targetId");
+        if (target == null) return null;
+        if (!(target instanceof String id) || !present(id) || id.length() > 256) throw invalid();
+        return id;
+    }
+
+    private static String readLegacyNext(Object container) throws Failure {
+        Object continuations = at(container, "continuations");
+        if (continuations == null) return null;
+        String next = null;
+        JSONArray entries = array(continuations);
+        for (int i = 0; i < entries.length(); i++) {
+            if (!(entries.opt(i) instanceof JSONObject entry)) throw invalid();
+            if (!entry.has("nextContinuationData")) continue;
+            String token = historyCursor(at(entry, "nextContinuationData", "continuation"));
+            if (next != null && !next.equals(token)) throw invalid();
+            next = token;
+        }
+        return next;
+    }
+
+    private static void readItems(Object value, HistoryBody page) throws Failure {
         JSONArray items = array(value);
         for (int i = 0; i < items.length(); i++) {
             if (!(items.opt(i) instanceof JSONObject item)) throw invalid();
             if (item.has("shelfRenderer") || item.has("itemSectionRenderer") || item.has("gridRenderer")
                     || item.has("horizontalListRenderer") || item.has("sectionListRenderer")) {
-                readHistory(item, videos);
+                readHistory(item, page);
+                continue;
+            }
+            if (item.has("continuationItemRenderer")) {
+                page.addCursor(at(item, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"));
                 continue;
             }
             Video video = readVideo(item);
-            if (video != null) videos.add(video);
+            if (video != null) page.videos.add(video);
+            else if (item.opt("tvSignInRenderer") instanceof JSONObject) page.sawSignInRow = true;
+            else if (!(item.opt("messageRenderer") instanceof JSONObject)) page.hasUnsupportedItems = true;
         }
     }
 
@@ -289,13 +422,13 @@ final class TvYouTubeAuth implements YouTubeAuth {
             if (channel.isEmpty()) channel = text(at(card, "longBylineText"));
             progress = overlayProgress(at(card, "thumbnailOverlays"));
         }
-        if (!VIDEO_ID.matcher(id).matches() || !present(title)) return null;
+        if (!HistoryResults.isVideoId(id) || !present(title)) return null;
         Integer watched = null;
         if (progress instanceof Number number) {
             double value = number.doubleValue();
             if (Double.isFinite(value) && value == Math.rint(value)) watched = (int) Math.max(0, Math.min(100, value));
         }
-        return new Video(title, channel, watched);
+        return new Video(id, title, channel, watched);
     }
 
     private static Object overlayProgress(Object overlays) {
@@ -375,6 +508,8 @@ final class TvYouTubeAuth implements YouTubeAuth {
                     case "expired_token": throw new Failure(Problem.EXPIRED);
                 }
             }
+            if (status == 400 && TOKEN_PATH.equals(path) && !polling && "refresh_token".equals(payload.opt("grant_type"))
+                    && "invalid_grant".equals(code)) throw new Failure(Problem.REFRESH_GRANT_REJECTED);
             if ("invalid_grant".equals(code) || "invalid_token".equals(code) || "authorization_required".equals(code)
                     || "access_denied".equals(code) || "expired_token".equals(code)
                     || "UNAUTHENTICATED".equals(providerStatus)) {
@@ -387,7 +522,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
         }
         if (status >= 300) throw invalid();
         if (session != null && (Boolean.TRUE.equals(at(result, "responseContext", "mainAppWebResponseContext", "loggedOut"))
-                || Boolean.TRUE.equals(result.opt("loggedOut")) || find(result.opt("contents"), "tvSignInRenderer") != null)) {
+                || Boolean.TRUE.equals(result.opt("loggedOut")) || (!history && find(result.opt("contents"), "tvSignInRenderer") != null))) {
             throw new Failure(Problem.AUTH_REQUIRED);
         }
         return result;
