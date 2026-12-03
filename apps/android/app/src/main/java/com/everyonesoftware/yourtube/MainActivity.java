@@ -78,7 +78,7 @@ public final class MainActivity extends ComponentActivity {
             @Override public void handleOnBackPressed() {
                 if (local) { setLocal(false); return; }
                 switch (signIn.screen) {
-                    case REQUEST, CODE, APPROVAL, WAITING, ACCOUNTS, CHOOSE -> signIn.cancel();
+                    case REQUEST, CODE, BROWSER, APPROVAL, WAITING, ACCOUNTS, CHOOSE -> signIn.cancel();
                     case ERROR -> {
                         if (signIn.retry == SignInModel.Retry.BEGIN) signIn.cancel();
                         else setLocal(true);
@@ -92,17 +92,25 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void openBrowser(URI uri) {
-        if (browserForTest != null) browserForTest.accept(uri);
-        else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri.toASCIIString()))
-                .addCategory(Intent.CATEGORY_BROWSABLE));
-        browserReturnArmed = YouTubeAuth.allowedActivation(uri);
-        browserFocusLost = false;
+        boolean activation = awaitingApproval() && YouTubeAuth.allowedActivation(uri);
+        if (activation) {
+            browserReturnArmed = true;
+            browserFocusLost = false;
+        }
+        try {
+            if (browserForTest != null) browserForTest.accept(uri);
+            else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri.toASCIIString()))
+                    .addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException | SecurityException failure) {
+            if (activation) browserReturnArmed = false;
+            throw failure;
+        }
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!browserReturnArmed || !awaitingApproval()) return;
-        if (!hasFocus) browserFocusLost = true;
+        if (!awaitingApproval()) return;
+        if (!hasFocus) browserFocusLost = browserReturnArmed;
         else maybeCheckApproval();
     }
 
@@ -115,18 +123,25 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onPause() {
         resumed = false;
+        if (browserReturnArmed && awaitingApproval()) browserFocusLost = true;
         super.onPause();
     }
 
     private boolean awaitingApproval() {
-        return !local && signIn != null && signIn.screen == SignInModel.Screen.APPROVAL;
+        return !local && signIn != null && signIn.screen == SignInModel.Screen.BROWSER;
     }
 
     private void maybeCheckApproval() {
-        if (!resumed || !browserReturnArmed || !browserFocusLost || !awaitingApproval()) return;
+        if (!resumed || !awaitingApproval()) return;
+        if (!browserReturnArmed) {
+            // A recreated foreground activity cannot know whether approval was completed.
+            signIn.offerManualApproval();
+            return;
+        }
+        if (!browserFocusLost) return;
         browserReturnArmed = false;
         browserFocusLost = false;
-        signIn.checkApproval();
+        signIn.checkApproval(true);
     }
 
     private void setLocal(boolean next) {

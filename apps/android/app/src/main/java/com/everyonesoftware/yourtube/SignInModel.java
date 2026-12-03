@@ -14,7 +14,7 @@ import java.util.function.Consumer;
 
 /** Main-thread state, retained while Android recreates the activity. */
 public final class SignInModel extends ViewModel {
-    enum Screen { RESTORE, WELCOME, REQUEST, CODE, APPROVAL, WAITING, ACCOUNTS, CHOOSE, HISTORY, ERROR }
+    enum Screen { RESTORE, WELCOME, REQUEST, CODE, BROWSER, APPROVAL, WAITING, ACCOUNTS, CHOOSE, HISTORY, ERROR }
     enum Retry { BEGIN, RESTORE, ACCOUNTS, HISTORY, SIGN_OUT }
     enum HistoryOperation { INITIAL, REFRESH, OLDER }
 
@@ -26,6 +26,7 @@ public final class SignInModel extends ViewModel {
     private YouTubeLoginStore store;
     private Future<?> pending;
     private boolean finishOnClose;
+    private boolean automaticApproval;
     private volatile long generation;
     private Runnable observer;
     private YouTubeAuth.Session session;
@@ -127,16 +128,31 @@ public final class SignInModel extends ViewModel {
     }
 
     boolean canOpenBrowser() {
-        return (screen == Screen.CODE || screen == Screen.APPROVAL) && authorization != null && !expireCode();
+        return (screen == Screen.CODE || screen == Screen.BROWSER || screen == Screen.APPROVAL)
+                && authorization != null && !expireCode();
     }
 
-    void browserOpened() {
-        if (screen == Screen.CODE && canOpenBrowser()) show(Screen.APPROVAL);
+    void browserOpening() {
+        // CODE and BROWSER have the same layout. Keep the exact views in place
+        // for the outgoing app transition; only a visible fallback needs hiding.
+        if (screen == Screen.APPROVAL) show(Screen.BROWSER);
+        else screen = Screen.BROWSER;
     }
 
-    void checkApproval() {
-        if (screen != Screen.APPROVAL || authorization == null || expireCode()) return;
+    void browserLaunchFailed(Screen previous) {
+        if (screen != Screen.BROWSER) return;
+        if (previous == Screen.APPROVAL) show(previous);
+        else screen = previous;
+    }
+
+    void offerManualApproval() {
+        if (screen == Screen.BROWSER && !expireCode()) show(Screen.APPROVAL);
+    }
+
+    void checkApproval(boolean automatic) {
+        if (screen != (automatic ? Screen.BROWSER : Screen.APPROVAL) || authorization == null || expireCode()) return;
         var request = authorization;
+        automaticApproval = automatic;
         show(Screen.WAITING);
         run(Retry.BEGIN, owner -> api.complete(request), result -> {
             authorization = null;
@@ -391,7 +407,16 @@ public final class SignInModel extends ViewModel {
             };
             case INVALID_RESPONSE -> R.string.auth_response_error;
         };
-        error(recovery, text, text == R.string.auth_approval_connection_error ? failure.approvalDiagnostic : null);
+        var diagnostic = text == R.string.auth_approval_connection_error ? failure.approvalDiagnostic : null;
+        if (screen == Screen.WAITING && automaticApproval && text == R.string.auth_approval_connection_error
+                && authorization != null && authorization.expiresAtMs() > System.currentTimeMillis()) {
+            pending = null;
+            approvalDiagnostic = diagnostic;
+            message = text;
+            show(Screen.APPROVAL);
+            return;
+        }
+        error(recovery, text, diagnostic);
     }
 
     private void error(Retry recovery, int text) {
@@ -423,7 +448,10 @@ public final class SignInModel extends ViewModel {
         screen = next;
         if (next != Screen.ERROR) {
             retry = null;
-            approvalDiagnostic = null;
+            if (next != Screen.APPROVAL) {
+                approvalDiagnostic = null;
+                message = 0;
+            }
         }
         if (observer != null) observer.run();
     }

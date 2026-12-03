@@ -33,9 +33,18 @@ public final class SignInFlowTest {
         withFixture(provider, store -> {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
-                tap(scenario, "browser");
+                waitFor(scenario, activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    View browser = root.findViewWithTag("browser");
+                    if (browser == null) return false;
+                    View code = root.findViewWithTag("connectCode");
+                    assertTrue(browser.performClick());
+                    assertFalse("No manual action during browser launch", visible(root, "Check approval"));
+                    assertSame("Browser launch keeps the same code view", code, root.findViewWithTag("connectCode"));
+                    return true;
+                }, "unchanged browser handoff");
                 assertFalse("Opening the browser must not poll", provider.started.await(500, TimeUnit.MILLISECONDS));
-                await(scenario, "Check approval");
+                scenario.onActivity(SignInFlowTest::assertNoManualApproval);
                 assertEquals(0, provider.polls.get());
                 assertNull(store.load());
                 scenario.recreate();
@@ -56,11 +65,13 @@ public final class SignInFlowTest {
                 scenario.onActivity(activity -> {
                     activity.onWindowFocusChanged(true);
                     activity.onWindowFocusChanged(false);
+                    assertNoManualApproval(activity);
                 });
                 assertFalse("Do not poll before browser return", provider.started.await(250, TimeUnit.MILLISECONDS));
                 scenario.onActivity(activity -> activity.onWindowFocusChanged(true));
                 assertTrue("Check after browser return", provider.started.await(5, TimeUnit.SECONDS));
                 scenario.onActivity(activity -> {
+                    assertNoManualApproval(activity);
                     activity.onWindowFocusChanged(false);
                     activity.onWindowFocusChanged(true);
                 });
@@ -72,6 +83,37 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void automaticApprovalFailureOffersManualCheckOfTheSameCode() throws Exception {
+        Fake provider = new Fake(false);
+        provider.failFirstPoll = true;
+        withFixture(provider, store -> {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "signin");
+                tap(scenario, "browser");
+                scenario.onActivity(SignInFlowTest::assertNoManualApproval);
+                returnFromBrowser(scenario);
+                await(scenario, "Check approval");
+                await(scenario, "Couldn’t confirm approval with YouTube (YT-APPROVAL-READ). No account was connected in YourTube.");
+                assertNull(store.load());
+                tap(scenario, "checkApproval");
+                await(scenario, "Choose an identity");
+                assertEquals(1, provider.registrations.get());
+                assertEquals(2, provider.polls.get());
+            }
+        });
+    }
+
+    private static void assertNoManualApproval(MainActivity activity) {
+        assertFalse(visible(activity.findViewById(android.R.id.content), "Check approval"));
+    }
+
+    private static void returnFromBrowser(ActivityScenario<MainActivity> scenario) {
+        scenario.onActivity(activity -> {
+            activity.onWindowFocusChanged(false);
+            activity.onWindowFocusChanged(true);
+        });
+    }
+
     @Test public void oneReturnedIdentityOpensHistoryAndPersistsSelection() throws Exception {
         Fake provider = new Fake(false);
         provider.singleIdentity = true;
@@ -79,7 +121,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
-                tap(scenario, "checkApproval");
+                returnFromBrowser(scenario);
                 await(scenario, "Brand history");
                 assertEquals("brand-page", provider.historyIdentity);
                 var saved = store.load();
@@ -102,6 +144,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
+                scenario.recreate();
                 tap(scenario, "checkApproval");
                 await(scenario, "Couldn’t confirm approval with YouTube (YT-APPROVAL-READ). No account was connected in YourTube.");
                 assertNull(store.load());
@@ -121,7 +164,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
-                tap(scenario, "checkApproval");
+                returnFromBrowser(scenario);
                 await(scenario, "YourTube couldn’t load your YouTube identities (YT-IDENTITIES). Try again to reload them.");
                 assertNull(store.load());
                 tap(scenario, "retry");
@@ -283,7 +326,7 @@ public final class SignInFlowTest {
                 tap(scenario, "signin");
                 assertEquals(0, provider.polls.get());
                 tap(scenario, "browser");
-                tap(scenario, "checkApproval");
+                returnFromBrowser(scenario);
                 tap(scenario, "identity1");
                 await(scenario, "Brand history");
                 assertEquals("brand-page", provider.historyIdentity);
@@ -307,7 +350,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
-                tap(scenario, "checkApproval");
+                returnFromBrowser(scenario);
                 assertTrue(provider.started.await(5, TimeUnit.SECONDS));
                 tap(scenario, "cancel");
                 provider.release.countDown();
@@ -326,7 +369,7 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "signin");
                 tap(scenario, "browser");
-                tap(scenario, "checkApproval");
+                returnFromBrowser(scenario);
                 tap(scenario, "identity1");
                 await(scenario, "YouTube did not allow access to this identity’s History.");
                 assertEquals("brand-page", store.load().pageId());

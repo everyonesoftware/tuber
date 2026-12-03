@@ -80,7 +80,7 @@ final class SignInScreen {
                 progress(R.string.auth_request);
                 cancel();
             }
-            case CODE, APPROVAL, WAITING -> {
+            case CODE, BROWSER, APPROVAL, WAITING -> {
                 eyebrow(R.string.auth_step_browser);
                 heading(R.string.auth_browser_title);
                 boolean ready = model.screen == SignInModel.Screen.APPROVAL;
@@ -92,7 +92,12 @@ final class SignInScreen {
                     browserError = body(R.string.auth_browser_error);
                     browserError.setVisibility(View.GONE);
                     browserError.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-                    if (ready) action("checkApproval", R.string.auth_check_approval, true, model::checkApproval);
+                    if (ready) {
+                        if (model.approvalDiagnostic != null) text(context.getString(R.string.auth_approval_diagnostic,
+                                model.approvalDiagnostic.label), 15, MUTED, false);
+                        else if (model.message != 0) body(model.message);
+                        action("checkApproval", R.string.auth_check_approval, true, () -> model.checkApproval(false));
+                    }
                     action("browser", R.string.auth_open_browser, !ready, this::openBrowser);
                 } else {
                     progress(R.string.auth_wait);
@@ -327,11 +332,13 @@ final class SignInScreen {
     private void openBrowser() {
         if (!model.canOpenBrowser()) return;
         URI uri = model.authorization.verificationUri();
+        var previous = model.screen;
         try {
             if (!YouTubeAuth.allowedActivation(uri)) throw new ActivityNotFoundException();
+            model.browserOpening();
             launchBrowser.accept(uri);
-            model.browserOpened();
         } catch (ActivityNotFoundException | SecurityException ignored) {
+            model.browserLaunchFailed(previous);
             if (browserError != null) {
                 browserError.setVisibility(View.VISIBLE);
 
