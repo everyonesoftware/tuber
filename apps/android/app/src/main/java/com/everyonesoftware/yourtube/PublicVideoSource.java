@@ -1,0 +1,189 @@
+package com.everyonesoftware.yourtube;
+
+import android.net.Uri;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.dash.DashMediaSource;
+import androidx.media3.exoplayer.dash.manifest.DashManifestParser;
+import androidx.media3.exoplayer.source.MediaSource;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import okhttp3.Authenticator;
+import okhttp3.Call;
+import okhttp3.CookieJar;
+import okhttp3.HttpUrl;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.json.JSONArray;
+
+/** Public discovery only. The account client, browser session and media URLs never reach Media3. */
+@UnstableApi
+final class PublicVideoSource {
+    interface Resolver { MediaSource resolve(String videoId, Attempt attempt) throws Exception; }
+
+    static final class Attempt {
+        private final Set<Call> calls = new HashSet<>();
+        private boolean cancelled;
+
+        synchronized boolean cancelled() { return cancelled; }
+
+        synchronized void enter(Call call) throws IOException {
+            if (cancelled) throw unavailable();
+            calls.add(call);
+        }
+
+        synchronized void leave(Call call) { calls.remove(call); }
+
+        synchronized void cancel() {
+            cancelled = true;
+            for (Call call : calls) call.cancel();
+            calls.clear();
+        }
+    }
+
+    private static final String YOUTUBE = "https://www.youtube.com";
+    private static final Uri MANIFEST_PATH = Uri.parse("https://tuber.invalid/public/manifest.mpd");
+    private static final int JSON_LIMIT = 2 * 1024 * 1024;
+    private static final int INDEX_LIMIT = 1024 * 1024;
+    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
+    private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+            .cookieJar(CookieJar.NO_COOKIES).authenticator(Authenticator.NONE)
+            .proxyAuthenticator(Authenticator.NONE).followRedirects(false).followSslRedirects(false)
+            .retryOnConnectionFailure(false).callTimeout(8, TimeUnit.SECONDS).build();
+
+    static MediaSource resolve(String id, Attempt attempt) throws IOException, JSONException {
+        if (!HistoryResults.isVideoId(id)) throw unavailable();
+        // Public bootstrap and VISIONOS profile from the repo-pinned YoutubeExplode VideoController.
+        String bootstrap = fetch(new Request.Builder().url(YOUTUBE + "/sw.js_data")
+                .header("Accept", "application/json")
+                .header("User-Agent", "com.google.android.youtube/20.10.38 (Linux; U; ANDROID 11) gzip")
+                .build(), attempt);
+        if (bootstrap.startsWith(")]}'")) bootstrap = bootstrap.substring(4);
+        String visitor = new JSONArray(bootstrap).getJSONArray(0).getJSONArray(2)
+                .getJSONArray(0).getJSONArray(0).getString(13);
+        if (visitor.isEmpty() || visitor.length() > 1024) throw unavailable();
+        var client = new JSONObject().put("clientName", "VISIONOS").put("clientVersion", "1.02")
+                .put("deviceMake", "Apple").put("deviceModel", "RealityDevice17,1")
+                .put("osName", "visionOS").put("osVersion", "26.5.23O471").put("visitorData", visitor)
+                .put("hl", "en").put("gl", "US").put("utcOffsetMinutes", 0);
+        var request = new JSONObject().put("videoId", id).put("context", new JSONObject().put("client", client));
+        var player = new JSONObject(fetch(new Request.Builder().url(YOUTUBE + "/youtubei/v1/player")
+                .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15")
+                .post(RequestBody.create(request.toString(), JSON)).build(), attempt));
+        return assemble(id, player, attempt, HTTP);
+    }
+
+    static MediaSource assemble(String id, JSONObject player, Attempt attempt, OkHttpClient http)
+            throws IOException, JSONException {
+        Catalog catalog = catalog(id, player);
+        byte[] xml = catalog.manifest().getBytes(StandardCharsets.UTF_8);
+        var manifest = new DashManifestParser().parse(MANIFEST_PATH, new ByteArrayInputStream(xml));
+        return new DashMediaSource.Factory(() -> new PublicMediaDataSource(http, attempt, catalog.video(), catalog.audio()))
+                .createMediaSource(manifest, MediaItem.fromUri(MANIFEST_PATH));
+    }
+
+    static Catalog catalog(String id, JSONObject player) throws IOException, JSONException {
+        var details = player.getJSONObject("videoDetails");
+        if (!HistoryResults.isVideoId(id) || !id.equals(details.getString("videoId")) || details.optBoolean("isLiveContent")
+                || !"OK".equals(player.getJSONObject("playabilityStatus").getString("status"))) throw unavailable();
+        long duration = details.getLong("lengthSeconds");
+        if (duration <= 0 || duration > 7 * 24 * 3600) throw unavailable();
+        var formats = player.getJSONObject("streamingData").getJSONArray("adaptiveFormats");
+        if (formats.length() > 128) throw unavailable();
+        Track video = null, audio = null;
+        for (int index = 0; index < formats.length(); index++) {
+            var format = formats.optJSONObject(index);
+            if (format == null || format.has("drmFamilies") || format.has("licenseInfos") || format.has("signatureCipher")) continue;
+            String mime = format.optString("mimeType");
+            boolean isVideo = mime.matches("video/mp4; codecs=\"avc1\\.[0-9a-fA-F]{6}\"");
+            boolean isAudio = mime.equals("audio/mp4; codecs=\"mp4a.40.2\"");
+            if (!isVideo && !isAudio) continue;
+            JSONObject audioTrack = format.optJSONObject("audioTrack");
+            if (isAudio && audioTrack != null && !audioTrack.optBoolean("audioIsDefault")) continue;
+            Track track;
+            try { track = track(format, mime, isVideo); }
+            catch (IOException | JSONException ignored) { continue; }
+            if (isVideo && (video == null || track.height() > video.height()
+                    || track.height() == video.height() && track.bitrate() > video.bitrate())) video = track;
+            if (isAudio && (audio == null || track.bitrate() > audio.bitrate())) audio = track;
+        }
+        if (video == null || audio == null || video.url().equals(audio.url())) throw unavailable();
+        return new Catalog(duration, video, audio);
+    }
+
+    private static Track track(JSONObject format, String mime, boolean video) throws IOException, JSONException {
+        HttpUrl url = HttpUrl.parse(format.getString("url"));
+        if (url == null || !url.isHttps() || url.port() != 443 || !url.username().isEmpty()
+                || !url.password().isEmpty() || url.encodedFragment() != null
+                || !url.host().endsWith(".googlevideo.com") || !url.encodedPath().equals("/videoplayback")
+                || url.queryParameterNames().contains("range") || url.queryParameterValues("expire").size() != 1)
+            throw unavailable();
+        long expiry;
+        try { expiry = Long.parseLong(url.queryParameter("expire")); }
+        catch (NumberFormatException ignored) { throw unavailable(); }
+        long size = format.getLong("contentLength");
+        long bitrate = format.getLong("bitrate");
+        int width = video ? format.getInt("width") : 0, height = video ? format.getInt("height") : 0;
+        var init = format.getJSONObject("initRange");
+        var index = format.getJSONObject("indexRange");
+        long initEnd = init.getLong("end"), start = index.getLong("start"), end = index.getLong("end");
+        if (expiry <= System.currentTimeMillis() / 1000 + 60 || expiry > 253402300799L
+                || bitrate <= 0 || bitrate > 50_000_000 || video && (width <= 0 || width > 1920 || height <= 0 || height > 1080)
+                || init.getLong("start") != 0 || initEnd < 7 || start <= initEnd || end < start
+                || end >= size || end >= INDEX_LIMIT) throw unavailable();
+        return new Track(url, expiry - 60, size, bitrate, width, height,
+                mime.substring(mime.indexOf('"') + 1, mime.length() - 1), initEnd, start, end);
+    }
+
+    private static String fetch(Request request, Attempt attempt) throws IOException {
+        Call call = HTTP.newCall(request);
+        attempt.enter(call);
+        try (Response response = call.execute()) {
+            var body = response.body();
+            if (!response.isSuccessful() || body == null || body.contentLength() > JSON_LIMIT) throw unavailable();
+            var stream = body.source();
+            if (stream.request(JSON_LIMIT + 1L)) throw unavailable();
+            return stream.readUtf8();
+        } catch (IOException ignored) {
+            throw unavailable();
+        } finally {
+            attempt.leave(call);
+        }
+    }
+
+    record Track(HttpUrl url, long expires, long size, long bitrate, int width, int height, String codec,
+            long initEnd, long indexStart, long indexEnd) {
+        @Override public String toString() { return "Public track [redacted]"; }
+    }
+
+    record Catalog(long duration, Track video, Track audio) {
+        String manifest() {
+            return "<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"static\" mediaPresentationDuration=\"PT"
+                    + duration + "S\" minBufferTime=\"PT1.5S\"><Period start=\"PT0S\">"
+                    + representation(video, "video") + representation(audio, "audio") + "</Period></MPD>";
+        }
+
+        private static String representation(Track track, String kind) {
+            String dimensions = track.height() == 0 ? "" : String.format(Locale.ROOT,
+                    " width=\"%d\" height=\"%d\"", track.width(), track.height());
+            return String.format(Locale.ROOT, "<AdaptationSet mimeType=\"%s/mp4\">"
+                    + "<Representation id=\"%s\" bandwidth=\"%d\" codecs=\"%s\"%s><BaseURL>%s.mp4</BaseURL>"
+                    + "<SegmentBase indexRange=\"%d-%d\"><Initialization range=\"0-%d\"/></SegmentBase>"
+                    + "</Representation></AdaptationSet>", kind, kind, track.bitrate(), track.codec(), dimensions,
+                    kind, track.indexStart(), track.indexEnd(), track.initEnd());
+        }
+    }
+
+    static IOException unavailable() { return new IOException("Public media unavailable"); }
+    private PublicVideoSource() {}
+}

@@ -24,6 +24,10 @@
     <string name="local_status">Local playback</string>
     <string name="open_video">Open a video file</string>
     <string name="playback_error">Couldn’t play this video. Try opening it again or choose a different file.</string>
+    <string name="playback_resolving">Finding video streams…</string>
+    <string name="playback_online_unavailable">Tuber couldn’t find playable streams for this video.</string>
+    <string name="playback_online_error">Playback failed in Tuber.</string>
+    <string name="playback_open_youtube">Open in YouTube</string>
     <string name="picker_error">No file picker is available.</string>
     <string name="account_title">Account</string>
     <string name="settings">Settings</string>
@@ -72,8 +76,8 @@
     <string name="auth_history_limit">Reached the limit for loaded History.</string>
     <string name="auth_history_search">Search loaded History</string>
     <string name="auth_history_no_matches">No matches in loaded History.</string>
-    <string name="auth_history_open_hint">Tap a title to open it in YouTube outside Tuber.</string>
-    <string name="auth_history_open_video">Open %1$s in YouTube</string>
+    <string name="auth_history_open_hint">Tap a video to play it in Tuber.</string>
+    <string name="auth_history_open_video">Play %1$s in Tuber</string>
     <string name="auth_history_open_error">No app could open this YouTube video.</string>
     <string name="auth_percent">%1$d%% watched</string>
     <string name="video_card_details">%1$s, %2$s</string>

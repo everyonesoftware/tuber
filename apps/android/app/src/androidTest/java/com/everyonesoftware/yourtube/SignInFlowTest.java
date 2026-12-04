@@ -462,7 +462,10 @@ public final class SignInFlowTest {
                     assertNull(card.findViewWithTag("videoProgress"));
                 });
                 tap(scenario, "homeVideo:ZYXWVUTSRQP");
-                assertEquals(URI.create("https://www.youtube.com/watch?v=ZYXWVUTSRQP"), opened.get());
+                assertNull("Home playback must not launch a browser", opened.get());
+                await(scenario, "Now playing");
+                awaitOnlinePlayback(scenario);
+                tap(scenario, "minimizePlayer");
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 scenario.onActivity(activity -> {
@@ -473,6 +476,113 @@ public final class SignInFlowTest {
                     android.widget.ProgressBar progress = card.findViewWithTag("videoProgress");
                     assertEquals(62, progress.getProgress());
                 });
+            }
+        });
+    }
+
+    @Test public void failedPlaybackOffersRetryAndOnlyExplicitlyOpensYouTube() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var calls = new AtomicInteger();
+            var opened = new AtomicReference<URI>();
+            MainActivity.browserForTest = opened::set;
+            MainActivity.resolverForTest = (id, attempt) -> {
+                if (calls.incrementAndGet() == 1) return null;
+                return OnlineMediaTest.fixture(id, attempt);
+            };
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                await(scenario, "Tuber couldn’t find playable streams for this video.");
+                assertNull(opened.get());
+                tap(scenario, "openYouTube");
+                assertEquals(URI.create("https://www.youtube.com/watch?v=ZYXWVUTSRQP"), opened.get());
+                tap(scenario, "retryOnline");
+                awaitOnlinePlayback(scenario);
+                assertEquals(2, calls.get());
+            }
+        });
+    }
+
+    @Test public void closingLoadingVideoCancelsItsAttemptBeforeAnotherCardPlays() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var old = new AtomicReference<PublicVideoSource.Attempt>();
+            var entered = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var returned = new CountDownLatch(1);
+            MainActivity.resolverForTest = (id, attempt) -> {
+                var fixture = OnlineMediaTest.fixture(id, attempt);
+                if (id.equals("ZYXWVUTSRQP")) {
+                    old.set(attempt);
+                    entered.countDown();
+                    release.await(10, TimeUnit.SECONDS);
+                    returned.countDown();
+                }
+                return fixture;
+            };
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                tap(scenario, "closePlayer");
+                assertTrue(old.get().cancelled());
+                tap(scenario, "homeVideo:01234567890");
+                awaitOnlinePlayback(scenario);
+                var active = new AtomicReference<androidx.media3.common.Player>();
+                scenario.onActivity(a -> active.set(((androidx.media3.ui.PlayerView) a.findViewById(R.id.player)).getPlayer()));
+                release.countDown();
+                assertTrue(returned.await(5, TimeUnit.SECONDS));
+                waitFor(scenario, a -> {
+                    var p = ((androidx.media3.ui.PlayerView) a.findViewById(R.id.player)).getPlayer();
+                    return p == active.get() && p.getCurrentPosition() > 1500;
+                }, "replacement is still advancing after the obsolete resolver returns");
+            } finally { release.countDown(); }
+        });
+    }
+
+    @Test public void openingIdentityChooserCancelsMinimizedPlaybackBeforeSelectionChanges() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var active = new AtomicReference<PublicVideoSource.Attempt>();
+            var entered = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            MainActivity.resolverForTest = (id, attempt) -> {
+                active.set(attempt);
+                entered.countDown();
+                release.await(10, TimeUnit.SECONDS);
+                return OnlineMediaTest.fixture(id, attempt);
+            };
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                tap(scenario, "minimizePlayer");
+                tap(scenario, "tab:You");
+                tap(scenario, "switch");
+                await(scenario, "Choose an identity");
+                assertTrue("The hidden player must retire before choosing the next identity", active.get().cancelled());
+            } finally { release.countDown(); }
+        });
+    }
+
+    @Test public void publicVideoLivePlayback() throws Exception {
+        org.junit.Assume.assumeTrue("true".equals(InstrumentationRegistry.getArguments().getString("publicPlayback")));
+        var provider = new Fake(false);
+        provider.homeVideoId = "jNQXAC9IVRw";
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = null;
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:" + provider.homeVideoId);
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(a -> {
+                    var p = ((androidx.media3.ui.PlayerView) a.findViewById(R.id.player)).getPlayer();
+                    p.pause();
+                    p.seekTo(8000);
+                });
+                waitFor(scenario, a -> {
+                    var p = ((androidx.media3.ui.PlayerView) a.findViewById(R.id.player)).getPlayer();
+                    return p != null && p.getPlaybackState() == androidx.media3.common.Player.STATE_READY
+                            && !p.getPlayWhenReady() && Math.abs(p.getCurrentPosition() - 8000) < 250;
+                }, "paused live seek landing");
             }
         });
     }
@@ -756,6 +866,11 @@ public final class SignInFlowTest {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             var opened = new AtomicReference<URI>();
             MainActivity.browserForTest = opened::set;
+            var resolved = new AtomicReference<String>();
+            MainActivity.resolverForTest = (id, attempt) -> {
+                resolved.set(id);
+                return OnlineMediaTest.fixture(id, attempt);
+            };
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
@@ -777,7 +892,10 @@ public final class SignInFlowTest {
                 });
                 assertNull(opened.get());
                 tap(scenario, "historyVideo:abcdefghijk");
-                assertEquals(URI.create("https://www.youtube.com/watch?v=abcdefghijk"), opened.get());
+                awaitOnlinePlayback(scenario);
+                assertNull(opened.get());
+                assertEquals("abcdefghijk", resolved.get());
+                tap(scenario, "closePlayer");
                 search(scenario, "no such video");
                 await(scenario, "No matches in loaded History.");
                 scenario.recreate();
@@ -883,6 +1001,7 @@ public final class SignInFlowTest {
         YouTubeLoginStore store = new YouTubeLoginStore(InstrumentationRegistry.getInstrumentation().getTargetContext());
         store.clear();
         MainActivity.authForTest = fake;
+        MainActivity.resolverForTest = OnlineMediaTest::fixture;
         MainActivity.browserForTest = uri -> assertEquals("https://www.youtube.com/activate", uri.toString());
         VideoThumbnails.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> {
             throw new java.io.IOException("No artwork fixture for this test");
@@ -893,6 +1012,7 @@ public final class SignInFlowTest {
             MainActivity.authForTest = null;
             MainActivity.browserForTest = null;
             VideoThumbnails.httpForTest = null;
+            MainActivity.resolverForTest = null;
             store.clear();
         }
     }
@@ -906,6 +1026,16 @@ public final class SignInFlowTest {
 
     private static void await(ActivityScenario<MainActivity> scenario, String text) {
         waitFor(scenario, activity -> visible(activity.findViewById(android.R.id.content), text), text);
+    }
+
+    private static void awaitOnlinePlayback(ActivityScenario<MainActivity> scenario) {
+        waitFor(scenario, activity -> {
+            androidx.media3.ui.PlayerView view = activity.findViewById(R.id.player);
+            var player = view.getPlayer();
+            return player != null && player.isPlaying() && player.getCurrentPosition() > 500
+                    && player.getVideoSize().width > 0
+                    && player.getCurrentTracks().isTypeSelected(androidx.media3.common.C.TRACK_TYPE_AUDIO);
+        }, "advancing native audio/video playback");
     }
 
     private static void waitFor(ActivityScenario<MainActivity> scenario, java.util.function.Predicate<MainActivity> predicate, String label) {
@@ -944,6 +1074,7 @@ public final class SignInFlowTest {
         final AtomicInteger homeReads = new AtomicInteger();
         final AtomicInteger homeMoreReads = new AtomicInteger();
         boolean pageHome;
+        String homeVideoId = "ZYXWVUTSRQP";
         boolean holdHomeRefresh;
         boolean expireHome;
         boolean pageHistory;
@@ -1010,7 +1141,7 @@ public final class SignInFlowTest {
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             }
             return new HomePage(java.util.Arrays.asList(
-                    new HomeShelf("Recommended", java.util.Arrays.asList(new Video("ZYXWVUTSRQP",
+                    new HomeShelf("Recommended", java.util.Arrays.asList(new Video(homeVideoId,
                             identity.pageId() == null ? "Owner recommendation" : pageHome && reads > 1
                                     ? "Refreshed recommendation" : "A recommendation", "Channel", null),
                             new Video("01234567890", "Shared artwork control", "Channel", null))),

@@ -46,6 +46,7 @@ final class SignInScreen {
     private final LinearLayout content;
     private final SignInModel model;
     private final Consumer<URI> launchBrowser;
+    private final Consumer<YouTubeAuth.Video> playVideo;
     private final Runnable local;
     private final Runnable history;
     private final Runnable settings;
@@ -57,13 +58,15 @@ final class SignInScreen {
     private final IdentityHashMap<YouTubeAuth.HomeShelf, HorizontalScrollView> homeRows = new IdentityHashMap<>();
     private YouTubeAuth.Identity thumbnailOwner;
 
-    SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser, Runnable local,
+    SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser,
+            Consumer<YouTubeAuth.Video> playVideo, Runnable local,
             Runnable history, Runnable settings, PhoneTheme theme) {
         context = activity;
         scroll = activity.findViewById(R.id.account_scroll);
         content = activity.findViewById(R.id.account_content);
         this.model = model;
         this.launchBrowser = launchBrowser;
+        this.playVideo = playVideo;
         this.local = local;
         this.history = history;
         this.settings = settings;
@@ -229,9 +232,6 @@ final class SignInScreen {
         if (model.homeFailed) body(R.string.home_load_failed).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         else if (model.homeLoaded && model.homeShelves.isEmpty() && !model.homeLoading) body(R.string.home_empty);
 
-        TextView error = body(R.string.auth_history_open_error);
-        error.setVisibility(View.GONE);
-        error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         for (var shelf : model.homeShelves) {
             var title = text(shelf.title().isEmpty() ? context.getString(R.string.home_more_videos) : shelf.title(), 25, TEXT, true);
             ViewCompat.setAccessibilityHeading(title, true);
@@ -250,7 +250,7 @@ final class SignInScreen {
             cards.setOrientation(LinearLayout.HORIZONTAL);
             horizontal.addView(cards);
             content.addView(horizontal, params(dp(12)));
-            for (var video : shelf.videos()) videoCard(cards, video, false, error);
+            for (var video : shelf.videos()) videoCard(cards, video, false);
         }
         if (model.homeLoading || model.loading) progress(R.string.home_loading);
         else if (model.homeNext != null) inlineAction("homeMore", R.string.home_more_rows, model::moreHome);
@@ -278,22 +278,18 @@ final class SignInScreen {
         content.addView(search, params(dp(8)));
         body(R.string.auth_history_open_hint);
 
-        TextView error = body(R.string.auth_history_open_error);
-        error.setVisibility(View.GONE);
-        error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout results = new LinearLayout(context);
         results.setOrientation(LinearLayout.VERTICAL);
         content.addView(results, params(0));
 
         Runnable update = () -> {
-            error.setVisibility(View.GONE);
             results.removeAllViews();
             var matches = HistoryResults.filter(history, model.historyQuery);
             if (matches.isEmpty()) {
                 text(results, context.getString(R.string.auth_history_no_matches), 16, MUTED, false)
                         .setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             }
-            for (var video : matches) videoCard(results, video, true, error);
+            for (var video : matches) videoCard(results, video, true);
         };
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -307,9 +303,8 @@ final class SignInScreen {
         update.run();
     }
 
-    private void videoCard(LinearLayout parent, YouTubeAuth.Video video, boolean compact, TextView error) {
-        var url = HistoryResults.watchUri(video.videoId());
-        if (url == null) return;
+    private void videoCard(LinearLayout parent, YouTubeAuth.Video video, boolean compact) {
+        if (!HistoryResults.isVideoId(video.videoId())) return;
         var card = new BrowseVideoCard(context, theme, thumbnails, video, compact);
         card.setTag((compact ? "historyVideo:" : "homeVideo:") + video.videoId());
         var layout = params(dp(compact ? 4 : 12));
@@ -320,12 +315,7 @@ final class SignInScreen {
         parent.addView(card, layout);
         card.setOnClickListener(v -> {
             if (card.getParent() != parent || !card.isAttachedToWindow() || !card.isShown()) return;
-            try {
-                launchBrowser.accept(url);
-            } catch (ActivityNotFoundException | SecurityException ignored) {
-                error.setVisibility(View.VISIBLE);
-                scroll.smoothScrollTo(0, error.getTop());
-            }
+            playVideo.accept(video);
         });
     }
 

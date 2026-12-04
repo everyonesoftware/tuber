@@ -35,18 +35,26 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.ui.DefaultTimeBar;
 import androidx.media3.ui.PlayerView;
 import java.net.URI;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 @UnstableApi
 public final class MainActivity extends ComponentActivity {
     static YouTubeAuth authForTest;
     static Consumer<URI> browserForTest;
+    static PublicVideoSource.Resolver resolverForTest;
     private final ActivityResultLauncher<String> videoPicker = registerForActivityResult(
             new ActivityResultContracts.GetContent(), this::openDocument);
     private PlayerView stage;
     private TextView status;
     private ExoPlayer player;
     private MediaSource source;
+    private final ExecutorService onlineWorker = Executors.newFixedThreadPool(2);
+    private YouTubeAuth.Video onlineVideo;
+    private YouTubeAuth.Identity onlineOwner;
+    private PublicVideoSource.Attempt onlineAttempt;
+    private int onlineError;
     private long resumePosition;
     private boolean started;
     private boolean playWhenAttached;
@@ -89,6 +97,22 @@ public final class MainActivity extends ComponentActivity {
         bindAction(settingsButton, false);
         Button openVideo = findViewById(R.id.open_video);
         bindAction(openVideo, true);
+        TextView onlineTitle = findViewById(R.id.online_title);
+        theme.bind(onlineTitle, p -> onlineTitle.setTextColor(p.text));
+        Button retryOnline = findViewById(R.id.retry_online);
+        bindAction(retryOnline, true);
+        retryOnline.setOnClickListener(v -> {
+            if (onlineVideo != null && started && onlineError != 0) resolveOnline(true);
+        });
+        Button openYouTube = findViewById(R.id.open_youtube);
+        bindAction(openYouTube, false);
+        openYouTube.setOnClickListener(v -> {
+            if (onlineVideo == null || onlineError == 0) return;
+            try { openBrowser(HistoryResults.watchUri(onlineVideo.videoId())); }
+            catch (ActivityNotFoundException | SecurityException ignored) {
+                status.setText(R.string.auth_history_open_error);
+            }
+        });
         tabs = new PhoneTabs(findViewById(R.id.phone_tabs), theme, this::selectPage);
         View mini = findViewById(R.id.mini_player);
         theme.bind(mini, p -> mini.setBackgroundColor(p.surface));
@@ -131,7 +155,7 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         signIn = new ViewModelProvider(this).get(SignInModel.class);
-        accountScreen = new SignInScreen(this, signIn, this::openBrowser, () -> setLocal(true),
+        accountScreen = new SignInScreen(this, signIn, this::openBrowser, this::openOnline, () -> setLocal(true),
                 () -> selectPage(PhoneTabs.Page.History), () -> setSettingsOpen(true), theme);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
@@ -267,6 +291,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void renderDestination() {
+        if (onlineVideo != null && (onlineOwner != signIn.selected || !isBrowsing())) closePlayer();
         if (!awaitingApproval()) {
             browserReturnArmed = false;
             browserFocusLost = false;
@@ -314,8 +339,16 @@ public final class MainActivity extends ComponentActivity {
         title.setText(watch ? R.string.nav_now_playing : !settingsOpen && browse && page != PhoneTabs.Page.Home ? page.label : R.string.app_name);
         findViewById(R.id.brand_mark).setVisibility(!local && (!browse || page == PhoneTabs.Page.Home) ? View.VISIBLE : View.GONE);
         findViewById(R.id.minimize_player).setVisibility(watch ? View.VISIBLE : View.GONE);
-        findViewById(R.id.close_player).setVisibility(watch && source != null ? View.VISIBLE : View.GONE);
-        findViewById(R.id.mini_player).setVisibility(!settingsOpen && !local && browse && source != null ? View.VISIBLE : View.GONE);
+        boolean hasMedia = source != null || onlineVideo != null;
+        findViewById(R.id.close_player).setVisibility(watch && hasMedia ? View.VISIBLE : View.GONE);
+        findViewById(R.id.mini_player).setVisibility(!settingsOpen && !local && browse && hasMedia ? View.VISIBLE : View.GONE);
+        TextView onlineTitle = findViewById(R.id.online_title);
+        onlineTitle.setVisibility(onlineVideo == null ? View.GONE : View.VISIBLE);
+        onlineTitle.setText(onlineVideo == null ? null : onlineVideo.title());
+        findViewById(R.id.open_video).setVisibility(onlineVideo == null ? View.VISIBLE : View.GONE);
+        int recoveryVisibility = onlineVideo != null && onlineError != 0 ? View.VISIBLE : View.GONE;
+        findViewById(R.id.retry_online).setVisibility(recoveryVisibility);
+        findViewById(R.id.open_youtube).setVisibility(recoveryVisibility);
         tabs.render(page, !settingsOpen && !local && browse);
         updateMiniTransport();
         updateKeepAwake();
@@ -339,11 +372,75 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void closePlayer() {
+        clearOnline();
         source = null;
         playWhenAttached = false;
         resumePosition = 0;
         releasePlayer();
+        status.setText(R.string.local_status);
         setLocal(false);
+    }
+
+    private void openOnline(YouTubeAuth.Video video) {
+        if (!started || local || settings.isShown() || signIn.selected == null
+                || !HistoryResults.isVideoId(video.videoId())) return;
+        clearOnline();
+        onlineVideo = video;
+        onlineOwner = signIn.selected;
+        resumePosition = 0;
+        local = true;
+        resolveOnline(true);
+    }
+
+    private void resolveOnline(boolean autoplay) {
+        retireOnlineAttempt();
+        source = null;
+        releasePlayer();
+        onlineError = 0;
+        var attempt = new PublicVideoSource.Attempt();
+        onlineAttempt = attempt;
+        PublicVideoSource.Resolver resolver = resolverForTest == null ? PublicVideoSource::resolve : resolverForTest;
+        String id = onlineVideo.videoId();
+        status.setText(R.string.playback_resolving);
+        renderChrome();
+        onlineWorker.execute(() -> {
+            MediaSource resolved = null;
+            try { if (!attempt.cancelled()) resolved = resolver.resolve(id, attempt); }
+            catch (Exception ignored) { /* Do not expose provider URLs or response details. */ }
+            MediaSource result = resolved;
+            runOnUiThread(() -> {
+                if (!started || onlineAttempt != attempt || attempt.cancelled()) return;
+                if (result == null) failOnline(R.string.playback_online_unavailable);
+                else {
+                    source = result;
+                    playWhenAttached = autoplay;
+                    status.setText(null);
+                    attachPlayer();
+                }
+            });
+        });
+    }
+
+    private void failOnline(int message) {
+        retireOnlineAttempt();
+        onlineError = message;
+        source = null;
+        releasePlayer();
+        status.setText(message);
+        renderChrome();
+    }
+
+    private void retireOnlineAttempt() {
+        var retiring = onlineAttempt;
+        onlineAttempt = null;
+        if (retiring != null) retiring.cancel();
+    }
+
+    private void clearOnline() {
+        retireOnlineAttempt();
+        onlineVideo = null;
+        onlineOwner = null;
+        onlineError = 0;
     }
 
     private void updateKeepAwake() {
@@ -354,12 +451,14 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putBoolean("local", local);
+        outState.putBoolean("local", local && onlineVideo == null);
         outState.putBoolean("settingsOpen", settings.isShown());
         outState.putString("tab", page.name());
     }
 
     @Override protected void onDestroy() {
+        clearOnline();
+        onlineWorker.shutdownNow();
         if (signIn != null) signIn.detach();
         super.onDestroy();
     }
@@ -375,6 +474,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     void openSource(MediaSource source, boolean autoplay) {
+        clearOnline();
         releasePlayer();
         this.source = source;
         setLocal(true);
@@ -387,13 +487,18 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onStart() {
         super.onStart();
         started = true;
-        attachPlayer();
+        if (onlineVideo != null && onlineError == 0) resolveOnline(false);
+        else attachPlayer();
     }
 
     @Override protected void onStop() {
         started = false;
         if (player != null) resumePosition = player.getCurrentPosition();
         playWhenAttached = false;
+        if (onlineVideo != null) {
+            retireOnlineAttempt();
+            source = null;
+        }
         releasePlayer();
         super.onStop();
     }
@@ -420,7 +525,11 @@ public final class MainActivity extends ComponentActivity {
             }
 
             @Override public void onPlayerError(PlaybackException error) {
-                if (player == attached) status.setText(R.string.playback_error);
+                if (player != attached) return;
+                if (onlineVideo == null) status.setText(R.string.playback_error);
+                else stage.post(() -> {
+                    if (player == attached) failOnline(R.string.playback_online_error);
+                });
             }
         });
         attached.setMediaSource(source, resumePosition);
