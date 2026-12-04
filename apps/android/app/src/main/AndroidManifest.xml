@@ -5,6 +5,7 @@
         android:icon="@mipmap/yourtube_launcher" android:roundIcon="@mipmap/yourtube_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:launchMode="singleTask" android:documentLaunchMode="never" />
         <activity-alias android:name=".RootCellarLauncher" android:targetActivity=".MainActivity"
             android:exported="true" android:enabled="true" android:icon="@mipmap/yourtube_launcher">

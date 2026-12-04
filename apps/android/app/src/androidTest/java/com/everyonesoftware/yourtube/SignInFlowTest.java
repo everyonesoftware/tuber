@@ -493,6 +493,26 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "homeVideo:ZYXWVUTSRQP");
                 await(scenario, "Tuber couldn’t find playable streams for this video.");
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(R.id.root);
+                    assertTrue("Failed video must remain dismissible", root.findViewWithTag("closePlayer").isShown());
+                    assertTrue("Failed attempt timings must remain reachable", root.findViewWithTag("playbackProgress").isShown());
+                    activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                });
+                waitFor(scenario, activity -> {
+                    View root = activity.findViewById(R.id.root);
+                    return root.getWidth() > root.getHeight();
+                }, "short landscape window");
+                scenario.onActivity(activity -> {
+                    for (int id : new int[]{R.id.retry_online, R.id.open_youtube}) {
+                        View button = activity.findViewById(id);
+                        var bounds = new android.graphics.Rect();
+                        assertTrue("Failure action must be visible", button.getGlobalVisibleRect(bounds));
+                        assertEquals("Failure action must not be clipped", button.getHeight(), bounds.height());
+                    }
+                });
                 assertNull(opened.get());
                 tap(scenario, "openYouTube");
                 assertEquals(URI.create("https://www.youtube.com/watch?v=ZYXWVUTSRQP"), opened.get());

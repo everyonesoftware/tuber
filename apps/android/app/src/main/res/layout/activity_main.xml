@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical" android:padding="16dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+    <LinearLayout android:id="@+id/app_header" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:gravity="center_vertical" android:orientation="horizontal">
         <Button android:id="@+id/minimize_player" android:tag="minimizePlayer" android:visibility="gone"
             android:layout_width="48dp" android:layout_height="48dp" android:minWidth="0dp"
@@ -15,9 +15,6 @@
             android:text="@string/app_name" android:textSize="26sp" android:fontFamily="sans-serif-medium" />
         <Button android:id="@+id/settings_button" android:tag="settings" android:layout_width="wrap_content"
             android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/settings" />
-        <Button android:id="@+id/close_player" android:tag="closePlayer" android:visibility="gone"
-            android:layout_width="48dp" android:layout_height="48dp" android:minWidth="0dp"
-            android:contentDescription="@string/nav_close_player" android:text="@string/nav_close_icon" />
     </LinearLayout>
     <FrameLayout android:id="@+id/screen_host" android:layout_width="match_parent"
         android:layout_height="0dp" android:layout_weight="1">
@@ -28,22 +25,42 @@
                 <LinearLayout android:id="@+id/account_content" android:orientation="vertical"
                     android:layout_width="match_parent" android:layout_height="wrap_content" />
             </ScrollView>
-            <LinearLayout android:id="@+id/local_player" android:orientation="vertical" android:visibility="gone"
-                android:layout_width="match_parent" android:layout_height="match_parent">
-                <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:accessibilityLiveRegion="polite" android:text="@string/local_status" />
-                <TextView android:id="@+id/online_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:textSize="20sp" android:visibility="gone" android:maxLines="2" android:ellipsize="end" />
-                <Button android:id="@+id/retry_online" android:tag="retryOnline" android:visibility="gone"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/auth_retry" />
-                <Button android:id="@+id/open_youtube" android:tag="openYouTube" android:visibility="gone"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/playback_open_youtube" />
-                <Button android:id="@+id/open_video" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp" android:text="@string/open_video" />
-                <androidx.media3.ui.PlayerView android:id="@+id/player"
-                    android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-                    app:show_buffering="when_playing" app:show_next_button="false" app:show_previous_button="false" />
-            </LinearLayout>
+            <ScrollView android:id="@+id/local_player" android:visibility="gone" android:fillViewport="true"
+                android:overScrollMode="never" android:layout_width="match_parent" android:layout_height="match_parent">
+              <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+                <TextView android:id="@+id/local_hint" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/local_status" />
+                <com.everyonesoftware.yourtube.PlayerOverlay android:id="@+id/player_overlay"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
+                    <androidx.media3.ui.PlayerView android:id="@+id/player"
+                        android:layout_width="match_parent" android:layout_height="match_parent"
+                        android:background="#000000" app:show_buffering="when_playing" app:use_controller="false" />
+                    <TextView android:id="@+id/loading_video" android:layout_gravity="center"
+                        android:gravity="center" android:padding="10dp" android:background="#CC100D10"
+                        android:textColor="#FFFFFF" android:text="@string/playback_resolving"
+                        android:visibility="gone" android:accessibilityLiveRegion="polite"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </com.everyonesoftware.yourtube.PlayerOverlay>
+                <LinearLayout android:id="@+id/player_details" android:orientation="vertical"
+                    android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <TextView android:id="@+id/online_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp" android:textSize="20sp" android:visibility="gone" android:maxLines="2" android:ellipsize="end" />
+                    <TextView android:id="@+id/online_channel" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" />
+                    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:accessibilityLiveRegion="polite" />
+                    <Button android:id="@+id/open_video" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp" android:text="@string/open_video" />
+                    <LinearLayout android:id="@+id/playback_recovery" android:visibility="gone" android:orientation="horizontal"
+                        android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <Button android:id="@+id/retry_online" android:tag="retryOnline" android:layout_marginEnd="8dp"
+                            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/auth_retry" />
+                        <Button android:id="@+id/open_youtube" android:tag="openYouTube"
+                            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/playback_open_youtube" />
+                    </LinearLayout>
+                </LinearLayout>
+              </LinearLayout>
+            </ScrollView>
         </FrameLayout>
         <ScrollView android:id="@+id/theme_settings" android:layout_width="match_parent"
             android:layout_height="match_parent" android:visibility="gone" android:fillViewport="true"

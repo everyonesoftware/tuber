@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_progress_title">Playback progress</string>
+    <string name="playback_progress_resolved">Find video streams</string>
+    <string name="playback_progress_attached">Media attached</string>
+    <string name="playback_progress_ready">Player ready</string>
+    <string name="playback_progress_first_frame">First video frame</string>
+    <string name="playback_progress_playing">Playback started</string>
+    <string name="playback_progress_starting">Starting playback · %1$s elapsed</string>
+    <string name="playback_progress_started">Startup measured from attempt start · %1$s elapsed</string>
+    <string name="playback_progress_prepared">Ready to play · %1$s elapsed</string>
+    <string name="playback_progress_failed">Playback failed · %1$s startup elapsed</string>
+    <string name="playback_progress_seconds">%1$.2f s</string>
+    <string name="playback_progress_unmeasured">—</string>
+    <string name="playback_progress_not_reached">Not measured</string>
+</resources>

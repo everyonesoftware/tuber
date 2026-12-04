@@ -1,7 +1,9 @@
 package com.everyonesoftware.yourtube;
 
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
@@ -21,7 +23,9 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.MediaItem;
@@ -32,7 +36,7 @@ import androidx.media3.datasource.ContentDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
-import androidx.media3.ui.DefaultTimeBar;
+import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.ui.PlayerView;
 import java.net.URI;
 import java.util.concurrent.ExecutorService;
@@ -47,6 +51,13 @@ public final class MainActivity extends ComponentActivity {
     private final ActivityResultLauncher<String> videoPicker = registerForActivityResult(
             new ActivityResultContracts.GetContent(), this::openDocument);
     private PlayerView stage;
+    private PlayerOverlay overlay;
+    private PlaybackStartup startup;
+    private AlertDialog playerOptions;
+    private boolean fullscreen;
+    private int windowedOrientation;
+    private WindowInsetsCompat latestInsets;
+    private int normalPadding;
     private TextView status;
     private ExoPlayer player;
     private MediaSource source;
@@ -76,6 +87,7 @@ public final class MainActivity extends ComponentActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         stage = findViewById(R.id.player);
+        overlay = findViewById(R.id.player_overlay);
         status = findViewById(R.id.status);
         local = savedInstanceState != null && savedInstanceState.getBoolean("local");
         if (savedInstanceState != null) {
@@ -93,6 +105,10 @@ public final class MainActivity extends ComponentActivity {
         theme.bind(mark, p -> mark.setImageResource(p.artwork));
         theme.bind(brand, p -> brand.setTextColor(p.text));
         theme.bind(status, p -> status.setTextColor(p.muted));
+        TextView localHint = findViewById(R.id.local_hint);
+        theme.bind(localHint, p -> localHint.setTextColor(p.muted));
+        TextView channel = findViewById(R.id.online_channel);
+        theme.bind(channel, p -> channel.setTextColor(p.accent));
         settingsButton = findViewById(R.id.settings_button);
         bindAction(settingsButton, false);
         Button openVideo = findViewById(R.id.open_video);
@@ -117,17 +133,12 @@ public final class MainActivity extends ComponentActivity {
         View mini = findViewById(R.id.mini_player);
         theme.bind(mini, p -> mini.setBackgroundColor(p.surface));
         playerAction(R.id.minimize_player, () -> setLocal(false));
-        playerAction(R.id.close_player, this::closePlayer);
+
         playerAction(R.id.restore_player, () -> setLocal(true));
         playerAction(R.id.dismiss_mini_player, this::closePlayer);
         playerAction(R.id.toggle_mini_player, this::toggleMiniPlayer);
-        View timeBar = stage.findViewById(androidx.media3.ui.R.id.exo_progress);
-        if (timeBar instanceof DefaultTimeBar bar) {
-            theme.bind(bar, p -> {
-                bar.setPlayedColor(p.accent);
-                bar.setScrubberColor(p.accent);
-            });
-        }
+        overlay.bind(stage, theme, anchor -> { if (startup != null) startup.show(this, anchor); },
+                this::closePlayer, this::toggleMiniPlayer, this::openPlayerAction, this::openPlayerVolume);
         View buffering = stage.findViewById(androidx.media3.ui.R.id.exo_buffering);
         if (buffering instanceof ProgressBar indicator) {
             theme.bind(indicator, p -> indicator.setIndeterminateTintList(ColorStateList.valueOf(p.accent)));
@@ -139,11 +150,10 @@ public final class MainActivity extends ComponentActivity {
         });
         settingsButton.setOnClickListener(v -> setSettingsOpen(!settings.isShown()));
         if (savedInstanceState != null && savedInstanceState.getBoolean("settingsOpen")) setSettingsOpen(true);
-        int left = root.getPaddingLeft(), top = root.getPaddingTop();
-        int right = root.getPaddingRight(), bottom = root.getPaddingBottom();
+        normalPadding = root.getPaddingLeft();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
-            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(left + bars.left, top + bars.top, right + bars.right, bottom + bars.bottom);
+            latestInsets = windowInsets;
+            applyPlayerInsets(view);
             return windowInsets;
         });
         openVideo.setOnClickListener(v -> {
@@ -151,7 +161,7 @@ public final class MainActivity extends ComponentActivity {
             try {
                 videoPicker.launch("video/*");
             } catch (ActivityNotFoundException ignored) {
-                status.setText(R.string.picker_error);
+                localHint.setText(R.string.picker_error);
             }
         });
         signIn = new ViewModelProvider(this).get(SignInModel.class);
@@ -159,6 +169,7 @@ public final class MainActivity extends ComponentActivity {
                 () -> selectPage(PhoneTabs.Page.History), () -> setSettingsOpen(true), theme);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
+                if (fullscreen) { setFullscreen(false); return; }
                 if (settings.isShown()) { setSettingsOpen(false); return; }
                 if (local) { setLocal(false); return; }
                 switch (signIn.screen) {
@@ -201,6 +212,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void setSettingsOpen(boolean open) {
+        if (open) dismissPlayerPanels();
         // Keep the destination and video surface mounted, but out of the focus/a11y order.
         destinations.setDescendantFocusability(open ? ViewGroup.FOCUS_BLOCK_DESCENDANTS : ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         if (open) {
@@ -275,8 +287,109 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void setLocal(boolean next) {
+        if (!next) {
+            setFullscreen(false);
+            dismissPlayerPanels();
+        }
         local = next;
         renderChrome();
+    }
+
+    private void applyPlayerInsets(View root) {
+        int types = WindowInsetsCompat.Type.displayCutout();
+        if (!fullscreen) types |= WindowInsetsCompat.Type.systemBars();
+        Insets insets = latestInsets == null ? Insets.NONE : latestInsets.getInsets(types);
+        int padding = fullscreen ? 0 : normalPadding;
+        root.setPadding(padding + insets.left, padding + insets.top, padding + insets.right, padding + insets.bottom);
+    }
+
+    private void setFullscreen(boolean next) {
+        if (fullscreen == next) return;
+        dismissPlayerPanels();
+        fullscreen = next;
+        View root = findViewById(R.id.root);
+        findViewById(R.id.local_player).scrollTo(0, 0);
+        var controller = WindowCompat.getInsetsController(getWindow(), root);
+        // Keep the Activity, PlayerView and attached source; rotate only the window.
+        if (next) {
+            windowedOrientation = getRequestedOrientation();
+            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsetsCompat.Type.systemBars());
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE);
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars());
+            setRequestedOrientation(windowedOrientation);
+        }
+        applyPlayerInsets(root);
+        ViewCompat.requestApplyInsets(root);
+        renderChrome();
+    }
+
+    private void dismissPlayerPanels() {
+        if (startup != null) startup.dismiss();
+        if (playerOptions != null) {
+            var closing = playerOptions;
+            playerOptions = null;
+            closing.dismiss();
+        }
+    }
+
+    private void showPlayerOptions(AlertDialog options) {
+        dismissPlayerPanels();
+        playerOptions = options;
+        options.setOnDismissListener(dialog -> {
+            if (playerOptions == options) {
+                playerOptions = null;
+                overlay.armHide();
+            }
+        });
+        options.show();
+    }
+
+    private boolean ownsPlayer(Player owner) {
+        return owner != null && owner == player && local && !settings.isShown() && started;
+    }
+
+    private void openPlayerVolume() {
+        Player owner = player;
+        if (ownsPlayer(owner)) showPlayerOptions(PlayerOptions.volume(this, owner, value -> {
+            if (ownsPlayer(owner)) owner.setVolume(value);
+        }));
+    }
+
+    private void openPlayerAction(PlayerOverlay.Action action, View anchor) {
+        Player owner = player;
+        if (!ownsPlayer(owner)) return;
+        Consumer<TrackSelectionParameters> select = parameters -> {
+            if (ownsPlayer(owner)) owner.setTrackSelectionParameters(parameters);
+        };
+        switch (action) {
+            case LIKE, SAVE -> showPlayerOptions(PlayerOptions.message(this, action.label, R.string.player_account_action_unavailable));
+            case DOWNLOAD -> showPlayerOptions(PlayerOptions.message(this, action.label, R.string.player_export_unavailable));
+            case SPEED -> showPlayerOptions(PlayerOptions.speed(this, owner, rate -> {
+                if (ownsPlayer(owner)) owner.setPlaybackSpeed(rate);
+            }));
+            case QUALITY -> showPlayerOptions(PlayerOptions.quality(this, owner, select));
+            case CAPTIONS -> showPlayerOptions(PlayerOptions.captions(this, owner, select));
+            case SHARE -> shareVideo();
+            case FULLSCREEN -> {
+                setFullscreen(!fullscreen);
+                if (!anchor.isInTouchMode()) anchor.requestFocus();
+            }
+        }
+    }
+
+    private void shareVideo() {
+        if (onlineVideo == null) {
+            showPlayerOptions(PlayerOptions.message(this, R.string.player_share, R.string.player_share_unavailable));
+            return;
+        }
+        Intent payload = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, HistoryResults.watchUri(onlineVideo.videoId()).toASCIIString());
+        try { startActivity(Intent.createChooser(payload, null)); }
+        catch (ActivityNotFoundException | SecurityException ignored) {
+            showPlayerOptions(PlayerOptions.message(this, R.string.player_share, R.string.player_share_no_app));
+        }
     }
 
     private void selectPage(PhoneTabs.Page next) {
@@ -324,6 +437,7 @@ public final class MainActivity extends ComponentActivity {
         boolean settingsOpen = settings.isShown();
         boolean browse = isBrowsing();
         boolean watch = local && !settingsOpen;
+        findViewById(R.id.app_header).setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         if (accountScreen != null) accountScreen.setArtworkActive(!settingsOpen && !local);
         settingsButton.setVisibility(settingsOpen || local || signIn == null
                 || signIn.screen == SignInModel.Screen.WELCOME ? View.VISIBLE : View.GONE);
@@ -340,15 +454,22 @@ public final class MainActivity extends ComponentActivity {
         findViewById(R.id.brand_mark).setVisibility(!local && (!browse || page == PhoneTabs.Page.Home) ? View.VISIBLE : View.GONE);
         findViewById(R.id.minimize_player).setVisibility(watch ? View.VISIBLE : View.GONE);
         boolean hasMedia = source != null || onlineVideo != null;
-        findViewById(R.id.close_player).setVisibility(watch && hasMedia ? View.VISIBLE : View.GONE);
+        findViewById(R.id.open_video).setVisibility(onlineVideo == null ? View.VISIBLE : View.GONE);
+        findViewById(R.id.local_hint).setVisibility(hasMedia ? View.GONE : View.VISIBLE);
+        overlay.setVisibility(hasMedia ? View.VISIBLE : View.GONE);
+        overlay.setSession(player, watch && hasMedia, fullscreen, onlineError != 0 || player != null && player.getPlayerError() != null);
+        findViewById(R.id.loading_video).setVisibility(onlineVideo != null && onlineError == 0 && player == null
+                ? View.VISIBLE : View.GONE);
+        findViewById(R.id.player_details).setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         findViewById(R.id.mini_player).setVisibility(!settingsOpen && !local && browse && hasMedia ? View.VISIBLE : View.GONE);
         TextView onlineTitle = findViewById(R.id.online_title);
         onlineTitle.setVisibility(onlineVideo == null ? View.GONE : View.VISIBLE);
         onlineTitle.setText(onlineVideo == null ? null : onlineVideo.title());
-        findViewById(R.id.open_video).setVisibility(onlineVideo == null ? View.VISIBLE : View.GONE);
+        TextView onlineChannel = findViewById(R.id.online_channel);
+        onlineChannel.setVisibility(onlineVideo == null ? View.GONE : View.VISIBLE);
+        onlineChannel.setText(onlineVideo == null ? null : onlineVideo.channel());
         int recoveryVisibility = onlineVideo != null && onlineError != 0 ? View.VISIBLE : View.GONE;
-        findViewById(R.id.retry_online).setVisibility(recoveryVisibility);
-        findViewById(R.id.open_youtube).setVisibility(recoveryVisibility);
+        findViewById(R.id.playback_recovery).setVisibility(recoveryVisibility);
         tabs.render(page, !settingsOpen && !local && browse);
         updateMiniTransport();
         updateKeepAwake();
@@ -372,12 +493,15 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void closePlayer() {
+        setFullscreen(false);
         clearOnline();
         source = null;
         playWhenAttached = false;
         resumePosition = 0;
         releasePlayer();
-        status.setText(R.string.local_status);
+        startup = null;
+        status.setText(null);
+        ((TextView) findViewById(R.id.local_hint)).setText(R.string.local_status);
         setLocal(false);
     }
 
@@ -396,12 +520,14 @@ public final class MainActivity extends ComponentActivity {
         retireOnlineAttempt();
         source = null;
         releasePlayer();
+        var timing = new PlaybackStartup(true, autoplay);
+        startup = timing;
         onlineError = 0;
         var attempt = new PublicVideoSource.Attempt();
         onlineAttempt = attempt;
         PublicVideoSource.Resolver resolver = resolverForTest == null ? PublicVideoSource::resolve : resolverForTest;
         String id = onlineVideo.videoId();
-        status.setText(R.string.playback_resolving);
+        status.setText(null);
         renderChrome();
         onlineWorker.execute(() -> {
             MediaSource resolved = null;
@@ -412,16 +538,20 @@ public final class MainActivity extends ComponentActivity {
                 if (!started || onlineAttempt != attempt || attempt.cancelled()) return;
                 if (result == null) failOnline(R.string.playback_online_unavailable);
                 else {
+                    timing.mark(PlaybackStartup.Stage.RESOLVED);
                     source = result;
                     playWhenAttached = autoplay;
                     status.setText(null);
                     attachPlayer();
+                    renderChrome();
                 }
             });
         });
     }
 
     private void failOnline(int message) {
+        setFullscreen(false);
+        if (startup != null) startup.failed();
         retireOnlineAttempt();
         onlineError = message;
         source = null;
@@ -457,6 +587,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        dismissPlayerPanels();
         clearOnline();
         onlineWorker.shutdownNow();
         if (signIn != null) signIn.detach();
@@ -466,7 +597,7 @@ public final class MainActivity extends ComponentActivity {
     private void openDocument(Uri uri) {
         if (uri == null) return;
         if (!"content".equals(uri.getScheme())) {
-            status.setText(R.string.playback_error);
+            ((TextView) findViewById(R.id.local_hint)).setText(R.string.playback_error);
             return;
         }
         openSource(new ProgressiveMediaSource.Factory(() -> new ContentDataSource(this))
@@ -480,7 +611,7 @@ public final class MainActivity extends ComponentActivity {
         setLocal(true);
         resumePosition = 0;
         playWhenAttached = autoplay;
-        status.setText(R.string.local_status);
+        status.setText(null);
         attachPlayer();
     }
 
@@ -488,7 +619,10 @@ public final class MainActivity extends ComponentActivity {
         super.onStart();
         started = true;
         if (onlineVideo != null && onlineError == 0) resolveOnline(false);
-        else attachPlayer();
+        else {
+            attachPlayer();
+            renderChrome();
+        }
     }
 
     @Override protected void onStop() {
@@ -505,28 +639,48 @@ public final class MainActivity extends ComponentActivity {
 
     private void attachPlayer() {
         if (!started || source == null || player != null) return;
-        ExoPlayer attached = new ExoPlayer.Builder(this).build();
+        if (onlineVideo == null) startup = new PlaybackStartup(false, playWhenAttached);
+        PlaybackStartup timing = startup;
+        ExoPlayer attached = new ExoPlayer.Builder(this).setSeekBackIncrementMs(5000)
+                .setSeekForwardIncrementMs(15000).build();
         player = attached;
         stage.setPlayer(attached);
+        overlay.setSession(attached, local && !settings.isShown(), fullscreen, false);
+        timing.mark(PlaybackStartup.Stage.ATTACHED);
         attached.setAudioAttributes(AudioAttributes.DEFAULT, true);
         attached.setHandleAudioBecomingNoisy(true);
         attached.addListener(new Player.Listener() {
             @Override public void onIsPlayingChanged(boolean playing) {
                 if (player != attached) return;
+                if (playing) timing.mark(PlaybackStartup.Stage.PLAYING);
+                overlay.refresh();
+                overlay.armHide();
                 updateKeepAwake();
             }
 
             @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
-                if (player == attached) updateMiniTransport();
+                if (player == attached) { overlay.refresh(); updateMiniTransport(); }
             }
 
             @Override public void onPlaybackStateChanged(int state) {
-                if (player == attached) updateMiniTransport();
+                if (player != attached) return;
+                if (state == Player.STATE_READY) timing.mark(PlaybackStartup.Stage.READY);
+                overlay.refresh();
+                updateMiniTransport();
+            }
+
+            @Override public void onRenderedFirstFrame() {
+                if (player == attached) timing.mark(PlaybackStartup.Stage.FIRST_FRAME);
             }
 
             @Override public void onPlayerError(PlaybackException error) {
                 if (player != attached) return;
-                if (onlineVideo == null) status.setText(R.string.playback_error);
+                timing.failed();
+                if (onlineVideo == null) {
+                    setFullscreen(false);
+                    status.setText(R.string.playback_error);
+                    renderChrome();
+                }
                 else stage.post(() -> {
                     if (player == attached) failOnline(R.string.playback_online_error);
                 });
@@ -539,9 +693,11 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void releasePlayer() {
+        dismissPlayerPanels();
         ExoPlayer retiring = player;
         player = null;
         stage.setPlayer(null);
+        overlay.setSession(null, false, fullscreen, false);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (retiring != null) retiring.release();
         updateMiniTransport();
