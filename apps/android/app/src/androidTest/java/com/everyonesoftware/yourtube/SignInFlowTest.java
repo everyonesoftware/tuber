@@ -564,12 +564,12 @@ public final class SignInFlowTest {
     }
 
     @Test public void publicVideoLivePlayback() throws Exception {
-        org.junit.Assume.assumeTrue("true".equals(InstrumentationRegistry.getArguments().getString("publicPlayback")));
+        boolean live = "true".equals(InstrumentationRegistry.getArguments().getString("publicPlayback"));
         var provider = new Fake(false);
-        provider.homeVideoId = "jNQXAC9IVRw";
+        if (live) provider.homeVideoId = "jNQXAC9IVRw";
         withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
-            MainActivity.resolverForTest = null;
+            if (live) MainActivity.resolverForTest = null;
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "homeVideo:" + provider.homeVideoId);
                 awaitOnlinePlayback(scenario);
@@ -582,7 +582,7 @@ public final class SignInFlowTest {
                     var p = ((androidx.media3.ui.PlayerView) a.findViewById(R.id.player)).getPlayer();
                     return p != null && p.getPlaybackState() == androidx.media3.common.Player.STATE_READY
                             && !p.getPlayWhenReady() && Math.abs(p.getCurrentPosition() - 8000) < 250;
-                }, "paused live seek landing");
+                }, "paused online seek landing");
             }
         });
     }
