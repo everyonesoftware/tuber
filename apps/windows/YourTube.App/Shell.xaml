@@ -365,6 +365,13 @@
                 <ComboBoxItem Content="Root Cellar"/><ComboBoxItem Content="Ember Yam"/>
               </ComboBox>
               <TextBlock x:Name="AppearanceStatus" Visibility="Collapsed" Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+              <Expander x:Name="IconDiagnostics" Header="Taskbar icon diagnostics" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="Select the report below to copy it. It contains no account data or local paths." TextWrapping="Wrap" Foreground="{ThemeResource TuberMuted}"/>
+                  <TextBlock x:Name="IconDiagnosticsText" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                  <Button x:Name="RefreshIconDiagnosticsButton" Content="Refresh diagnostics"/>
+                </StackPanel>
+              </Expander>
             </StackPanel>
           </Border>
         </Grid>

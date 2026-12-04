@@ -24,7 +24,7 @@ internal static class AppearanceTests
             "both approved themes are keyboard-selectable in native Settings");
         var theme = File.ReadAllText(Path.Combine(app, "MainWindow.Appearance.cs"));
         StateTests.Verify(theme.Contains("chooser.SelectionChanged +=") && theme.Contains("ApplyAppearance();") &&
-            theme.Contains("titleBar.SetColors(") && theme.Contains("AppWindow.SetIcon(") && theme.Contains("AppearancePreference.TrySave"),
+            theme.Contains("titleBar.SetColors(") && theme.Contains("ApplyThemeIcons(palette.Icon)") && theme.Contains("AppearancePreference.TrySave"),
             "theme selection updates the existing window, caption, and icon and persists immediately");
         StateTests.Verify(!theme.Contains("new MainWindow") && !theme.Contains("XamlReader.Load") && !theme.Contains("RenderSession") &&
             !theme.Contains("NavigateAsync"), "appearance applies without recreating UI, routing, or reloading account state");

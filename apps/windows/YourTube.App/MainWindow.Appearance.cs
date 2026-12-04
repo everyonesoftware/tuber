@@ -32,6 +32,7 @@ internal sealed partial class MainWindow
         theme = AppearancePreference.Load(AppearancePath);
         var chooser = C<ComboBox>("AppearanceTheme");
         chooser.SelectedIndex = (int)theme;
+        InitializeIconDiagnostics();
         ApplyAppearance();
         chooser.SelectionChanged += (_, _) =>
         {
@@ -85,9 +86,7 @@ internal sealed partial class MainWindow
         ApplySystemAppearance();
 
         // The executable and installer keep Root Cellar; the running taskbar button follows the theme.
-        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", palette.Icon);
-        AppWindow.SetIcon(iconPath);
-        AppWindow.SetTaskbarIcon(iconPath);
+        ApplyThemeIcons(palette.Icon);
         C<Image>("BrandIcon").Source = new BitmapImage(new Uri($"ms-appx:///Assets/{palette.Artwork}")) { DecodePixelWidth = 64 };
     }
 

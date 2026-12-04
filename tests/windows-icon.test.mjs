@@ -18,7 +18,7 @@ test('Windows executable uses the Root Cellar launcher and the live window uses 
     assert.equal(include.filter(path => path === asset).length, 1, `${asset} copies to build and publish`);
   }
   const appearance = read('apps/windows/YourTube.App/MainWindow.Appearance.cs');
-  assert.match(appearance, /var iconPath = Path\.Combine\(AppContext\.BaseDirectory, "Assets", palette\.Icon\);\s*AppWindow\.SetIcon\(iconPath\)/);
+  assert.match(appearance, /ApplyThemeIcons\(palette\.Icon\)/);
   assert.match(appearance, /"tuber-root-cellar\.png", "Tuber\.ico"/);
   assert.match(appearance, /"tuber-ember-yam\.png", "TuberEmberYam\.ico"/);
   const packaging = read('scripts/build-windows.ps1');
@@ -27,6 +27,22 @@ test('Windows executable uses the Root Cellar launcher and the live window uses 
 });
 
 test('Windows explicitly sets the running taskbar icon from the active theme', () => {
+  const icons = read('apps/windows/YourTube.App/MainWindow.IconDiagnostics.cs');
+  assert.match(icons, /var iconPath = Path\.Combine\(AppContext\.BaseDirectory, "Assets", asset\);/);
+  assert.match(icons, /windowIconResult = IconCall\(\(\) => AppWindow\.SetIcon\(iconPath\)\);/);
+  assert.match(icons, /taskbarIconResult = IconCall\(\(\) => AppWindow\.SetTaskbarIcon\(iconPath\)\);/);
+});
+
+test('Appearance offers opt-in icon diagnostics and refreshes the report after theme changes', () => {
+  const xaml = read('apps/windows/YourTube.App/Shell.xaml');
+  assert.match(xaml, /x:Name="AppearanceTheme"[\s\S]*?<Expander x:Name="IconDiagnostics" Header="Taskbar icon diagnostics" IsExpanded="False"[\s\S]*?x:Name="IconDiagnosticsText"[^>]*IsTextSelectionEnabled="True"/);
   const appearance = read('apps/windows/YourTube.App/MainWindow.Appearance.cs');
-  assert.match(appearance, /var iconPath = Path\.Combine\(AppContext\.BaseDirectory, "Assets", palette\.Icon\);\s*AppWindow\.SetIcon\(iconPath\);\s*AppWindow\.SetTaskbarIcon\(iconPath\);/);
+  assert.match(appearance, /InitializeIconDiagnostics\(\);[\s\S]*?ApplyAppearance\(\);/);
+  const icons = read('apps/windows/YourTube.App/MainWindow.IconDiagnostics.cs');
+  assert.match(icons, /\.Expanding \+= .*RefreshIconDiagnostics\(\)/);
+  assert.match(icons, /if \(C<Expander>\("IconDiagnostics"\)\.IsExpanded\) RefreshIconDiagnostics\(\);/);
+  assert.match(icons, /Taskbar API: \{taskbarIconResult\}/);
+  assert.match(icons, /the icon actually drawn by the taskbar/);
+  assert.match(icons, /SendMessageW\(hwnd, getIcon, size, \(nint\)dpi\)/);
+  assert.match(icons, /notSetOnTestedWindows when id == 0 => "no explicit ID returned \(0x80004005; Windows may infer grouping\)"/);
 });
