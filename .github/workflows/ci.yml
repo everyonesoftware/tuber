@@ -13,6 +13,7 @@ jobs:
       contents: write
     with:
       config: .github/release.json
+      android-common-maven-mirror: ${{ vars.ANDROID_COMMON_MAVEN_MIRROR }}
     secrets:
       keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

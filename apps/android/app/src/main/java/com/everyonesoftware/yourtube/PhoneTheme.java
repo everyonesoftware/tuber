@@ -9,21 +9,23 @@ import android.graphics.drawable.StateListDrawable;
 import android.view.View;
 import android.view.ViewGroup;
 import java.util.function.Consumer;
+import net.everyonesoftware.android.launcher.LauncherIcons;
 
 /** Recolors existing views without rebuilding the Activity, its destinations, or the player. */
 final class PhoneTheme {
     enum Palette {
-        ROOT_CELLAR("root-cellar", R.string.theme_root_cellar, R.drawable.tuber_root_cellar,
+        ROOT_CELLAR("root-cellar", ".RootCellarLauncher", R.string.theme_root_cellar, R.drawable.tuber_root_cellar,
                 0xff22291f, 0xff2b3528, 0xfff2f1e4, 0xffc5cbba, 0xffc8df9f, 0xff465342, 0xff3b4c33),
-        EMBER_YAM("ember-yam", R.string.theme_ember_yam, R.drawable.tuber_ember_yam,
+        EMBER_YAM("ember-yam", ".EmberYamLauncher", R.string.theme_ember_yam, R.drawable.tuber_ember_yam,
                 0xff251e25, 0xff332632, 0xfffff1ec, 0xffd7becd, 0xffffc19c, 0xff574354, 0xff503747);
 
-        final String key;
+        final String key, launcherAlias;
         final int label, artwork, background, surface, text, muted, accent, border, selected;
 
-        Palette(String key, int label, int artwork, int background, int surface, int text,
+        Palette(String key, String launcherAlias, int label, int artwork, int background, int surface, int text,
                 int muted, int accent, int border, int selected) {
             this.key = key;
+            this.launcherAlias = launcherAlias;
             this.label = label;
             this.artwork = artwork;
             this.background = background;
@@ -37,17 +39,17 @@ final class PhoneTheme {
     }
 
     private final SharedPreferences preferences;
-    private final LauncherTheme launcher;
+    private final LauncherIcons launcher;
     private Palette current = Palette.ROOT_CELLAR;
 
     PhoneTheme(Context context) {
-        launcher = new LauncherTheme(context);
+        launcher = new LauncherIcons(context, Palette.ROOT_CELLAR.launcherAlias, Palette.EMBER_YAM.launcherAlias);
         preferences = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
         String key = preferences.getString("theme", null);
         for (Palette palette : Palette.values()) {
             if (palette.key.equals(key)) current = palette;
         }
-        launcher.apply(current);
+        launcher.select(current.launcherAlias);
     }
 
     Palette current() { return current; }
@@ -56,7 +58,7 @@ final class PhoneTheme {
         if (next == current) return false;
         current = next;
         preferences.edit().putString("theme", next.key).apply();
-        launcher.apply(next);
+        launcher.select(next.launcherAlias);
         return true;
     }
 
