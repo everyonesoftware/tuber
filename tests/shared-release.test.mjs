@@ -22,6 +22,12 @@ test('shared release config preserves Android-only tags and both native gates', 
   assert.match(read(config.verify),/node --test tests\/\*\.test\.mjs/);
 });
 
+test('Tuber opts into full Git commit-count release versions', () => {
+  const config = JSON.parse(read('.github/release.json'));
+  assert.equal(config.versionSource, 'git-commit-count');
+  assert.equal(config.versionOffset ?? 0, 0);
+});
+
 test('native Windows release must verify an in-place legacy upgrade and not package a stale target', () => {
   const build=read('scripts/build-windows-release.ps1');
   const pack=read('scripts/build-windows.ps1');

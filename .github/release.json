@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "name": "Tuber",
+  "versionSource": "git-commit-count",
   "verify": "scripts/verify-release.sh",
   "androidOnlyTagSuffix": "-android",
   "platforms": {

@@ -19,6 +19,9 @@ fi
 }
 source_sha=$(git rev-parse --verify HEAD)
 [[ -z ${GITHUB_SHA:-} || $source_sha == "$GITHUB_SHA" ]] || { printf 'Android checkout does not match the workflow SHA.\n' >&2; exit 1; }
+[[ $(git rev-parse --is-shallow-repository) == false && $RELEASE_VERSION == "0.1.$(git rev-list --count "$source_sha")" ]] || {
+    printf 'Android build version must match the full Git commit count.\n' >&2; exit 1;
+}
 if [[ $RELEASE_SIGNING_ENABLED == true ]]; then
     [[ ${GITHUB_SHA:-} == "$source_sha" && -z $(git status --porcelain --untracked-files=all) ]] || {
         printf 'Signed Android packaging requires the exact, clean workflow checkout.\n' >&2; exit 1;

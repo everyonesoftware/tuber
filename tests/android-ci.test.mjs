@@ -105,6 +105,27 @@ test('Android CI refuses signing, invalid versions, and unexpected destinations 
   }
 });
 
+test('Android packaging requires the exact source commit count before running Gradle', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'tuber-android-version-'));
+  const git = (...args) => execFileSync('git', args, {cwd, encoding: 'utf8'}).trim();
+  try {
+    git('init', '--initial-branch=main'); git('config', 'user.email', 'test@example.invalid'); git('config', 'user.name', 'Fixture');
+    mkdirSync(join(cwd,'apps/android'), {recursive:true});
+    writeFileSync(join(cwd,'apps/android/gradlew'), '#!/usr/bin/env bash\nprintf "Gradle fixture reached\\n"\nexit 73\n');
+    git('add','apps/android/gradlew'); git('commit','-m','first'); git('commit','--allow-empty','-m','second');
+    const run = (version) => spawnSync('bash', [packageScript], {cwd, encoding:'utf8', env:{...process.env,
+      GITHUB_SHA:git('rev-parse','HEAD'), RELEASE_SIGNING_ENABLED:'false', RELEASE_VERSION:version,
+      RELEASE_ARTIFACT_DIR:'artifacts/android-ci'}});
+    const stale = run('0.1.1');
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /Android build version must match the full Git commit count/);
+    assert.doesNotMatch(stale.stdout, /Gradle fixture reached/);
+    const exact = run('0.1.2');
+    assert.equal(exact.status, 73);
+    assert.match(exact.stdout, /Gradle fixture reached/);
+  } finally { rmSync(cwd, {recursive:true, force:true}); }
+});
+
 test('signed packaging requires emulator smoke before staging the APK', () => {
   const script = readFileSync(packageScript, 'utf8');
   assert.match(script, /unset RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_PASSWORD RELEASE_KEY_ALIAS[\s\S]*bash scripts\/test-android-native\.sh "\$apk"[\s\S]*cp -- "\$apk"/);
