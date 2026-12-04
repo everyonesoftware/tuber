@@ -46,12 +46,15 @@ final class SignInScreen {
     private final Consumer<URI> launchBrowser;
     private final Runnable local;
     private final Runnable history;
+    private final Runnable settings;
     private final PhoneTheme theme;
+    private final VideoThumbnails thumbnails;
     private TextView browserError;
     private YouTubeAuth.Identity renderedHistory;
+    private YouTubeAuth.Identity thumbnailOwner;
 
     SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser, Runnable local,
-            Runnable history, PhoneTheme theme) {
+            Runnable history, Runnable settings, PhoneTheme theme) {
         context = activity;
         scroll = activity.findViewById(R.id.account_scroll);
         content = activity.findViewById(R.id.account_content);
@@ -59,11 +62,19 @@ final class SignInScreen {
         this.launchBrowser = launchBrowser;
         this.local = local;
         this.history = history;
+        this.settings = settings;
         this.theme = theme;
+        thumbnails = new VideoThumbnails(scroll);
     }
+
+    void setArtworkActive(boolean active) { thumbnails.setActive(active); }
 
     void render(PhoneTabs.Page page) {
         content.removeAllViews();
+        if (thumbnailOwner != model.selected) {
+            thumbnails.clearCache();
+            thumbnailOwner = model.selected;
+        }
         var visibleHistory = model.screen == SignInModel.Screen.HISTORY && page == PhoneTabs.Page.History ? model.selected : null;
         if (visibleHistory == null || visibleHistory != renderedHistory) scroll.scrollTo(0, 0);
         renderedHistory = visibleHistory;
@@ -82,6 +93,7 @@ final class SignInScreen {
                 inlineAction("signout", R.string.auth_signout, model::signOut);
                 inlineAction("viewHistory", R.string.nav_view_history, history);
                 inlineAction("local", R.string.auth_local, local);
+                inlineAction("accountSettings", R.string.settings, settings);
                 return;
             }
             if (model.selected != null && page == PhoneTabs.Page.Home) {
@@ -93,7 +105,7 @@ final class SignInScreen {
                     TextView error = body(R.string.auth_history_open_error);
                     error.setVisibility(View.GONE);
                     error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-                    for (var video : videos.subList(0, Math.min(6, videos.size()))) videoRow(content, video, "homeVideo:", error);
+                    for (var video : videos.subList(0, Math.min(6, videos.size()))) videoCard(content, video, false, error);
                 }
                 inlineAction("viewHistory", R.string.nav_view_history, history);
                 inlineAction("local", R.string.auth_local, local);
@@ -227,7 +239,7 @@ final class SignInScreen {
                 text(results, context.getString(R.string.auth_history_no_matches), 16, MUTED, false)
                         .setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             }
-            for (var video : matches) videoRow(results, video, "historyVideo:", error);
+            for (var video : matches) videoCard(results, video, true, error);
         };
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -241,14 +253,14 @@ final class SignInScreen {
         update.run();
     }
 
-    private void videoRow(LinearLayout parent, YouTubeAuth.Video video, String tagPrefix, TextView error) {
+    private void videoCard(LinearLayout parent, YouTubeAuth.Video video, boolean compact, TextView error) {
         var url = HistoryResults.watchUri(video.videoId());
         if (url == null) return;
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.VERTICAL);
-        parent.addView(row, params(dp(8)));
-        Button button = addButton(row, tagPrefix + video.videoId(), video.title(), false, true, () -> {
-            if (row.getParent() != parent || (parent != content && parent.getParent() != content) || !row.isShown()) return;
+        var card = new BrowseVideoCard(context, theme, thumbnails, video, compact);
+        card.setTag((compact ? "historyVideo:" : "homeVideo:") + video.videoId());
+        parent.addView(card, params(dp(compact ? 4 : 16)));
+        card.setOnClickListener(v -> {
+            if (card.getParent() != parent || (parent != content && parent.getParent() != content) || !card.isShown()) return;
             try {
                 launchBrowser.accept(url);
             } catch (ActivityNotFoundException | SecurityException ignored) {
@@ -256,9 +268,6 @@ final class SignInScreen {
                 scroll.smoothScrollTo(0, error.getTop());
             }
         });
-        button.setContentDescription(context.getString(R.string.auth_history_open_video, video.title()));
-        if (video.channel() != null && !video.channel().trim().isEmpty()) text(row, video.channel(), 14, MUTED, false);
-        if (video.percentWatched() != null) text(row, context.getString(R.string.auth_percent, video.percentWatched()), 13, ACCENT, false);
     }
 
     private void showConnectCode() {

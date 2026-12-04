@@ -73,6 +73,7 @@
     <string name="auth_history_open_video">Open %1$s in YouTube</string>
     <string name="auth_history_open_error">No app could open this YouTube video.</string>
     <string name="auth_percent">%1$d%% watched</string>
+    <string name="video_card_details">%1$s, %2$s</string>
     <string name="auth_switch">Switch identity</string>
     <string name="auth_signout">Sign out</string>
     <string name="auth_signout_wait">Signing out…</string>

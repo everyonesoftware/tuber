@@ -134,7 +134,7 @@ public final class MainActivity extends ComponentActivity {
         });
         signIn = new ViewModelProvider(this).get(SignInModel.class);
         accountScreen = new SignInScreen(this, signIn, this::openBrowser, () -> setLocal(true),
-                () -> selectPage(PhoneTabs.Page.History), theme);
+                () -> selectPage(PhoneTabs.Page.History), () -> setSettingsOpen(true), theme);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (settings.isShown()) { setSettingsOpen(false); return; }
@@ -193,7 +193,10 @@ public final class MainActivity extends ComponentActivity {
         settings.setVisibility(open ? View.VISIBLE : View.GONE);
         settingsButton.setText(open ? R.string.close_settings : R.string.settings);
         renderChrome();
-        if (!settingsButton.isInTouchMode()) settingsButton.requestFocus();
+        if (!settingsButton.isInTouchMode()) {
+            View target = settingsButton.isShown() ? settingsButton : destinations.findViewWithTag("accountSettings");
+            if (target != null && target.isShown()) target.requestFocus();
+        }
     }
 
     private void openBrowser(URI uri) {
@@ -296,6 +299,9 @@ public final class MainActivity extends ComponentActivity {
         boolean settingsOpen = settings.isShown();
         boolean browse = isBrowsing();
         boolean watch = local && !settingsOpen;
+        if (accountScreen != null) accountScreen.setArtworkActive(!settingsOpen && !local);
+        settingsButton.setVisibility(settingsOpen || local || signIn == null
+                || signIn.screen == SignInModel.Screen.WELCOME ? View.VISIBLE : View.GONE);
         if (!local && !browse && source != null) {
             // The account flow owns the screen; don't leave transport running out of reach.
             playWhenAttached = false;

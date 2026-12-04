@@ -23,21 +23,33 @@ test('CI compares Android inputs with the verified publication, including accumu
       git('add', path); git('commit', '-m', path);
       return before;
     };
-    const bin = join(cwd, 'bin'); mkdirSync(bin);
-    writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node
+    // Interpose only gh in the selector subprocess; keep Git and asset readback real.
+    // An extensionless shebang shim cannot shadow gh.exe in native Windows Node.
+    const preload = join(cwd, 'fixture-gh.cjs');
+    writeFileSync(preload, `
+const child = require('node:child_process');
 const fs = require('node:fs');
-const args = process.argv.slice(2);
+const path = require('node:path');
 const fixture = JSON.parse(process.env.FIXTURE);
-let output;
-if (args[0] === 'api' && args[1].includes('/git/ref/tags/')) output = {object:{type:'commit',sha:fixture.tagSource}};
-else if (args[0] === 'api' && args[1].includes('/releases/42/assets?')) output = fixture.assets;
-else if (args[0] === 'api' && args[1].includes('/releases?')) output = fixture.releases;
-else if (args[0] === 'release' && args[1] === 'download') {
-  const name = args[args.indexOf('--pattern')+1];
-  fs.writeFileSync(require('node:path').join(args.at(-1),name),fixture.files[name]);
-} else process.exit(2);
-if (output) console.log(JSON.stringify(output));
-`, {mode: 0o755});
+const execFileSync = child.execFileSync;
+child.execFileSync = (command, args, options) => {
+  if (command !== 'gh') return execFileSync(command, args, options);
+  const root = 'repos/everyonesoftware/tuber/';
+  if (args[0] === 'api') {
+    if (args[1] === root + 'git/ref/tags/v0.1.42-android') return JSON.stringify({object:{type:'commit',sha:fixture.tagSource}});
+    if (args[1] === root + 'releases/42/assets?per_page=100&page=1') return JSON.stringify(fixture.assets);
+    if (args[1] === root + 'releases?per_page=100&page=1') return JSON.stringify(fixture.releases);
+  }
+  if (args[0] === 'release' && args[1] === 'download' && args[2] === 'v0.1.42-android' &&
+      args[3] === '--repo' && args[4] === 'everyonesoftware/tuber' && args[5] === '--pattern' &&
+      Object.hasOwn(fixture.files, args[6]) && args[7] === '--dir' && args.length === 9) {
+    fs.writeFileSync(path.join(args[8], args[6]), fixture.files[args[6]]);
+    return '';
+  }
+  throw new Error('Unexpected gh fixture invocation');
+};
+require('node:module').syncBuiltinESMExports();
+`);
     const run = (before, event = 'push', tampered = false, branded = false) => {
       writeFileSync(output, '');
       const name = `${branded ? 'Tuber' : 'YourTube'}-0.1.42.apk`, tag = 'v0.1.42-android';
@@ -49,10 +61,13 @@ if (output) console.log(JSON.stringify(output));
         releases:[{id:42,tag_name:tag,draft:false,prerelease:false}],assets:Object.entries(files).map(([filename, data],i)=>({
           id:i+1,name:filename,state:'uploaded',size:Buffer.byteLength(data),digest:`sha256:${sha256(data)}`,
           browser_download_url:`https://github.com/everyonesoftware/${branded ? 'tuber' : 'yourtube'}/releases/download/${tag}/${filename}`}))};
-      const env = {...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: 'everyonesoftware/tuber',
+      const env = {...process.env, GITHUB_REPOSITORY: 'everyonesoftware/tuber',
         FIXTURE: JSON.stringify(fixture), GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output};
-      const {android} = JSON.parse(execFileSync(process.execPath, [selector], {cwd, env, encoding: 'utf8'}));
+      const {android, baseline} = JSON.parse(execFileSync(process.execPath,
+        ['--require', preload, selector], {cwd, env, encoding: 'utf8'}));
       assert.equal(readFileSync(output, 'utf8'), `android=${android}\n`);
+      const isAncestor = spawnSync('git', ['merge-base', '--is-ancestor', before, 'HEAD'], {cwd}).status === 0;
+      assert.equal(baseline, !tampered && isAncestor ? before : null);
       return android;
     };
     assert.equal(run(commit('docs/ANDROID.md')), false);

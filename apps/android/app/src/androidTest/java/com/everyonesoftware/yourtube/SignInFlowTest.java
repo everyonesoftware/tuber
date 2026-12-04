@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.graphics.Bitmap;
 import android.os.SystemClock;
 import android.text.Selection;
 import android.text.Spannable;
@@ -11,17 +12,24 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.TextView;
 import androidx.media3.common.util.UnstableApi;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -425,6 +433,139 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void homeAndHistoryShowDistinctVideoCardsWithKnownProgress() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var opened = new AtomicReference<URI>();
+            MainActivity.browserForTest = opened::set;
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Brand history");
+                int[] homeWidth = {0};
+                scenario.onActivity(activity -> {
+                    View card = activity.findViewById(android.R.id.content).findViewWithTag("homeVideo:01234567890");
+                    View thumbnail = card.findViewWithTag("videoThumbnail");
+                    assertNotNull("Home card should lead with a thumbnail", thumbnail);
+                    homeWidth[0] = thumbnail.getWidth();
+                    assertTrue(homeWidth[0] > 0);
+                    assertTrue(visible(card, "Channel"));
+                    android.widget.ProgressBar progress = card.findViewWithTag("videoProgress");
+                    assertNotNull(progress);
+                    assertEquals(62, progress.getProgress());
+                    assertTrue(card.getContentDescription().toString().contains("62"));
+                });
+                tap(scenario, "homeVideo:01234567890");
+                assertEquals(URI.create("https://www.youtube.com/watch?v=01234567890"), opened.get());
+                tap(scenario, "tab:History");
+                await(scenario, "Brand history");
+                scenario.onActivity(activity -> {
+                    View card = activity.findViewById(android.R.id.content).findViewWithTag("historyVideo:01234567890");
+                    View thumbnail = card.findViewWithTag("videoThumbnail");
+                    assertNotNull(thumbnail);
+                    assertTrue(thumbnail.getWidth() > 0 && thumbnail.getWidth() < homeWidth[0]);
+                });
+            }
+        });
+    }
+
+    @Test public void artworkUsesTheCanonicalPublicUrlAndReusesTheDecodedImage() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var jpeg = new ByteArrayOutputStream();
+            Bitmap bitmap = Bitmap.createBitmap(32, 18, Bitmap.Config.ARGB_8888);
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, jpeg));
+            bitmap.recycle();
+            var requests = new AtomicInteger();
+            var unexpected = new AtomicReference<String>();
+            VideoThumbnails.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> {
+                var request = chain.request();
+                boolean first = request.url().encodedPath().contains("01234567890");
+                if (first) {
+                    requests.incrementAndGet();
+                    if (!request.url().toString().equals("https://i.ytimg.com/vi/01234567890/mqdefault.jpg")
+                            || request.header("Authorization") != null || request.header("Cookie") != null) {
+                        unexpected.set("Unexpected target or credentials");
+                    }
+                }
+                return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body(ResponseBody.create(first ? jpeg.toByteArray() : new byte[256 * 1024 + 1],
+                                MediaType.get("image/jpeg"))).build();
+            }).build();
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                awaitArtwork(scenario, "homeVideo:01234567890");
+                tap(scenario, "tab:History");
+                awaitArtwork(scenario, "historyVideo:01234567890");
+                await(scenario, "Another video");
+                scenario.onActivity(activity -> {
+                    View card = activity.findViewById(android.R.id.content).findViewWithTag("historyVideo:abcdefghijk");
+                    ImageView artwork = card.findViewWithTag("videoThumbnail");
+                    assertNull(artwork.getDrawable());
+                });
+                assertEquals(1, requests.get());
+                assertNull(unexpected.get());
+            }
+        });
+    }
+
+    @Test public void scrollingAwayCancelsAnObsoleteThumbnailRequest() throws Exception {
+        Fake fake = new Fake(false);
+        fake.extraVideos = true;
+        withFixture(fake, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var started = new CountDownLatch(1);
+            var canceled = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var attempts = new AtomicInteger();
+            VideoThumbnails.httpForTest = new OkHttpClient.Builder().eventListener(new okhttp3.EventListener() {
+                @Override public void canceled(okhttp3.Call call) {
+                    if (call.request().url().encodedPath().contains("01234567890")) canceled.countDown();
+                }
+            }).addInterceptor(chain -> {
+                if (chain.request().url().encodedPath().contains("01234567890") && attempts.incrementAndGet() == 1) {
+                    started.countDown();
+                    try { release.await(10, TimeUnit.SECONDS); }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                }
+                throw new java.io.IOException("Fixture unavailable");
+            }).build();
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                assertTrue(started.await(5, TimeUnit.SECONDS));
+                scenario.onActivity(activity -> activity.findViewById(R.id.account_scroll).scrollTo(0, 10000));
+                assertTrue("Offscreen thumbnail request should be canceled", canceled.await(3, TimeUnit.SECONDS));
+                release.countDown();
+                scenario.onActivity(activity -> activity.findViewById(R.id.account_scroll).scrollTo(0, 0));
+                waitFor(scenario, activity -> attempts.get() == 2, "thumbnail retry after scrolling back");
+            } finally {
+                release.countDown();
+            }
+        });
+    }
+
+    private static void awaitArtwork(ActivityScenario<MainActivity> scenario, String tag) {
+        waitFor(scenario, activity -> {
+            View card = activity.findViewById(android.R.id.content).findViewWithTag(tag);
+            if (card == null) return false;
+            ImageView artwork = card.findViewWithTag("videoThumbnail");
+            return artwork.getDrawable() != null;
+        }, tag + " artwork");
+    }
+
+    @Test public void signedInSettingsLivesInYouInsteadOfTheFeedHeaders() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Brand history");
+                scenario.onActivity(activity -> assertFalse(activity.findViewById(R.id.settings_button).isShown()));
+                tap(scenario, "tab:History");
+                scenario.onActivity(activity -> assertFalse(activity.findViewById(R.id.settings_button).isShown()));
+                tap(scenario, "tab:You");
+                tap(scenario, "accountSettings");
+                await(scenario, "Appearance theme");
+                tap(scenario, "settings");
+                await(scenario, "Sign out");
+            }
+        });
+    }
+
     @Test public void liveThemeSwitchKeepsSignedInHistorySnapshotAndSearch() throws Exception {
         Fake provider = new Fake(false);
         withFixture(provider, store -> {
@@ -434,19 +575,28 @@ public final class SignInFlowTest {
                 tap(scenario, "tab:History");
                 await(scenario, "Another video");
                 search(scenario, "studio");
+                var originalColor = new AtomicInteger();
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(android.R.id.content);
                     EditText search = root.findViewWithTag("historySearch");
-                    int originalColor = search.getCurrentTextColor();
-                    PlaybackTest.chooseTheme(activity, "ember-yam");
-                    activity.getOnBackPressedDispatcher().onBackPressed();
-                    assertSame(search, root.findViewWithTag("historySearch"));
+                    originalColor.set(search.getCurrentTextColor());
+                });
+                tap(scenario, "tab:You");
+                tap(scenario, "accountSettings");
+                tap(scenario, "ember-yam");
+                tap(scenario, "settings");
+                tap(scenario, "tab:History");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    EditText search = root.findViewWithTag("historySearch");
                     assertEquals("studio", search.getText().toString());
-                    assertNotEquals(originalColor, search.getCurrentTextColor());
+                    assertNotEquals(originalColor.get(), search.getCurrentTextColor());
                     assertTrue(visible(root, "Another video"));
                     assertFalse(visible(root, "Brand history"));
-                    PlaybackTest.chooseTheme(activity, "root-cellar");
                 });
+                tap(scenario, "tab:You");
+                tap(scenario, "accountSettings");
+                tap(scenario, "root-cellar");
                 assertEquals(1, provider.historyReads.get());
                 assertEquals(1, provider.refreshes.get());
                 assertEquals("brand-page", store.load().pageId());
@@ -588,11 +738,15 @@ public final class SignInFlowTest {
         store.clear();
         MainActivity.authForTest = fake;
         MainActivity.browserForTest = uri -> assertEquals("https://www.youtube.com/activate", uri.toString());
+        VideoThumbnails.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> {
+            throw new java.io.IOException("No artwork fixture for this test");
+        }).build();
         try { run.run(store); }
         finally {
             fake.release.countDown();
             MainActivity.authForTest = null;
             MainActivity.browserForTest = null;
+            VideoThumbnails.httpForTest = null;
             store.clear();
         }
     }
@@ -641,6 +795,7 @@ public final class SignInFlowTest {
         final AtomicInteger historyReads = new AtomicInteger();
         final AtomicInteger olderReads = new AtomicInteger();
         boolean pageHistory;
+        boolean extraVideos;
         boolean holdOlder;
         final CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1), returning = new CountDownLatch(1);
         volatile String historyIdentity;
@@ -705,6 +860,12 @@ public final class SignInFlowTest {
             if (denyBrand && identity.pageId() != null) throw new Failure(Problem.HISTORY_DENIED);
             if (pageHistory && !holdOlder && reads == 2) throw new Failure(Problem.INVALID_RESPONSE);
             if (pageHistory && !holdOlder && reads == 3) throw new Failure(Problem.AUTH_REQUIRED);
+            if (extraVideos) {
+                var videos = new java.util.ArrayList<Video>();
+                videos.add(new Video("01234567890", "First video", "Channel", 62));
+                for (int i = 1; i < 6; i++) videos.add(new Video("abcdefghij" + i, "Video " + i, "Channel", null));
+                return new HistoryPage(videos, null, null);
+            }
             return new HistoryPage(java.util.Arrays.asList(new Video("01234567890", identity.pageId() == null ? "Owner history" : "Brand history", "Channel", 62),
                     new Video("abcdefghijk", pageHistory && reads > 2 ? "New studio video" : "Another video", "Studio", 13)),
                     pageHistory && identity.pageId() != null ? "page-fixture" : null,
