@@ -106,8 +106,9 @@ internal sealed partial class MainWindow : Window
 
         // Integration point: updater owns its native view and transport, never auth.
         StartupDiagnostics.Step("updates panel");
-        updatesPanel = new WindowsUpdatesPanel();
+        updatesPanel = new WindowsUpdatesPanel(beforeRestart: ClearTaskbarRelaunch);
         updatesPanel.UpdateAvailabilityChanged += RenderSettingsButton;
+        updatesPanel.RestartFailed += RestoreTaskbarRelaunch;
         C<ContentControl>("SettingsHost").Content = updatesPanel.View;
         StartupDiagnostics.Step("appearance");
         InitializeAppearance();
@@ -211,7 +212,11 @@ internal sealed partial class MainWindow : Window
             C<Border>("ShellStatus").Visibility = Visibility.Visible;
             await InitializeServicesAsync();
         };
-        AppWindow.Closing += OnWindowClosing;
+        AppWindow.Closing += (sender, args) =>
+        {
+            OnWindowClosing(sender, args);
+            if (!args.Cancel) ClearTaskbarRelaunch();
+        };
         Closed += (_, _) =>
         {
             closed = true;
@@ -248,6 +253,7 @@ internal sealed partial class MainWindow : Window
             controller?.Close();
             DisposeLibrary();
             updatesPanel.UpdateAvailabilityChanged -= RenderSettingsButton;
+            updatesPanel.RestartFailed -= RestoreTaskbarRelaunch;
             updatesPanel.Dispose();
             http.Dispose();
         };
@@ -1581,7 +1587,11 @@ internal sealed partial class MainWindow : Window
             finally
             {
                 allowWindowClose = true;
-                if (!closed) Close();
+                if (!closed)
+                {
+                    ClearTaskbarRelaunch();
+                    Close();
+                }
             }
         }
     }

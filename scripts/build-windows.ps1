@@ -11,6 +11,12 @@ function Assert-NativePayload([string]$Directory) {
         $path = Join-Path $Directory $name
         if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing native publish payload: $name" }
     }
+    foreach ($name in @('Tuber.ico','TuberEmberYam.ico')) {
+        $digest = (Get-FileHash -LiteralPath (Join-Path $Directory "Assets/$name") -Algorithm SHA256).Hash
+        $shellIcon = Join-Path $Directory "Assets/Shell/$digest.ico"
+        if (-not (Test-Path -LiteralPath $shellIcon -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $shellIcon -Algorithm SHA256).Hash -cne $digest) { throw "Missing or mismatched Shell icon: $name" }
+    }
 }
 function Assert-Feed([string]$Path, [string]$ExpectedVersion) {
     $feed = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json

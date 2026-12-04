@@ -45,6 +45,17 @@
     <PackageReference Include="Velopack" Version="1.2.161" />
     <EmbeddedResource Include="Shell.xaml" LogicalName="YourTube.App.Shell.xaml" />
   </ItemGroup>
+  <Target Name="HashShellIconAssets">
+    <GetFileHash Files="Assets/Tuber.ico;Assets/TuberEmberYam.ico" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="ShellIconAsset" />
+    </GetFileHash>
+  </Target>
+  <Target Name="CopyShellIconsToOutput" AfterTargets="Build" DependsOnTargets="HashShellIconAssets">
+    <Copy SourceFiles="@(ShellIconAsset)" DestinationFiles="@(ShellIconAsset->'$(TargetDir)Assets/Shell/%(FileHash).ico')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyShellIconsToPublish" AfterTargets="Publish" DependsOnTargets="HashShellIconAssets">
+    <Copy SourceFiles="@(ShellIconAsset)" DestinationFiles="@(ShellIconAsset->'$(PublishDir)Assets/Shell/%(FileHash).ico')" SkipUnchangedFiles="true" />
+  </Target>
   <Target Name="PublishMergedWinUIResources" AfterTargets="Publish" Condition="'$(OS)' == 'Windows_NT'">
     <Error Condition="!Exists('$(ProjectPriFullPath)')" Text="Native Windows publish requires the merged WinUI resource index." />
     <Copy SourceFiles="$(ProjectPriFullPath)" DestinationFiles="$(PublishDir)resources.pri" />

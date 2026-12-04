@@ -93,6 +93,7 @@ public sealed class WindowsUpdatesPanel : IDisposable
     public FrameworkElement View => panel.View;
     internal bool HasUpdate { get; private set; }
     internal event Action? UpdateAvailabilityChanged;
+    internal event Action? RestartFailed;
     private readonly WindowsUpdateFlow flow;
     private readonly DispatcherQueue dispatcher;
     private readonly SharedUpdatesPanel panel;
@@ -153,7 +154,12 @@ public sealed class WindowsUpdatesPanel : IDisposable
     private async void CheckRequested(object? sender, EventArgs e) => await flow.CheckAsync();
     private async void RetryNotesClicked(object sender, RoutedEventArgs e) => await flow.RetryNotesAsync();
     private async void DownloadRequested(object? sender, EventArgs e) => await flow.DownloadAsync();
-    private async void RestartRequested(object? sender, EventArgs e) => await flow.RestartAsync();
+    private async void RestartRequested(object? sender, EventArgs e)
+    {
+        if (flow.State.Phase != UpdatePhase.Ready) return;
+        await flow.RestartAsync();
+        if (!disposed && flow.State.Phase == UpdatePhase.Ready) RestartFailed?.Invoke();
+    }
     private void Changed() => dispatcher.TryEnqueue(() => { if (!disposed) Render(); });
     private static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private void Render()

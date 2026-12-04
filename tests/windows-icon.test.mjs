@@ -44,5 +44,24 @@ test('Appearance offers opt-in icon diagnostics and refreshes the report after t
   assert.match(icons, /Taskbar API: \{taskbarIconResult\}/);
   assert.match(icons, /the icon actually drawn by the taskbar/);
   assert.match(icons, /SendMessageW\(hwnd, getIcon, size, \(nint\)dpi\)/);
-  assert.match(icons, /notSetOnTestedWindows when id == 0 => "no explicit ID returned \(0x80004005; Windows may infer grouping\)"/);
+  assert.match(icons, /notSetOnTestedWindows when id is null => "no explicit ID returned \(0x80004005; Windows may infer grouping\)"/);
+});
+
+test('the live window publishes a relaunch icon without replacing the installed process identity', () => {
+  const icons = read('apps/windows/YourTube.App/MainWindow.IconDiagnostics.cs');
+  const shell = read('apps/windows/YourTube.App/TaskbarRelaunch.cs');
+  assert.match(icons, /taskbarRelaunch\.Apply\(.*iconPath\)/);
+  assert.match(icons, /Shell relaunch: \{taskbarRelaunch\.Status\}/);
+  assert.match(shell, /VelopackLocator\.Current/);
+  assert.match(shell, /Set\(store, RelaunchIcon, iconResource\);[\s\S]*?Set\(store, AppId, processId\);/);
+  assert.match(shell, /GetCurrentProcessExplicitAppUserModelID/);
+  assert.doesNotMatch(shell, /SetCurrentProcessExplicitAppUserModelID/);
+  const window = read('apps/windows/YourTube.App/MainWindow.cs');
+  assert.match(window, /OnWindowClosing\(sender, args\);\s*if \(!args\.Cancel\) ClearTaskbarRelaunch\(\);/);
+  assert.match(window, /allowWindowClose = true;\s*if \(!closed\)\s*\{\s*ClearTaskbarRelaunch\(\);\s*Close\(\);/);
+  assert.match(window, /new WindowsUpdatesPanel\(beforeRestart: ClearTaskbarRelaunch\)/);
+  assert.match(window, /updatesPanel\.RestartFailed \+= RestoreTaskbarRelaunch;/);
+  assert.match(icons, /if \(!closed\) ApplyThemeIcons\(TuberPalette\.For\(theme\)\.Icon\);/);
+  const updater = read('apps/windows/YourTube.App/WindowsUpdatesPanel.cs');
+  assert.match(updater, /await flow\.RestartAsync\(\);\s*if \(!disposed && flow\.State\.Phase == UpdatePhase\.Ready\) RestartFailed\?\.Invoke\(\);/);
 });

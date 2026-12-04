@@ -21,7 +21,7 @@ test('native Settings smoke can inject its backend without changing the producti
   assert.match(source, /new WindowsUpdateFlow\(backend \?\? new WindowsUpdateBackend\(installedSourceSha: installedSourceSha\), beforeRestart\)/);
 });
 test('compact native header and explicit update actions, honest notes', () => {
-  for (const [request, action] of [['Check','Check'], ['Download','Download'], ['Restart','Restart']]) {
+  for (const [request, action] of [['Check','Check'], ['Download','Download']]) {
     assert.match(source, new RegExp(`panel\\.${request}Requested \\+= ${request}Requested;`));
     assert.match(source, new RegExp(`${request}Requested\\([^\\n]+=> await flow\\.${action}Async\\(\\)`));
   }
@@ -30,7 +30,8 @@ test('compact native header and explicit update actions, honest notes', () => {
   assert.doesNotMatch(source, /release\.Body|releaseBody|WebView|Process\.Start/);
   assert.match(source, /flow\.CheckAsync\(\)/);
   assert.match(source, /flow\.DownloadAsync\(\)/);
-  assert.match(source, /flow\.RestartAsync\(\)/);
+  assert.match(source, /panel\.RestartRequested \+= RestartRequested;/);
+  assert.match(source, /RestartRequested\([^\n]+\)\s*\{\s*if \(flow\.State\.Phase != UpdatePhase\.Ready\) return;\s*await flow\.RestartAsync\(\);/);
   assert.match(source, /flow\.Dispose\(\)/);
   assert.match(source, /panel\.Dispose\(\)/);
   assert.match(source, /if \(!disposed\) Render\(\)/);

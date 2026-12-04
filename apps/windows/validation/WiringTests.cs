@@ -863,7 +863,7 @@ internal static class WiringTests
         var closing = Regex.Match(code, @"private void OnWindowClosing\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;
         StateTests.Verify(Regex.IsMatch(closing, @"var transfer = downloadTransfer;\s+RetirePlaybackDownload\(closing: true\);[\s\S]*?FinishWindowCloseAsync\(budget, transfer\)") &&
             Regex.IsMatch(code, @"Closed \+= \(_, _\) =>\s*\{\s*closed = true;[\s\S]*?RetirePlaybackDownload\(closing: true\);[\s\S]*?playbackResolver.Dispose\(\);") &&
-            Regex.IsMatch(closeDrain, @"var exportDrain = DrainClosingExportAsync\(transfer\);[\s\S]*?await exportDrain;[\s\S]*?if \(!closed\) Close\(\);") &&
+            Regex.IsMatch(closeDrain, @"var exportDrain = DrainClosingExportAsync\(transfer\);[\s\S]*?await exportDrain;[\s\S]*?if \(!closed\)\s*\{\s*ClearTaskbarRelaunch\(\);\s*Close\(\);") &&
             Regex.IsMatch(code, @"private static async Task DrainClosingExportAsync\(Task\? transfer\)[\s\S]*?transfer.WaitAsync\(TimeSpan.FromSeconds\(5\)\)[\s\S]*?catch \(TimeoutException\)"),
             "close cancels the captured export immediately and gives it an independent, bounded cleanup wait");
         StateTests.Verify(Regex.IsMatch(code, @"if \(compareWatchLookups\)\s*\{[^}]*\.IsOn = false;[^}]*Compare YouTube History lookups \(diagnostic\)"),

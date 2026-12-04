@@ -9,6 +9,7 @@ internal sealed partial class MainWindow
 {
     private string windowIconResult = "not applied";
     private string taskbarIconResult = "not applied";
+    private readonly TaskbarRelaunch taskbarRelaunch = new();
 
     private void InitializeIconDiagnostics()
     {
@@ -21,7 +22,15 @@ internal sealed partial class MainWindow
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", asset);
         windowIconResult = IconCall(() => AppWindow.SetIcon(iconPath));
         taskbarIconResult = IconCall(() => AppWindow.SetTaskbarIcon(iconPath));
+        taskbarRelaunch.Apply(WinRT.Interop.WindowNative.GetWindowHandle(this), iconPath);
         if (C<Expander>("IconDiagnostics").IsExpanded) RefreshIconDiagnostics();
+    }
+
+    private void ClearTaskbarRelaunch() => taskbarRelaunch.Clear(WinRT.Interop.WindowNative.GetWindowHandle(this));
+
+    private void RestoreTaskbarRelaunch()
+    {
+        if (!closed) ApplyThemeIcons(TuberPalette.For(theme).Icon);
     }
 
     private void RefreshIconDiagnostics()
@@ -41,6 +50,7 @@ internal sealed partial class MainWindow
             Asset: {asset} ({DescribeIconAsset(asset)})
             Window API: {windowIconResult}
             Taskbar API: {taskbarIconResult}
+            Shell relaunch: {taskbarRelaunch.Status}
             Window icon handles: large {WindowIcon(1)}, small {WindowIcon(0)}, small fallback {WindowIcon(2)}
             Process AppUserModelID: {DescribeIconGrouping()}
 
@@ -70,15 +80,14 @@ internal sealed partial class MainWindow
 
     private static string DescribeIconGrouping()
     {
-        int result = GetCurrentProcessExplicitAppUserModelID(out nint id);
-        if (id != 0) Marshal.FreeCoTaskMem(id);
+        var id = TaskbarRelaunch.ReadProcessId(out int result);
         const int noApplication = unchecked((int)0x80070490); // HRESULT_FROM_WIN32(ERROR_NOT_FOUND)
         const int notSetOnTestedWindows = unchecked((int)0x80004005); // E_FAIL with null ID observed without an explicit ID.
         return result switch
         {
-            0 => "explicit ID present",
+            0 when id is not null => "explicit ID present",
             noApplication => "no explicit process ID (Windows may infer grouping)",
-            notSetOnTestedWindows when id == 0 => "no explicit ID returned (0x80004005; Windows may infer grouping)",
+            notSetOnTestedWindows when id is null => "no explicit ID returned (0x80004005; Windows may infer grouping)",
             _ => $"query returned 0x{result:X8}",
         };
     }
@@ -88,7 +97,4 @@ internal sealed partial class MainWindow
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetDpiForWindow(nint hwnd);
-
-    [DllImport("shell32.dll", ExactSpelling = true)]
-    private static extern int GetCurrentProcessExplicitAppUserModelID(out nint id);
 }
