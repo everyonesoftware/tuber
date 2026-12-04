@@ -45,16 +45,26 @@
     <PackageReference Include="Velopack" Version="1.2.161" />
     <EmbeddedResource Include="Shell.xaml" LogicalName="YourTube.App.Shell.xaml" />
   </ItemGroup>
-  <Target Name="HashShellIconAssets">
+  <!-- Explorer extracts small and large icons reliably from PE icon groups. The DLLs are data only. -->
+  <Target Name="BuildShellIconAssets">
     <GetFileHash Files="Assets/Tuber.ico;Assets/TuberEmberYam.ico" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="ShellIconAsset" />
     </GetFileHash>
+    <PropertyGroup><ShellIconIntermediateDir>$(IntermediateOutputPath)ShellIcons/</ShellIconIntermediateDir></PropertyGroup>
+    <MakeDir Directories="$(ShellIconIntermediateDir)" />
+    <WriteLinesToFile File="$(ShellIconIntermediateDir)IconResource.cs" Lines="// Native icon resource container with no managed code." Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <Csc Sources="$(ShellIconIntermediateDir)IconResource.cs" References="@(ReferencePathWithRefAssemblies)"
+         OutputAssembly="$(ShellIconIntermediateDir)%(ShellIconAsset.FileHash).dll" Win32Icon="%(ShellIconAsset.FullPath)"
+         TargetType="Library" NoStandardLib="true" NoConfig="true" Deterministic="true" Condition="'$(NoBuild)' != 'true'" />
+    <ItemGroup>
+      <ShellIconLibrary Include="@(ShellIconAsset->'$(ShellIconIntermediateDir)%(FileHash).dll')" />
+    </ItemGroup>
   </Target>
-  <Target Name="CopyShellIconsToOutput" AfterTargets="Build" DependsOnTargets="HashShellIconAssets">
-    <Copy SourceFiles="@(ShellIconAsset)" DestinationFiles="@(ShellIconAsset->'$(TargetDir)Assets/Shell/%(FileHash).ico')" SkipUnchangedFiles="true" />
+  <Target Name="CopyShellIconsToOutput" AfterTargets="Build" DependsOnTargets="BuildShellIconAssets">
+    <Copy SourceFiles="@(ShellIconLibrary)" DestinationFolder="$(TargetDir)Assets/Shell" SkipUnchangedFiles="true" />
   </Target>
-  <Target Name="CopyShellIconsToPublish" AfterTargets="Publish" DependsOnTargets="HashShellIconAssets">
-    <Copy SourceFiles="@(ShellIconAsset)" DestinationFiles="@(ShellIconAsset->'$(PublishDir)Assets/Shell/%(FileHash).ico')" SkipUnchangedFiles="true" />
+  <Target Name="CopyShellIconsToPublish" AfterTargets="Publish" DependsOnTargets="BuildShellIconAssets">
+    <Copy SourceFiles="@(ShellIconLibrary)" DestinationFolder="$(PublishDir)Assets/Shell" SkipUnchangedFiles="true" />
   </Target>
   <Target Name="PublishMergedWinUIResources" AfterTargets="Publish" Condition="'$(OS)' == 'Windows_NT'">
     <Error Condition="!Exists('$(ProjectPriFullPath)')" Text="Native Windows publish requires the merged WinUI resource index." />

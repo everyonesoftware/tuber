@@ -55,6 +55,12 @@ test('the live window publishes a relaunch icon without replacing the installed 
   assert.match(shell, /VelopackLocator\.Current/);
   assert.match(shell, /Set\(store, RelaunchIcon, iconResource\);[\s\S]*?Set\(store, AppId, processId\);/);
   assert.match(shell, /GetCurrentProcessExplicitAppUserModelID/);
+  assert.match(shell, /Path\.Combine\(AppContext\.BaseDirectory, "Assets", "Shell", hash \+ "\.dll"\)/);
+  const project = read('apps/windows/YourTube.App/YourTube.App.csproj');
+  assert.match(project, /<Csc[^>]*Win32Icon="%\(ShellIconAsset\.FullPath\)"[^>]*TargetType="Library"/s);
+  const release = JSON.parse(read('.github/release.json'));
+  assert.deepEqual(Object.entries(release.platforms).filter(([, platform]) =>
+    platform.inputs.includes('scripts/verify-windows-icon-library.mjs')).map(([name]) => name), ['windows']);
   assert.doesNotMatch(shell, /SetCurrentProcessExplicitAppUserModelID/);
   const window = read('apps/windows/YourTube.App/MainWindow.cs');
   assert.match(window, /OnWindowClosing\(sender, args\);\s*if \(!args\.Cancel\) ClearTaskbarRelaunch\(\);/);

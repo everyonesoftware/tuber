@@ -315,6 +315,7 @@ namespace YourTubeSmoke {
         [DllImport("user32.dll")] public static extern bool IsChild(IntPtr parent, IntPtr child);
         [DllImport("user32.dll")] public static extern IntPtr CopyIcon(IntPtr icon);
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHDefExtractIcon(string path, int index, uint flags, out IntPtr large, out IntPtr small, uint size);
         [DllImport("user32.dll", EntryPoint="GetClassLongPtrW")] public static extern IntPtr GetClassLongPtr(IntPtr hWnd, int index);
         [DllImport("user32.dll", EntryPoint="GetClassLongW")] public static extern uint GetClassLong32(IntPtr hWnd, int index);
         public static IntPtr ClassIcon(IntPtr hWnd, int index) {
@@ -403,6 +404,25 @@ namespace YourTubeSmoke {
     $expectedIcons = @((Join-Path (Split-Path (Split-Path $installer)) 'publish/Assets/Tuber.ico'),
         (Join-Path (Split-Path $PSScriptRoot) 'apps/windows/YourTube.App/Assets/Tuber.ico'))
     Assert-InstalledIcon (Join-Path $installRoot 'current\Assets\Tuber.ico') $expectedIcons
+    foreach ($themeIcon in @('Tuber.ico', 'TuberEmberYam.ico')) {
+        $source = Join-Path $installRoot "current\Assets\$themeIcon"
+        $digest = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+        $module = Join-Path $installRoot "current\Assets\Shell\$digest.dll"
+        node (Join-Path $PSScriptRoot 'verify-windows-icon-library.mjs') $source $module
+        if ($LASTEXITCODE -ne 0) { throw "Installed Shell artwork doesn't match $themeIcon" }
+        foreach ($size in @(16, 20, 24, 32)) {
+            $large = [IntPtr]::Zero; $small = [IntPtr]::Zero
+            try {
+                $result = [YourTubeSmoke.Native]::SHDefExtractIcon($module, 0, 0, [ref]$large, [ref]$small, ($size -bor ($size -shl 16)))
+                if ($result -ne 0 -or $large -eq [IntPtr]::Zero -or $small -eq [IntPtr]::Zero) {
+                    throw "Embedded $themeIcon did not yield both Shell icon handles at ${size}px"
+                }
+            } finally {
+                if ($large -ne [IntPtr]::Zero) { $null = [YourTubeSmoke.Native]::DestroyIcon($large) }
+                if ($small -ne [IntPtr]::Zero -and $small -ne $large) { $null = [YourTubeSmoke.Native]::DestroyIcon($small) }
+            }
+        }
+    }
     if (-not (Test-Path -LiteralPath $registryPath)) { throw 'Installer did not register YourTubeWindows' }
     $registration = Get-ItemProperty -LiteralPath $registryPath
     if ($registration.InstallLocation.TrimEnd('\') -ine $installRoot.TrimEnd('\')) { throw 'Installer registered a different install location' }

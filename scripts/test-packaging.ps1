@@ -26,15 +26,15 @@ try {
  foreach($name in @('Tuber.ico','TuberEmberYam.ico')) {
   $icon=Join-Path $assets $name
   $hash=(Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash
-  Copy-Item -LiteralPath $icon -Destination (Join-Path $assets "Shell/$hash.ico")
+  [IO.File]::WriteAllBytes((Join-Path $assets "Shell/$hash.dll"),[byte[]](0x4D,0x5A))
  }
  $ember=Join-Path $assets 'TuberEmberYam.ico'
  $hash=(Get-FileHash -LiteralPath $ember -Algorithm SHA256).Hash
- $shellEmber=Join-Path $assets "Shell/$hash.ico"
+ $shellEmber=Join-Path $assets "Shell/$hash.dll"
  [IO.File]::WriteAllText($shellEmber,'mismatched')
  $rejected=$false; try {Assert-NativePayload $root}catch{$rejected=$true}
- if(-not $rejected){throw 'Mismatched content-addressed Shell icon accepted'}
- Copy-Item -LiteralPath $ember -Destination $shellEmber -Force
+ if(-not $rejected){throw 'Non-PE Shell icon library accepted'}
+ [IO.File]::WriteAllBytes($shellEmber,[byte[]](0x4D,0x5A))
  Assert-NativePayload $root
  foreach($name in @('YourTube.Playback.dll','EveryoneSoftware.WindowsCommon.dll','YoutubeExplode.dll','THIRD-PARTY-NOTICES.md')) {
   Remove-Item (Join-Path $root $name)

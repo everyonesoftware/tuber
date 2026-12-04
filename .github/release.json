@@ -27,7 +27,8 @@
       "baseline": "scripts/legacy-release-baseline.mjs",
       "inputs": [
         "apps/windows/", "global.json", "scripts/build-windows.ps1",
-        "scripts/test-windows-native.ps1", "scripts/test-packaging.ps1", "scripts/generate-windows-icons.mjs"
+        "scripts/test-windows-native.ps1", "scripts/test-packaging.ps1", "scripts/generate-windows-icons.mjs",
+        "scripts/verify-windows-icon-library.mjs"
       ]
     }
   },

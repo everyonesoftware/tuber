@@ -13,9 +13,12 @@ function Assert-NativePayload([string]$Directory) {
     }
     foreach ($name in @('Tuber.ico','TuberEmberYam.ico')) {
         $digest = (Get-FileHash -LiteralPath (Join-Path $Directory "Assets/$name") -Algorithm SHA256).Hash
-        $shellIcon = Join-Path $Directory "Assets/Shell/$digest.ico"
-        if (-not (Test-Path -LiteralPath $shellIcon -PathType Leaf) -or
-            (Get-FileHash -LiteralPath $shellIcon -Algorithm SHA256).Hash -cne $digest) { throw "Missing or mismatched Shell icon: $name" }
+        $shellIcon = Join-Path $Directory "Assets/Shell/$digest.dll"
+        if (-not (Test-Path -LiteralPath $shellIcon -PathType Leaf)) { throw "Missing embedded Shell icon: $name" }
+        $stream = [IO.File]::OpenRead($shellIcon)
+        try {
+            if ($stream.ReadByte() -ne 0x4D -or $stream.ReadByte() -ne 0x5A) { throw "Invalid Shell icon library: $name" }
+        } finally { $stream.Dispose() }
     }
 }
 function Assert-Feed([string]$Path, [string]$ExpectedVersion) {
@@ -64,6 +67,12 @@ try {
     dotnet publish apps/windows/YourTube.App/YourTube.App.csproj -c Release -r win-x64 --self-contained true -p:Version=$Version -p:InformationalVersion="$Version+$SourceSha" -p:IncludeSourceRevisionInInformationalVersion=false -o $publish
     if ($LASTEXITCODE -ne 0) { throw 'Native Windows publish failed' }
     Assert-NativePayload $publish
+    foreach ($name in @('Tuber.ico','TuberEmberYam.ico')) {
+        $ico = Join-Path $publish "Assets/$name"
+        $digest = (Get-FileHash -LiteralPath $ico -Algorithm SHA256).Hash
+        node (Join-Path $PSScriptRoot 'verify-windows-icon-library.mjs') $ico (Join-Path $publish "Assets/Shell/$digest.dll")
+        if ($LASTEXITCODE -ne 0) { throw "Embedded Shell icon does not match $name" }
+    }
     $productVersion = (Get-Item (Join-Path $publish 'Tuber.exe')).VersionInfo.ProductVersion
     if ($productVersion -cne "$Version+$SourceSha") { throw 'Published executable has incorrect source/version identity' }
     dotnet tool restore

@@ -26,7 +26,7 @@ internal sealed class TaskbarRelaunch
             var launcher = Path.Combine(root, "Tuber.exe");
             using var artwork = File.OpenRead(iconPath);
             var hash = Convert.ToHexString(SHA256.HashData(artwork));
-            var shellIcon = Path.Combine(AppContext.BaseDirectory, "Assets", "Shell", hash + ".ico");
+            var shellIcon = Path.Combine(AppContext.BaseDirectory, "Assets", "Shell", hash + ".dll");
             if (!File.Exists(launcher) || !File.Exists(shellIcon))
             {
                 Status = "skipped (installed launcher or Shell icon unavailable)";
