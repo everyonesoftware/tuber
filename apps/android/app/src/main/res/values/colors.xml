@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="tuber_launcher_background">#4B7958</color>
+    <color name="tuber_ember_yam_launcher_background">#7E2140</color>
 </resources>

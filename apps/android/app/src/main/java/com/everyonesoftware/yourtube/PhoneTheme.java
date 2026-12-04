@@ -37,14 +37,17 @@ final class PhoneTheme {
     }
 
     private final SharedPreferences preferences;
+    private final LauncherTheme launcher;
     private Palette current = Palette.ROOT_CELLAR;
 
     PhoneTheme(Context context) {
+        launcher = new LauncherTheme(context);
         preferences = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
         String key = preferences.getString("theme", null);
         for (Palette palette : Palette.values()) {
             if (palette.key.equals(key)) current = palette;
         }
+        launcher.apply(current);
     }
 
     Palette current() { return current; }
@@ -53,6 +56,7 @@ final class PhoneTheme {
         if (next == current) return false;
         current = next;
         preferences.edit().putString("theme", next.key).apply();
+        launcher.apply(next);
         return true;
     }
 

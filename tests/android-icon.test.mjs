@@ -21,3 +21,21 @@ test('Android application and round launcher use the Tuber Root Cellar artwork',
     assert.equal(png.readUInt32BE(16), png.readUInt32BE(20), 'square adaptive layer');
   }
 });
+
+test('both Tuber themes provide a distinct adaptive launcher icon', () => {
+  const manifest = read('AndroidManifest.xml');
+  const aliases = [...manifest.matchAll(/<activity-alias\b([^>]*)>([\s\S]*?)<\/activity-alias>/g)];
+  assert.equal(aliases.length, 2);
+  const icons = aliases.map(([, attributes, filter]) => {
+    assert.match(attributes, /android:targetActivity="\.MainActivity"/);
+    assert.match(filter, /android.intent.action.MAIN/);
+    assert.match(filter, /android.intent.category.LAUNCHER/);
+    const icon = /android:icon="@mipmap\/(\w+)"/.exec(attributes)?.[1];
+    const adaptive = read(`res/mipmap-anydpi-v26/${icon}.xml`);
+    for (const layer of ['background', 'foreground', 'monochrome']) {
+      assert.match(adaptive, new RegExp(`<${layer} android:drawable="@`));
+    }
+    return icon;
+  });
+  assert.deepEqual(icons, ['yourtube_launcher', 'yourtube_launcher_ember_yam']);
+});

@@ -4,7 +4,7 @@ The Android phone source includes experimental browser-based YouTube sign-in, id
 
 **Now playing** plays files selected in Android's file picker without broad storage permission. It has no recommendation shelf. Minimize returns to the previous tab and keeps the same local player available from the mini player while browsing. Close releases the player. As before, leaving the app releases playback and returns paused at the checkpoint during the same activity lifetime. The illustrated Windows-parity features in the [Android study](../mockups/android-client-study/index.html) are design targets, not Android release claims.
 
-Open **Settings → Appearance theme** from Welcome, History, or the local player. **Root Cellar** is the default and **Ember Yam** is the alternate. Changes apply immediately without restarting the activity or replacing playback, account, or History state. The choice is stored on the phone, independently of sign-in. The Android launcher uses the fixed Root Cellar mark; changing the in-app theme does not change the launcher icon. The name and artwork change, but the application ID, production signing identity, and existing account storage stay the same.
+Open **Settings → Appearance theme** from Welcome, History, or the local player. **Root Cellar** is the default and **Ember Yam** is the alternate. Changes apply immediately inside Tuber without restarting the activity or replacing playback, account, or History state. The choice is stored on the phone, independently of sign-in. The Android launcher also gets the matching adaptive icon; some launchers take a moment to refresh or require re-adding a pinned home-screen icon. The application ID, production signing identity, and existing account storage stay the same.
 
 ## Build and verify
 

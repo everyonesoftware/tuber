@@ -52,9 +52,12 @@ installed=$(timeout 15 "${adb[@]}" shell dumpsys package "$p" | tr -d '\r')
 grep -Fxq "    versionName=$RELEASE_VERSION" <<< "$installed"
 grep -Fq "versionCode=${RELEASE_VERSION##*.} " <<< "$installed"
 timeout 45 "${adb[@]}" shell input keyevent 82
-timeout 60 "${adb[@]}" shell am start -W -n "$p/.MainActivity" | tee "$work/launch.log"
+launcher_args=(-a android.intent.action.MAIN -c android.intent.category.LAUNCHER)
+launcher=$(timeout 15 "${adb[@]}" shell cmd package query-activities --components "${launcher_args[@]}" -p "$p" | tr -d '\r')
+[[ $launcher == "$p/.RootCellarLauncher" ]]
+timeout 60 "${adb[@]}" shell am start -W "${launcher_args[@]}" -n "$launcher" | tee "$work/launch.log"
 grep -q '^Status: ok' "$work/launch.log"
-timeout 15 "${adb[@]}" shell dumpsys activity activities | grep -F " $p/.MainActivity " | grep -F mResumedActivity
+timeout 15 "${adb[@]}" shell dumpsys activity activities | grep -F " $p/" | grep -F mResumedActivity
 found=false
 for attempt in 1 2 3; do
     timeout 40 "${adb[@]}" shell uiautomator dump /sdcard/yourtube-smoke.xml
