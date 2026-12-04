@@ -18,10 +18,15 @@ test('Windows executable uses the Root Cellar launcher and the live window uses 
     assert.equal(include.filter(path => path === asset).length, 1, `${asset} copies to build and publish`);
   }
   const appearance = read('apps/windows/YourTube.App/MainWindow.Appearance.cs');
-  assert.match(appearance, /var assets = Path\.Combine\(AppContext\.BaseDirectory, "Assets"\);\s*AppWindow\.SetIcon\(Path\.Combine\(assets, palette\.Icon\)\)/);
+  assert.match(appearance, /var iconPath = Path\.Combine\(AppContext\.BaseDirectory, "Assets", palette\.Icon\);\s*AppWindow\.SetIcon\(iconPath\)/);
   assert.match(appearance, /"tuber-root-cellar\.png", "Tuber\.ico"/);
   assert.match(appearance, /"tuber-ember-yam\.png", "TuberEmberYam\.ico"/);
   const packaging = read('scripts/build-windows.ps1');
   const payload = packaging.slice(packaging.indexOf('function Assert-NativePayload'), packaging.indexOf('function Assert-Feed'));
   for (const asset of assets) assert.ok(payload.includes(`'${asset}'`), `${asset} is required by native packaging`);
+});
+
+test('Windows explicitly sets the running taskbar icon from the active theme', () => {
+  const appearance = read('apps/windows/YourTube.App/MainWindow.Appearance.cs');
+  assert.match(appearance, /var iconPath = Path\.Combine\(AppContext\.BaseDirectory, "Assets", palette\.Icon\);\s*AppWindow\.SetIcon\(iconPath\);\s*AppWindow\.SetTaskbarIcon\(iconPath\);/);
 });

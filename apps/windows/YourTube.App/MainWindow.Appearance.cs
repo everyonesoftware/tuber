@@ -84,9 +84,10 @@ internal sealed partial class MainWindow
         updatesPanel.ApplyPalette(palette.Raised, palette.Line, palette.Accent, palette.Select, palette.Surface, palette.Muted);
         ApplySystemAppearance();
 
-        // The executable and installer keep Root Cellar. Only the live HWND and lockup change.
-        var assets = Path.Combine(AppContext.BaseDirectory, "Assets");
-        AppWindow.SetIcon(Path.Combine(assets, palette.Icon));
+        // The executable and installer keep Root Cellar; the running taskbar button follows the theme.
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", palette.Icon);
+        AppWindow.SetIcon(iconPath);
+        AppWindow.SetTaskbarIcon(iconPath);
         C<Image>("BrandIcon").Source = new BitmapImage(new Uri($"ms-appx:///Assets/{palette.Artwork}")) { DecodePixelWidth = 64 };
     }
 
