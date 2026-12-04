@@ -13,9 +13,12 @@
     <string name="nav_pause_icon">Ⅱ</string>
     <string name="nav_play">Play</string>
     <string name="nav_pause">Pause</string>
-    <string name="nav_recently_watched">Recently watched</string>
     <string name="nav_view_history">View History</string>
-    <string name="nav_no_recent">No recent videos to show. Visit History to refresh or troubleshoot your connection.</string>
+    <string name="home_loading">Loading Home…</string>
+    <string name="home_load_failed">Couldn’t load Home. Try again.</string>
+    <string name="home_empty">YouTube didn’t return any recommendations.</string>
+    <string name="home_more_rows">Load more rows</string>
+    <string name="home_more_videos">More videos</string>
     <string name="nav_subscriptions_unavailable">Subscriptions aren’t available in Tuber for Android yet.</string>
 
     <string name="local_status">Local playback</string>

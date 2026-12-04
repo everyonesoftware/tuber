@@ -26,6 +26,97 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class TvYouTubeAuthTest {
+    @Test public void homeAcceptsGridBodiesAndAnEmptyContinuationEnvelope() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, """
+                {"contents":{"gridRenderer":{"items":[{"videoRenderer":{"videoId":"abcdefghijk","title":"Grid recommendation"}}],
+                    "continuations":[{"nextContinuationData":{"continuation":"grid-next"}}]}}}
+                """);
+        f.add(200, "{\"continuationContents\":{}}");
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var owner = new YouTubeAuth.Identity("Owner", null, null);
+        var first = f.client.homePage(session, owner, null);
+        assertEquals("Grid recommendation", first.shelves().get(0).videos().get(0).title());
+        assertEquals("grid-next", first.next());
+        var end = f.client.homePage(session, owner, first.next());
+        assertTrue(end.shelves().isEmpty());
+        assertNull(end.next());
+    }
+
+    @Test public void homeAcceptsDirectSectionsAndBodyCommandsButRejectsUnknownRows() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, """
+                {"contents":{"sectionListRenderer":{"contents":[{"shelfRenderer":{"content":{"horizontalListRenderer":{"items":[
+                  {"videoRenderer":{"videoId":"abcdefghijk","title":"Direct recommendation"}}]}}}}],
+                  "continuations":[{"nextContinuationData":{"continuation":"page-two"}}]}}}
+                """);
+        f.add(200, """
+                {"continuationContents":{"sectionListContinuation":{"contents":[]}},"onResponseReceivedEndpoints":[
+                  {"reloadContinuationItemsCommand":{"slot":"RELOAD_CONTINUATION_SLOT_HEADER","continuationItems":[{"unknownRenderer":{}}]}},
+                  {"reloadContinuationItemsCommand":{"slot":"RELOAD_CONTINUATION_SLOT_BODY","continuationItems":[
+                    {"shelfRenderer":{"title":"More","content":{"horizontalListRenderer":{"items":[{"videoRenderer":{"videoId":"lmnopqrstuv","title":"Body recommendation"}}]}}}}]}}]}
+                """);
+        f.add(200, "{\"contents\":{\"sectionListRenderer\":{\"contents\":[{\"unknownRenderer\":{}}]}}}");
+        f.add(200, "{\"contents\":{\"sectionListRenderer\":{\"contents\":[]}}}");
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var owner = new YouTubeAuth.Identity("Owner", null, null);
+        var direct = f.client.homePage(session, owner, null);
+        assertEquals("Direct recommendation", direct.shelves().get(0).videos().get(0).title());
+        var body = f.client.homePage(session, owner, direct.next());
+        assertEquals("Body recommendation", body.shelves().get(0).videos().get(0).title());
+        assertNull(body.next());
+        assertEquals(YouTubeAuth.Problem.INVALID_RESPONSE, assertThrows(YouTubeAuth.Failure.class,
+                () -> f.client.homePage(session, owner, null)).problem);
+        assertTrue(f.client.homePage(session, owner, null).shelves().isEmpty());
+    }
+
+    @Test public void homeUsesSelectedIdentityAndOnlyTheSectionCursor() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, """
+                {"contents":{"tvBrowseRenderer":{"content":{"tvSurfaceContentRenderer":{"content":{
+                  "sectionListRenderer":{"contents":[
+                    {"shelfRenderer":{"title":"Featured","content":{"horizontalListRenderer":{"items":[{"videoRenderer":{"videoId":"abcdefghijk","title":"A video"}}]}}}},
+                    {"shelfRenderer":{"tvhtml5ShelfRendererType":"TVHTML5_SHELF_RENDERER_TYPE_SHORTS","content":{"horizontalListRenderer":{"items":[
+                      {"tileRenderer":{"contentType":"TILE_CONTENT_TYPE_SHORTS","onSelectCommand":{"reelWatchEndpoint":{"videoId":"ZYXWVUTSRQP"}},"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"tileMetadataRenderer":{"title":"A short"}}]}}}}
+                    ]}}}},
+                    {"shelfRenderer":{"headerRenderer":{"shelfHeaderRenderer":{"avatarLockup":{"avatarLockupRenderer":{"title":"Recommended"}}}},"content":{"horizontalListRenderer":{"items":[
+                      {"videoRenderer":{"videoId":"lmnopqrstuv","title":"A recommendation"}},
+                      {"videoRenderer":{"videoId":"lmnopqrstuv","title":"Duplicate"}},
+                      {"tileRenderer":{"contentType":"TILE_CONTENT_TYPE_PLAYLIST","onSelectCommand":{"watchEndpoint":{"videoId":"01234567890"}}}},
+                      {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"row-decoy"}}}}
+                    ]}}}}
+                  ],"continuations":[{"nextContinuationData":{"continuation":"home-next"}}]}
+                }}}}}}
+                """);
+        f.add(200, """
+                {"contents":{"gridRenderer":{"items":[{"videoRenderer":{"videoId":"lmnopqrstuv","title":"Wrong body"}}]}},
+                 "continuationContents":{"sectionListContinuation":{"contents":[
+                   {"shelfRenderer":{"content":{"horizontalListRenderer":{"items":[{"videoRenderer":{"videoId":"01234567890","title":"Next recommendation"}}]}}}}
+                 ]}}}
+                """);
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var brand = new YouTubeAuth.Identity("Brand", null, "page-one");
+        var first = f.client.homePage(session, brand, null);
+        assertEquals(Arrays.asList("Recommended", "Shorts", "Featured"),
+                Arrays.asList(first.shelves().get(0).title(), first.shelves().get(1).title(), first.shelves().get(2).title()));
+        assertEquals(Collections.singletonList(new YouTubeAuth.Video("lmnopqrstuv", "A recommendation", "", null)), first.shelves().get(0).videos());
+        assertEquals("A short", first.shelves().get(1).videos().get(0).title());
+        assertEquals("home-next", first.next());
+        var second = f.client.homePage(session, brand, first.next());
+        assertEquals("Next recommendation", second.shelves().get(0).videos().get(0).title());
+        assertNull(second.next());
+        assertEquals(Arrays.asList("/tv", "/s/tv/fixture/base.js", "/youtubei/v1/browse", "/youtubei/v1/browse"), f.paths());
+        assertEquals("default", f.requests.get(2).json().getString("browseId"));
+        assertFalse(f.requests.get(3).json().has("browseId"));
+        assertEquals("home-next", f.requests.get(3).json().getString("continuation"));
+        for (int i = 2; i <= 3; i++) {
+            var request = f.requests.get(i);
+            assertEquals("Bearer access-fixture", request.headers.get("Authorization"));
+            assertEquals("page-one", request.headers.get("X-Goog-PageId"));
+            assertEquals("page-one", request.json().getJSONObject("context").getJSONObject("user").getString("onBehalfOfUser"));
+        }
+    }
+
     @Test public void pagesTheSelectedHistoryBodyAndUsesOnlyItsCursor() throws Exception {
         Fixture f = new Fixture();
         f.add(200, """

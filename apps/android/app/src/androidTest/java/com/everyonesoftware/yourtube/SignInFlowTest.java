@@ -47,6 +47,8 @@ public final class SignInFlowTest {
                 assertCaptureAllowed(scenario, "Activation code");
                 tap(scenario, "browser");
                 returnFromBrowser(scenario);
+                await(scenario, "Recommended");
+                tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 assertCaptureAllowed(scenario, "History");
             }
@@ -144,7 +146,7 @@ public final class SignInFlowTest {
         });
     }
 
-    @Test public void oneReturnedIdentityOpensHistoryAndPersistsSelection() throws Exception {
+    @Test public void oneReturnedIdentityOpensHomeAndPersistsSelection() throws Exception {
         Fake provider = new Fake(false);
         provider.singleIdentity = true;
         withFixture(provider, store -> {
@@ -163,20 +165,19 @@ public final class SignInFlowTest {
                 });
                 tap(scenario, "browser");
                 returnFromBrowser(scenario);
-                await(scenario, "Brand history");
+                await(scenario, "Recommended");
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(R.id.root);
-                    assertTrue(root.findViewWithTag("tab:History").isSelected());
-                    assertTrue(root.findViewWithTag("historySearch").isShown());
+                    assertTrue(root.findViewWithTag("tab:Home").isSelected());
+                    assertNull(root.findViewWithTag("historySearch"));
                 });
-                assertEquals("brand-page", provider.historyIdentity);
+                assertEquals(0, provider.historyReads.get());
                 var saved = store.load();
                 assertTrue(saved.hasSelection());
                 assertEquals("brand-page", saved.pageId());
             }
             try (ActivityScenario<MainActivity> reopened = ActivityScenario.launch(MainActivity.class)) {
-                await(reopened, "Brand history");
-                await(reopened, "Recently watched");
+                await(reopened, "Recommended");
                 assertEquals(1, provider.registrations.get());
                 assertEquals(1, provider.polls.get());
                 assertEquals(1, provider.refreshes.get());
@@ -337,7 +338,7 @@ public final class SignInFlowTest {
                 assertTrue(obstruction.delete());
                 assertTrue(blocked.delete());
                 tap(scenario, "retry");
-                await(scenario, "Brand history");
+                await(scenario, "Recommended");
                 assertEquals(1, provider.refreshes.get());
                 assertEquals("refresh-fixture", store.load().refreshToken());
                 assertEquals("brand-page", store.load().pageId());
@@ -359,7 +360,7 @@ public final class SignInFlowTest {
                 provider.release.countDown();
             }
             try (ActivityScenario<MainActivity> reopened = ActivityScenario.launch(MainActivity.class)) {
-                await(reopened, "Brand history");
+                await(reopened, "Recommended");
                 assertEquals(1, provider.oldTokenRequests.get());
                 assertEquals("refresh-fixture", store.load().refreshToken());
             }
@@ -375,6 +376,8 @@ public final class SignInFlowTest {
                 tap(scenario, "browser");
                 returnFromBrowser(scenario);
                 tap(scenario, "identity1");
+                await(scenario, "Recommended");
+                tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 assertEquals("brand-page", provider.historyIdentity);
                 assertEquals(1, provider.polls.get());
@@ -382,7 +385,7 @@ public final class SignInFlowTest {
                 await(scenario, "Brand history");
             }
             try (ActivityScenario<MainActivity> reopened = ActivityScenario.launch(MainActivity.class)) {
-                await(reopened, "Brand history");
+                await(reopened, "Recommended");
                 assertEquals(1, provider.refreshes.get());
                 tap(reopened, "tab:You");
                 tap(reopened, "signout");
@@ -419,6 +422,8 @@ public final class SignInFlowTest {
                 tap(scenario, "browser");
                 returnFromBrowser(scenario);
                 tap(scenario, "identity1");
+                await(scenario, "Recommended");
+                tap(scenario, "tab:History");
                 await(scenario, "YouTube did not allow access to this identity’s History.");
                 assertEquals("brand-page", store.load().pageId());
                 tap(scenario, "tab:You");
@@ -433,28 +438,31 @@ public final class SignInFlowTest {
         });
     }
 
-    @Test public void homeAndHistoryShowDistinctVideoCardsWithKnownProgress() throws Exception {
-        withFixture(new Fake(false), store -> {
+    @Test public void homeShowsRecommendationsInsteadOfHistory() throws Exception {
+        Fake provider = new Fake(false);
+        withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             var opened = new AtomicReference<URI>();
             MainActivity.browserForTest = opened::set;
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-                await(scenario, "Brand history");
+                await(scenario, "Recommended");
                 int[] homeWidth = {0};
+                await(scenario, "Shorts");
+                assertEquals(0, provider.historyReads.get());
                 scenario.onActivity(activity -> {
-                    View card = activity.findViewById(android.R.id.content).findViewWithTag("homeVideo:01234567890");
+                    View root = activity.findViewById(android.R.id.content);
+                    assertFalse(visible(root, "Brand history"));
+                    View card = root.findViewWithTag("homeVideo:ZYXWVUTSRQP");
+                    assertNotNull(card);
                     View thumbnail = card.findViewWithTag("videoThumbnail");
                     assertNotNull("Home card should lead with a thumbnail", thumbnail);
                     homeWidth[0] = thumbnail.getWidth();
                     assertTrue(homeWidth[0] > 0);
                     assertTrue(visible(card, "Channel"));
-                    android.widget.ProgressBar progress = card.findViewWithTag("videoProgress");
-                    assertNotNull(progress);
-                    assertEquals(62, progress.getProgress());
-                    assertTrue(card.getContentDescription().toString().contains("62"));
+                    assertNull(card.findViewWithTag("videoProgress"));
                 });
-                tap(scenario, "homeVideo:01234567890");
-                assertEquals(URI.create("https://www.youtube.com/watch?v=01234567890"), opened.get());
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                assertEquals(URI.create("https://www.youtube.com/watch?v=ZYXWVUTSRQP"), opened.get());
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 scenario.onActivity(activity -> {
@@ -462,7 +470,138 @@ public final class SignInFlowTest {
                     View thumbnail = card.findViewWithTag("videoThumbnail");
                     assertNotNull(thumbnail);
                     assertTrue(thumbnail.getWidth() > 0 && thumbnail.getWidth() < homeWidth[0]);
+                    android.widget.ProgressBar progress = card.findViewWithTag("videoProgress");
+                    assertEquals(62, progress.getProgress());
                 });
+            }
+        });
+    }
+
+    @Test public void identitySaveNetworkFailureCanBeRetriedFromHome() throws Exception {
+        Fake provider = new Fake(false);
+        provider.failSelectionRefresh = true;
+        withFixture(provider, store -> {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "signin");
+                tap(scenario, "browser");
+                returnFromBrowser(scenario);
+                tap(scenario, "identity1");
+                tap(scenario, "retry");
+                await(scenario, "A recommendation");
+                assertEquals("brand-page", store.load().pageId());
+                assertEquals(2, provider.refreshes.get());
+                assertEquals(0, provider.historyReads.get());
+            }
+        });
+    }
+
+    @Test public void switchingIdentityDoesNotReadHistoryBeforeHome() throws Exception {
+        Fake provider = new Fake(false);
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "A recommendation");
+                tap(scenario, "tab:You");
+                tap(scenario, "switch");
+                tap(scenario, "identity0");
+                tap(scenario, "tab:Home");
+                await(scenario, "Owner recommendation");
+                assertEquals(0, provider.historyReads.get());
+                assertNull(store.load().pageId());
+            }
+        });
+    }
+
+    @Test public void homeRefreshResultDoesNotDetachHistorySearch() throws Exception {
+        Fake provider = new Fake(false);
+        provider.holdHomeRefresh = true;
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Recommended");
+                tap(scenario, "tab:History");
+                await(scenario, "Brand history");
+                tap(scenario, "tab:Home");
+                tap(scenario, "homeRefresh");
+                assertTrue(provider.started.await(5, TimeUnit.SECONDS));
+                tap(scenario, "tab:History");
+                var search = new AtomicReference<EditText>();
+                scenario.onActivity(activity -> {
+                    EditText field = activity.findViewById(android.R.id.content).findViewWithTag("historySearch");
+                    field.requestFocus();
+                    field.setText("Brand");
+                    field.setSelection(2);
+                    search.set(field);
+                });
+                provider.release.countDown();
+                waitFor(scenario, activity -> {
+                    View action = activity.findViewById(android.R.id.content).findViewWithTag("historyRefresh");
+                    return action != null && action.isEnabled();
+                }, "History refresh reenabled");
+                scenario.onActivity(activity -> {
+                    assertSame(search.get(), activity.findViewById(android.R.id.content).findViewWithTag("historySearch"));
+                    assertTrue(search.get().isFocused());
+                    assertEquals(2, search.get().getSelectionStart());
+                });
+            } finally {
+                provider.release.countDown();
+            }
+        });
+    }
+
+    @Test public void historyCommitsTheReplacementTokenIfHomeCouldNotSaveIt() throws Exception {
+        Fake provider = new Fake(false);
+        provider.expireHome = true;
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        java.io.File blocked = new java.io.File(context.getNoBackupFilesDir(), "youtube-sign-in/login.new");
+        java.io.File obstruction = new java.io.File(blocked, "obstruction");
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Couldn’t load Home. Try again.");
+                assertTrue(blocked.mkdir());
+                assertTrue(obstruction.createNewFile());
+                tap(scenario, "homeRefresh");
+                await(scenario, "Couldn’t load Home. Try again.");
+                assertEquals(2, provider.refreshes.get());
+                assertEquals("refresh-fixture", store.load().refreshToken());
+                assertTrue(obstruction.delete());
+                assertTrue(blocked.delete());
+                tap(scenario, "tab:History");
+                await(scenario, "Brand history");
+                assertEquals("replacement-fixture", store.load().refreshToken());
+                assertEquals(2, provider.refreshes.get());
+            } finally {
+                obstruction.delete();
+                blocked.delete();
+            }
+        });
+    }
+
+    @Test public void homePagingCanRetryAndDoesNotReplaceHistory() throws Exception {
+        Fake provider = new Fake(false);
+        provider.pageHome = true;
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Recommended");
+                tap(scenario, "homeMore");
+                await(scenario, "Couldn’t load Home. Try again.");
+                await(scenario, "A recommendation");
+                scenario.onActivity(activity -> homeRecommendationRow(activity).scrollTo(40, 0));
+                waitFor(scenario, activity -> homeRecommendationRow(activity).getScrollX() == 40, "swiped Home shelf");
+                tap(scenario, "homeMore");
+                await(scenario, "A later recommendation");
+                await(scenario, "A recommendation");
+                waitFor(scenario, activity -> homeRecommendationRow(activity).getScrollX() == 40, "retained Home swipe position");
+                scenario.onActivity(activity -> assertNull(activity.findViewById(android.R.id.content).findViewWithTag("homeMore")));
+                assertEquals(0, provider.historyReads.get());
+                tap(scenario, "homeRefresh");
+                await(scenario, "Refreshed recommendation");
+                scenario.onActivity(activity -> assertFalse(visible(activity.findViewById(android.R.id.content), "A later recommendation")));
+                tap(scenario, "tab:History");
+                await(scenario, "Brand history");
+                assertEquals(1, provider.historyReads.get());
             }
         });
     }
@@ -528,6 +667,7 @@ public final class SignInFlowTest {
                 throw new java.io.IOException("Fixture unavailable");
             }).build();
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:History");
                 assertTrue(started.await(5, TimeUnit.SECONDS));
                 scenario.onActivity(activity -> activity.findViewById(R.id.account_scroll).scrollTo(0, 10000));
                 assertTrue("Offscreen thumbnail request should be canceled", canceled.await(3, TimeUnit.SECONDS));
@@ -538,6 +678,11 @@ public final class SignInFlowTest {
                 release.countDown();
             }
         });
+    }
+
+    private static android.widget.HorizontalScrollView homeRecommendationRow(MainActivity activity) {
+        View card = activity.findViewById(android.R.id.content).findViewWithTag("homeVideo:ZYXWVUTSRQP");
+        return (android.widget.HorizontalScrollView) card.getParent().getParent();
     }
 
     private static void awaitArtwork(ActivityScenario<MainActivity> scenario, String tag) {
@@ -553,7 +698,7 @@ public final class SignInFlowTest {
         withFixture(new Fake(false), store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-                await(scenario, "Brand history");
+                await(scenario, "Recommended");
                 scenario.onActivity(activity -> assertFalse(activity.findViewById(R.id.settings_button).isShown()));
                 tap(scenario, "tab:History");
                 scenario.onActivity(activity -> assertFalse(activity.findViewById(R.id.settings_button).isShown()));
@@ -562,6 +707,7 @@ public final class SignInFlowTest {
                 await(scenario, "Appearance theme");
                 tap(scenario, "settings");
                 await(scenario, "Sign out");
+                scenario.onActivity(activity -> assertNull(activity.findViewById(android.R.id.content).findViewWithTag("local")));
             }
         });
     }
@@ -571,7 +717,7 @@ public final class SignInFlowTest {
         withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-                await(scenario, "Recently watched");
+                await(scenario, "Recommended");
                 tap(scenario, "tab:History");
                 await(scenario, "Another video");
                 search(scenario, "studio");
@@ -620,7 +766,7 @@ public final class SignInFlowTest {
                         .findViewWithTag("historyVideo:01234567890")));
                 search(scenario, "  STUDIO  ");
                 tap(scenario, "tab:Home");
-                await(scenario, "Recently watched");
+                await(scenario, "Recommended");
                 tap(scenario, "tab:History");
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(android.R.id.content);
@@ -788,12 +934,18 @@ public final class SignInFlowTest {
         final AtomicInteger registrations = new AtomicInteger();
         boolean failFirstPoll;
         boolean failFirstIdentityRead;
+        boolean failSelectionRefresh;
         boolean singleIdentity;
         Authorization issued;
         final AtomicInteger refreshes = new AtomicInteger();
         final AtomicInteger accountReads = new AtomicInteger();
         final AtomicInteger historyReads = new AtomicInteger();
         final AtomicInteger olderReads = new AtomicInteger();
+        final AtomicInteger homeReads = new AtomicInteger();
+        final AtomicInteger homeMoreReads = new AtomicInteger();
+        boolean pageHome;
+        boolean holdHomeRefresh;
+        boolean expireHome;
         boolean pageHistory;
         boolean extraVideos;
         boolean holdOlder;
@@ -819,10 +971,13 @@ public final class SignInFlowTest {
                 catch (InterruptedException ignored) { /* Stale-result fixture deliberately ignores cancel. */ }
             }
             returning.countDown();
+            if (failSelectionRefresh) return new Session("access-fixture", "refresh-fixture", System.currentTimeMillis() + 30_000);
             return session();
         }
         @Override public Session refresh(String token) throws Failure {
             int reads = refreshes.incrementAndGet();
+            if (failSelectionRefresh && reads == 1) throw new Failure(Problem.NETWORK);
+            if (expireHome && reads > 1) return new Session("replacement-access", "replacement-fixture", expiry());
             if (pageHistory && !holdOlder && reads == 2) throw new Failure(Problem.AUTH_REQUIRED);
             if (holdRotation && "old-fixture".equals(token)) {
                 if (oldTokenRequests.incrementAndGet() != 1) throw new Failure(Problem.AUTH_REQUIRED);
@@ -838,6 +993,29 @@ public final class SignInFlowTest {
             if (accountReads.incrementAndGet() == 1 && failFirstIdentityRead) throw new Failure(Problem.NETWORK);
             if (singleIdentity) return java.util.Collections.singletonList(new Identity("Brand", "Channel", "brand-page"));
             return java.util.Arrays.asList(new Identity("Personal", null, null), new Identity("Brand", "Channel", "brand-page"));
+        }
+        @Override public HomePage homePage(Session session, Identity identity, String cursor) throws Failure {
+            if (cursor != null) {
+                assertEquals("home-cursor", cursor);
+                assertEquals("brand-page", identity.pageId());
+                if (homeMoreReads.incrementAndGet() == 1) throw new Failure(Problem.NETWORK);
+                return new HomePage(java.util.Collections.singletonList(new HomeShelf("", java.util.Collections.singletonList(
+                        new Video("lmnopqrstuv", "A later recommendation", "", null)))), cursor);
+            }
+            int reads = homeReads.incrementAndGet();
+            if (expireHome && reads == 1) throw new Failure(Problem.AUTH_REQUIRED);
+            if (holdHomeRefresh && reads == 2) {
+                started.countDown();
+                try { release.await(5, TimeUnit.SECONDS); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+            return new HomePage(java.util.Arrays.asList(
+                    new HomeShelf("Recommended", java.util.Arrays.asList(new Video("ZYXWVUTSRQP",
+                            identity.pageId() == null ? "Owner recommendation" : pageHome && reads > 1
+                                    ? "Refreshed recommendation" : "A recommendation", "Channel", null),
+                            new Video("01234567890", "Shared artwork control", "Channel", null))),
+                    new HomeShelf("Shorts", java.util.Collections.singletonList(new Video("QWERTYUIOPA", "A short", "", null)))),
+                    pageHome ? "home-cursor" : null);
         }
         @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure {
             if (cursor != null) {

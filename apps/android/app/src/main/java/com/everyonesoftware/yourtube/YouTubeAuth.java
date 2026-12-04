@@ -20,6 +20,14 @@ interface YouTubeAuth {
 
     record Video(String videoId, String title, String channel, Integer percentWatched) {}
 
+    record HomeShelf(String title, List<Video> videos) {
+        @Override public String toString() { return "HomeShelf[redacted]"; }
+    }
+
+    record HomePage(List<HomeShelf> shelves, String next) {
+        @Override public String toString() { return "HomePage[redacted]"; }
+    }
+
     record HistoryPage(List<Video> videos, String next, String target) {
         HistoryPage(List<Video> videos, String next) { this(videos, next, null); }
         @Override public String toString() { return "HistoryPage[redacted]"; }
@@ -61,6 +69,7 @@ interface YouTubeAuth {
     Session complete(Authorization authorization) throws Failure, InterruptedException;
     Session refresh(String token) throws Failure, InterruptedException;
     List<Identity> identities(Session session) throws Failure, InterruptedException;
+    HomePage homePage(Session session, Identity identity, String cursor) throws Failure, InterruptedException;
     HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure, InterruptedException;
     default HistoryPage historyPage(Session session, Identity identity, String cursor) throws Failure, InterruptedException {
         return historyPage(session, identity, cursor, null);

@@ -186,15 +186,130 @@ final class TvYouTubeAuth implements YouTubeAuth {
         return true;
     }
 
-    @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure, InterruptedException {
+    private JSONObject browse(Session session, Identity identity, String browseId, String cursor) throws Failure, InterruptedException {
         validateSession(session);
         if (identity == null || (identity.pageId() != null && !validHeader(identity.pageId()))) throw invalid();
         if (cursor != null) historyCursor(cursor);
         Client client = bootstrap();
         String pageId = identity.pageId();
-        JSONObject result = post(HISTORY_PATH, object("context", context(client, pageId),
-                cursor == null ? "browseId" : "continuation", cursor == null ? "FEhistory" : cursor,
+        return post(HISTORY_PATH, object("context", context(client, pageId),
+                cursor == null ? "browseId" : "continuation", cursor == null ? browseId : cursor,
                 "racyCheckOk", true, "contentCheckOk", true), session, pageId, false);
+    }
+
+    @Override public HomePage homePage(Session session, Identity identity, String cursor) throws Failure, InterruptedException {
+        var result = browse(session, identity, "default", cursor);
+        var section = cursor == null ? initialHomeSection(result.opt("contents")) : continuationHomeSection(result);
+        var rows = section.rows();
+        var shelves = new ArrayList<HomeShelf>();
+        var flatVideos = new LinkedHashMap<String, Video>();
+        String next = section.next();
+        boolean signIn = false;
+        boolean unsupported = false;
+        for (int i = 0; i < rows.length(); i++) {
+            if (!(rows.opt(i) instanceof JSONObject row)) throw invalid();
+            if (row.has("tvSignInRenderer")) { signIn = true; continue; }
+            if (row.has("continuationItemRenderer")) {
+                String command = historyCursor(at(row, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"));
+                if (next != null && !next.equals(command)) throw invalid();
+                next = command;
+                continue;
+            }
+            if (row.has("messageRenderer") || row.has("adSlotRenderer")) continue;
+            var direct = readVideo(row, true);
+            if (direct != null) {
+                if (flatVideos.size() < 24) flatVideos.putIfAbsent(direct.videoId(), direct);
+                continue;
+            }
+            if (knownNonVideoHomeItem(row)) continue;
+            var shelf = row.opt("shelfRenderer");
+            var header = at(shelf, "headerRenderer", "shelfHeaderRenderer");
+            String title = text(at(shelf, "title")).trim();
+            if (title.isEmpty()) title = text(at(header, "avatarLockup", "avatarLockupRenderer", "title")).trim();
+            boolean shorts = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS".equals(at(shelf, "tvhtml5ShelfRendererType"))
+                    || "YOUTUBE_SHORTS_FILL_24".equals(at(header, "icon", "iconType")) || "Shorts".equalsIgnoreCase(title);
+            Object items = at(shelf, "content", "horizontalListRenderer", "items");
+            if (items == null) items = at(shelf, "content", "gridRenderer", "items");
+            if (!(items instanceof JSONArray entries)) { unsupported = true; continue; }
+            var videos = new LinkedHashMap<String, Video>();
+            for (int j = 0; j < entries.length() && videos.size() < 24; j++) {
+                if (!(entries.opt(j) instanceof JSONObject item)) { unsupported = true; continue; }
+                var video = readVideo(item, true);
+                if (video != null) videos.putIfAbsent(video.videoId(), video);
+                else if (!knownNonVideoHomeItem(item)) unsupported = true;
+            }
+            if (!videos.isEmpty() && shelves.size() < 16) {
+                shelves.add(new HomeShelf(shorts ? "Shorts" : title,
+                        Collections.unmodifiableList(new ArrayList<>(videos.values()))));
+            }
+        }
+        if (shelves.isEmpty()) {
+            if (!flatVideos.isEmpty()) shelves.add(new HomeShelf("", Collections.unmodifiableList(new ArrayList<>(flatVideos.values()))));
+            else if (signIn) throw new Failure(Problem.AUTH_REQUIRED);
+            else if (unsupported) throw invalid();
+        }
+        if (cursor == null) {
+            int recommended = -1, untitled = -1;
+            for (int i = 0; i < shelves.size(); i++) {
+                String title = shelves.get(i).title();
+                if ("Recommended".equalsIgnoreCase(title)) { recommended = i; break; }
+                if (title.isEmpty() && untitled < 0) untitled = i;
+            }
+            if (recommended < 0) recommended = untitled;
+            int offset = recommended < 0 ? 0 : 1;
+            if (recommended >= 0) shelves.add(0, new HomeShelf("Recommended", shelves.remove(recommended).videos()));
+            for (int i = offset; i < shelves.size(); i++) {
+                if ("Shorts".equals(shelves.get(i).title())) { shelves.add(offset, shelves.remove(i)); break; }
+            }
+        }
+        checkInterrupted();
+        return new HomePage(Collections.unmodifiableList(shelves), next);
+    }
+
+    private record HomeSection(JSONArray rows, String next) { }
+
+    private static HomeSection initialHomeSection(Object surface) throws Failure {
+        if (at(surface, "tvBrowseRenderer") != null) surface = at(surface, "tvBrowseRenderer", "content");
+        if (at(surface, "tvSurfaceContentRenderer") != null) surface = at(surface, "tvSurfaceContentRenderer", "content");
+        if (at(surface, "tvSignInRenderer") instanceof JSONObject) throw new Failure(Problem.AUTH_REQUIRED);
+        if (at(surface, "sectionListRenderer") != null) return homeSection(at(surface, "sectionListRenderer"), "contents");
+        if (at(surface, "gridRenderer") != null) return homeSection(at(surface, "gridRenderer"), "items");
+        return homeSection(at(surface, "horizontalListRenderer"), "items");
+    }
+
+    private static HomeSection continuationHomeSection(JSONObject result) throws Failure {
+        Object contents = result.opt("continuationContents");
+        HomeSection empty = contents instanceof JSONObject envelope && envelope.length() == 0
+                ? new HomeSection(new JSONArray(), null) : null;
+        for (String key : new String[] {"sectionListContinuation", "gridContinuation", "horizontalListContinuation"}) {
+            Object legacy = at(contents, key);
+            if (legacy == null) continue;
+            var section = homeSection(legacy, "sectionListContinuation".equals(key) ? "contents" : "items");
+            if (section.rows().length() > 0 || section.next() != null) return section;
+            empty = section;
+        }
+        var surface = at(contents, "tvSurfaceContentContinuation", "content");
+        if (surface != null) return initialHomeSection(surface);
+        var paging = pagingBody(result, null, true);
+        if (paging.rows() != null) return new HomeSection(paging.rows(), null);
+        if (empty != null && !paging.sawCommand()) return empty;
+        throw invalid();
+    }
+
+    private static HomeSection homeSection(Object section, String rows) throws Failure {
+        return new HomeSection(historyRows(section, rows), readLegacyNext(section));
+    }
+
+    private static boolean knownNonVideoHomeItem(JSONObject item) {
+        if (item.has("adSlotRenderer") || item.has("continuationItemRenderer")) return true;
+        return switch (string(at(item, "tileRenderer", "contentType"))) {
+            case "TILE_CONTENT_TYPE_CHANNEL", "TILE_CONTENT_TYPE_PLAYLIST" -> true;
+            default -> false;
+        };
+    }
+
+    @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure, InterruptedException {
+        JSONObject result = browse(session, identity, "FEhistory", cursor);
         var page = new HistoryBody(cursor == null ? null : target);
         if (cursor == null) readHistory(result.opt("contents"), page);
         else readHistoryContinuation(result, page);
@@ -256,6 +371,14 @@ final class TvYouTubeAuth implements YouTubeAuth {
             readHistory(surface, page);
             return;
         }
+        var body = pagingBody(result, page.expectedTarget, false);
+        if (body.rows() != null) readItems(body.rows(), page);
+        else if (body.sawCommand() || !emptyLegacy) throw invalid();
+    }
+
+    private record PagingBody(JSONArray rows, boolean sawCommand) { }
+
+    private static PagingBody pagingBody(JSONObject result, String expectedTarget, boolean acceptUnscopedTarget) throws Failure {
         JSONArray selected = null;
         boolean sawPagingCommand = false;
         for (String envelope : new String[] {"onResponseReceivedActions", "onResponseReceivedEndpoints", "onResponseReceivedCommands"}) {
@@ -267,7 +390,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
                     if (!entry.has(kind)) continue;
                     Object command = entry.opt(kind);
                     String target = historyTarget(command);
-                    if (target != null && !target.equals(page.expectedTarget)) continue;
+                    if (target != null && !target.equals(expectedTarget) && !acceptUnscopedTarget) continue;
                     sawPagingCommand = true;
                     Object slot = at(command, "slot");
                     if ("RELOAD_CONTINUATION_SLOT_HEADER".equals(slot)) continue;
@@ -278,8 +401,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 }
             }
         }
-        if (selected != null) readItems(selected, page);
-        else if (sawPagingCommand || !emptyLegacy) throw invalid();
+        return new PagingBody(selected, sawPagingCommand);
     }
 
     private static void readHistory(Object value, HistoryBody page) throws Failure {
@@ -391,27 +513,32 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 page.addCursor(at(item, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"));
                 continue;
             }
-            Video video = readVideo(item);
+            Video video = readVideo(item, false);
             if (video != null) page.videos.add(video);
             else if (item.opt("tvSignInRenderer") instanceof JSONObject) page.sawSignInRow = true;
             else if (!(item.opt("messageRenderer") instanceof JSONObject)) page.hasUnsupportedItems = true;
         }
     }
 
-    private static Video readVideo(JSONObject item) {
+    private static Video readVideo(JSONObject item, boolean includeShortTiles) {
         Object card;
         String id;
         String title;
         String channel = "";
         Object progress = null;
         if ((card = item.opt("tileRenderer")) instanceof JSONObject) {
-            if (!"TILE_CONTENT_TYPE_VIDEO".equals(at(card, "contentType"))) return null;
-            id = string(at(card, "onSelectCommand", "watchEndpoint", "videoId"));
+            boolean shortTile = includeShortTiles && "TILE_CONTENT_TYPE_SHORTS".equals(at(card, "contentType"));
+            if (!shortTile && !"TILE_CONTENT_TYPE_VIDEO".equals(at(card, "contentType"))) return null;
+            id = string(at(card, "onSelectCommand", shortTile ? "reelWatchEndpoint" : "watchEndpoint", "videoId"));
 
             Object meta = at(card, "metadata", "tileMetadataRenderer");
             title = text(at(meta, "title"));
+            if (shortTile && title.isEmpty()) {
+                Object overlays = at(card, "header", "tileHeaderRenderer", "thumbnailOverlays");
+                title = text(at(find(overlays, "tileMetadataRenderer"), "title"));
+            }
             Object lines = at(meta, "lines");
-            if (lines instanceof JSONArray rows) {
+            if (!shortTile && lines instanceof JSONArray rows) {
                 Object parts = at(rows.opt(0), "lineRenderer", "items");
                 if (parts instanceof JSONArray entries) channel = text(at(entries.opt(0), "lineItemRenderer", "text"));
             }

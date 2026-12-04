@@ -25,12 +25,14 @@ import android.view.textclassifier.TextClassifier;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.core.view.ViewCompat;
 import java.net.URI;
+import java.util.IdentityHashMap;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
 
@@ -50,7 +52,9 @@ final class SignInScreen {
     private final PhoneTheme theme;
     private final VideoThumbnails thumbnails;
     private TextView browserError;
-    private YouTubeAuth.Identity renderedHistory;
+    private YouTubeAuth.Identity renderedFeed;
+    private PhoneTabs.Page renderedPage;
+    private final IdentityHashMap<YouTubeAuth.HomeShelf, HorizontalScrollView> homeRows = new IdentityHashMap<>();
     private YouTubeAuth.Identity thumbnailOwner;
 
     SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser, Runnable local,
@@ -70,14 +74,22 @@ final class SignInScreen {
     void setArtworkActive(boolean active) { thumbnails.setActive(active); }
 
     void render(PhoneTabs.Page page) {
+        var horizontalOffsets = new IdentityHashMap<YouTubeAuth.HomeShelf, Integer>();
+        if (page == PhoneTabs.Page.Home && page == renderedPage && renderedFeed == model.selected) {
+            homeRows.forEach((shelf, row) -> horizontalOffsets.put(shelf, row.getScrollX()));
+        }
+        homeRows.clear();
         content.removeAllViews();
         if (thumbnailOwner != model.selected) {
             thumbnails.clearCache();
             thumbnailOwner = model.selected;
         }
-        var visibleHistory = model.screen == SignInModel.Screen.HISTORY && page == PhoneTabs.Page.History ? model.selected : null;
-        if (visibleHistory == null || visibleHistory != renderedHistory) scroll.scrollTo(0, 0);
-        renderedHistory = visibleHistory;
+        var visibleFeed = (model.screen == SignInModel.Screen.HISTORY || model.screen == SignInModel.Screen.ERROR
+                && model.retry == SignInModel.Retry.HISTORY) && (page == PhoneTabs.Page.Home || page == PhoneTabs.Page.History)
+                ? model.selected : null;
+        if (visibleFeed == null || visibleFeed != renderedFeed || page != renderedPage) scroll.scrollTo(0, 0);
+        renderedFeed = visibleFeed;
+        renderedPage = page;
         actionAtBottom = null;
         browserError = null;
         content.setPadding(dp(4), dp(28), dp(4), dp(12));
@@ -89,26 +101,15 @@ final class SignInScreen {
             }
             if (model.selected != null && page == PhoneTabs.Page.You) {
                 text(model.selected.name(), 25, TEXT, true);
+                if (model.hasSelectionSaveError()) showSelectionSaveError();
                 if (model.canSwitchIdentity()) inlineAction("switch", R.string.auth_switch, model::switchIdentity);
                 inlineAction("signout", R.string.auth_signout, model::signOut);
                 inlineAction("viewHistory", R.string.nav_view_history, history);
-                inlineAction("local", R.string.auth_local, local);
                 inlineAction("accountSettings", R.string.settings, settings);
                 return;
             }
             if (model.selected != null && page == PhoneTabs.Page.Home) {
-                heading(R.string.nav_recently_watched);
-                var videos = model.history.videos();
-                if (videos == null && model.loading) progress(R.string.auth_history_wait);
-                else if (videos == null || videos.isEmpty()) body(R.string.nav_no_recent);
-                else {
-                    TextView error = body(R.string.auth_history_open_error);
-                    error.setVisibility(View.GONE);
-                    error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-                    for (var video : videos.subList(0, Math.min(6, videos.size()))) videoCard(content, video, false, error);
-                }
-                inlineAction("viewHistory", R.string.nav_view_history, history);
-                inlineAction("local", R.string.auth_local, local);
+                showHome(horizontalOffsets);
                 return;
             }
         }
@@ -171,7 +172,7 @@ final class SignInScreen {
                     break;
                 }
                 if (!model.loading) inlineAction("historyRefresh", R.string.auth_history_refresh, model::refreshHistory);
-                else if (model.historyOperation == SignInModel.HistoryOperation.REFRESH) progress(R.string.auth_history_refreshing);
+                else if (model.loading && model.historyOperation == SignInModel.HistoryOperation.REFRESH) progress(R.string.auth_history_refreshing);
                 if (!model.historyAppendFailed) historyStatus();
                 if (model.history.videos().isEmpty()) body(R.string.auth_history_empty);
                 else showHistoryResults();
@@ -182,6 +183,7 @@ final class SignInScreen {
                             model::loadOlderHistory);
                 }
                 if (model.history.limited()) body(R.string.auth_history_limit);
+                setHistoryActionsEnabled(!model.homeLoading);
             }
             case ERROR -> {
                 heading(R.string.auth_error_title);
@@ -192,6 +194,7 @@ final class SignInScreen {
                 error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                 int retryLabel = model.message == R.string.auth_expired ? R.string.auth_new_code : R.string.auth_retry;
                 action("retry", retryLabel, true, model::retry);
+                if (model.retry == SignInModel.Retry.HISTORY) setHistoryActionsEnabled(!model.homeLoading);
                 if (model.retry == SignInModel.Retry.SIGN_OUT) action("local", R.string.auth_local, false, local);
                 else if (model.retry != SignInModel.Retry.HISTORY) cancel();
             }
@@ -200,6 +203,57 @@ final class SignInScreen {
 
     private void historyStatus() {
         if (model.historyStatus != 0) body(model.historyStatus).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+
+    void setHistoryActionsEnabled(boolean enabled) {
+        for (String tag : new String[] {"historyRefresh", "historyMore", "retry"}) {
+            View action = content.findViewWithTag(tag);
+            if (action != null) action.setEnabled(enabled);
+        }
+    }
+
+    private void showSelectionSaveError() {
+        body(model.message).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        inlineAction("retry", R.string.auth_retry, model::retry);
+    }
+
+    private void showHome(IdentityHashMap<YouTubeAuth.HomeShelf, Integer> horizontalOffsets) {
+        if (model.hasSelectionSaveError()) {
+            showSelectionSaveError();
+            return;
+        }
+        if (!model.homeLoading && !model.loading && (model.homeLoaded || model.homeFailed)) {
+            inlineAction("homeRefresh", model.homeFailed && !model.homeLoaded ? R.string.auth_retry : R.string.auth_history_refresh,
+                    model::refreshHome);
+        }
+        if (model.homeFailed) body(R.string.home_load_failed).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        else if (model.homeLoaded && model.homeShelves.isEmpty() && !model.homeLoading) body(R.string.home_empty);
+
+        TextView error = body(R.string.auth_history_open_error);
+        error.setVisibility(View.GONE);
+        error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        for (var shelf : model.homeShelves) {
+            var title = text(shelf.title().isEmpty() ? context.getString(R.string.home_more_videos) : shelf.title(), 25, TEXT, true);
+            ViewCompat.setAccessibilityHeading(title, true);
+            Integer start = horizontalOffsets.get(shelf);
+            var horizontal = new HorizontalScrollView(context) {
+                private boolean restored;
+                @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                    super.onLayout(changed, left, top, right, bottom);
+                    if (!restored && start != null) scrollTo(start, 0);
+                    restored = true;
+                }
+            };
+            horizontal.setHorizontalScrollBarEnabled(false);
+            homeRows.put(shelf, horizontal);
+            var cards = new LinearLayout(context);
+            cards.setOrientation(LinearLayout.HORIZONTAL);
+            horizontal.addView(cards);
+            content.addView(horizontal, params(dp(12)));
+            for (var video : shelf.videos()) videoCard(cards, video, false, error);
+        }
+        if (model.homeLoading || model.loading) progress(R.string.home_loading);
+        else if (model.homeNext != null) inlineAction("homeMore", R.string.home_more_rows, model::moreHome);
     }
 
     private void showHistoryResults() {
@@ -258,9 +312,14 @@ final class SignInScreen {
         if (url == null) return;
         var card = new BrowseVideoCard(context, theme, thumbnails, video, compact);
         card.setTag((compact ? "historyVideo:" : "homeVideo:") + video.videoId());
-        parent.addView(card, params(dp(compact ? 4 : 16)));
+        var layout = params(dp(compact ? 4 : 12));
+        if (!compact) {
+            layout.width = dp(240);
+            layout.setMarginEnd(dp(12));
+        }
+        parent.addView(card, layout);
         card.setOnClickListener(v -> {
-            if (card.getParent() != parent || (parent != content && parent.getParent() != content) || !card.isShown()) return;
+            if (card.getParent() != parent || !card.isAttachedToWindow() || !card.isShown()) return;
             try {
                 launchBrowser.accept(url);
             } catch (ActivityNotFoundException | SecurityException ignored) {

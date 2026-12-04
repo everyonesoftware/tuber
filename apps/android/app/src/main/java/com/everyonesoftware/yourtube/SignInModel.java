@@ -5,6 +5,7 @@ import android.os.Looper;
 import androidx.lifecycle.ViewModel;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
@@ -15,7 +16,7 @@ import java.util.function.Consumer;
 /** Main-thread state, retained while Android recreates the activity. */
 public final class SignInModel extends ViewModel {
     enum Screen { RESTORE, WELCOME, REQUEST, CODE, BROWSER, APPROVAL, WAITING, ACCOUNTS, CHOOSE, HISTORY, ERROR }
-    enum Retry { BEGIN, RESTORE, ACCOUNTS, HISTORY, SIGN_OUT }
+    enum Retry { BEGIN, RESTORE, ACCOUNTS, HISTORY, HOME, SIGN_OUT }
     enum HistoryOperation { INITIAL, REFRESH, OLDER }
 
     // One ordered lane for credential operations, including when an activity is closed/reopened.
@@ -29,6 +30,7 @@ public final class SignInModel extends ViewModel {
     private boolean automaticApproval;
     private volatile long generation;
     private Runnable observer;
+    private Runnable homeObserver;
     private YouTubeAuth.Session session;
     private boolean saved;
     private boolean hasSelection;
@@ -48,16 +50,23 @@ public final class SignInModel extends ViewModel {
     boolean historyAppendFailed;
     String historyQuery = "";
     boolean loading;
+    List<YouTubeAuth.HomeShelf> homeShelves = Collections.emptyList();
+    String homeNext;
+    boolean homeLoaded;
+    boolean homeLoading;
+    boolean homeFailed;
+    private final HashSet<String> homePages = new HashSet<>();
 
-    void connect(YouTubeAuth provider, YouTubeLoginStore loginStore, Runnable redraw) {
+    void connect(YouTubeAuth provider, YouTubeLoginStore loginStore, Runnable redraw, Runnable redrawHome) {
         observer = redraw;
+        homeObserver = redrawHome;
         if (api != null) { redraw.run(); return; }
         api = provider;
         store = loginStore;
         restore();
     }
 
-    void detach() { observer = null; }
+    void detach() { observer = homeObserver = null; }
 
     boolean isSigningOut() { return clearing; }
 
@@ -176,7 +185,7 @@ public final class SignInModel extends ViewModel {
                 if (matches.length == 1) {
                     selected = matches[0];
                     hasSelection = true;
-                    loadHistory(false);
+                    show(Screen.HISTORY);
                     return;
                 }
             }
@@ -196,35 +205,52 @@ public final class SignInModel extends ViewModel {
     private void selectIdentity(YouTubeAuth.Identity identity) {
         selected = identity;
         hasSelection = true;
-        loadHistory(true);
+        persistSelection = true;
+        saveSelection();
+    }
+
+    private void saveSelection() {
+        loading = true;
+        withFeedSession(Retry.HISTORY, active -> {
+            loading = false;
+            show(Screen.HISTORY);
+        });
+        show(Screen.HISTORY);
     }
 
     void switchIdentity() {
         if (!canSwitchIdentity()) return;
         invalidate();
         clearHistory();
+        clearHome();
+        loading = false;
         historyQuery = "";
         show(Screen.CHOOSE);
     }
 
     boolean canSwitchIdentity() {
-        return identities.size() > 1 && !persistSelection && ((screen == Screen.HISTORY && (!loading || (history.videos() != null && !finishOnClose)))
+        return identities.size() > 1 && !persistSelection && !(homeLoading && finishOnClose)
+                && ((screen == Screen.HISTORY && (!loading || (history.videos() != null && !finishOnClose)))
                 || (screen == Screen.ERROR && retry == Retry.HISTORY));
     }
 
-    private void loadHistory(boolean persist) {
+    private void reloadHistory() {
         if (!hasSelection || selected == null || session == null) return;
         clearHistory();
-        persistSelection = persist;
         requestHistory(HistoryOperation.INITIAL);
     }
 
+    void ensureHistory() {
+        if (screen == Screen.HISTORY && selected != null && session != null && !loading && !homeLoading
+                && history.videos() == null) requestHistory(HistoryOperation.INITIAL);
+    }
+
     void refreshHistory() {
-        if (screen == Screen.HISTORY && !loading && history.videos() != null) requestHistory(HistoryOperation.REFRESH);
+        if (screen == Screen.HISTORY && !loading && !homeLoading && history.videos() != null) requestHistory(HistoryOperation.REFRESH);
     }
 
     void loadOlderHistory() {
-        if (screen == Screen.HISTORY && !loading && history.next() != null) requestHistory(HistoryOperation.OLDER);
+        if (screen == Screen.HISTORY && !loading && !homeLoading && history.next() != null) requestHistory(HistoryOperation.OLDER);
     }
 
     private void requestHistory(HistoryOperation operation) {
@@ -232,12 +258,18 @@ public final class SignInModel extends ViewModel {
         historyStatus = 0;
         historyAppendFailed = false;
         loading = true;
-        var snapshot = session;
         var cursor = operation == HistoryOperation.OLDER ? history.next() : null;
+        var identity = selected;
+        withFeedSession(Retry.HISTORY, active -> readHistory(active, identity, cursor));
+        show(Screen.HISTORY);
+    }
+
+    private void withFeedSession(Retry recovery, Consumer<YouTubeAuth.Session> ready) {
+        var snapshot = session;
+        var identity = selected;
         if (snapshot.expiresAtMs() <= System.currentTimeMillis() + 60_000) {
-            var identity = selected;
             boolean persist = persistSelection;
-            run(Retry.HISTORY, true, owner -> {
+            run(recovery, true, owner -> {
                 current(owner);
                 var active = api.refresh(snapshot.refreshToken());
                 boolean mustSave = persist || !snapshot.refreshToken().equals(active.refreshToken());
@@ -246,31 +278,67 @@ public final class SignInModel extends ViewModel {
             }, result -> {
                 session = result.session;
                 persistSelection = !result.stored;
-                if (persistSelection) error(Retry.HISTORY, R.string.auth_storage_error);
+                if (persistSelection) error(recovery, R.string.auth_storage_error);
                 else {
                     saved = true;
-                    readHistory(session, identity, cursor);
+                    ready.accept(session);
                 }
             });
-        } else saveAndReadHistory(cursor);
-        show(Screen.HISTORY);
-    }
-
-    private record Refreshed(YouTubeAuth.Session session, boolean stored) { }
-
-    private void saveAndReadHistory(String cursor) {
-        var identity = selected;
-        var active = session;
-        if (persistSelection) {
-            run(Retry.HISTORY, true, owner -> {
-                store.save(new YouTubeLoginStore.Saved(active.refreshToken(), true, identity.pageId()));
+        } else if (persistSelection) {
+            run(recovery, true, owner -> {
+                store.save(new YouTubeLoginStore.Saved(snapshot.refreshToken(), true, identity.pageId()));
                 return null;
             }, ignored -> {
                 saved = true;
                 persistSelection = false;
-                readHistory(active, identity, cursor);
+                ready.accept(snapshot);
             });
-        } else readHistory(active, identity, cursor);
+        } else ready.accept(snapshot);
+    }
+
+    private record Refreshed(YouTubeAuth.Session session, boolean stored) { }
+
+    void ensureHome() {
+        if (hasSelectionSaveError()) return;
+        if (!homeLoaded && !homeFailed) refreshHome();
+    }
+
+    boolean hasSelectionSaveError() {
+        return screen == Screen.ERROR && retry == Retry.HISTORY && persistSelection;
+    }
+
+    void refreshHome() { requestHome(null); }
+
+    void moreHome() { if (homeNext != null) requestHome(homeNext); }
+
+    private void requestHome(String cursor) {
+        if (selected == null || session == null || loading || homeLoading
+                || !(screen == Screen.HISTORY || screen == Screen.ERROR && retry == Retry.HISTORY)) return;
+        homeLoading = true;
+        homeFailed = false;
+        var identity = selected;
+        withFeedSession(Retry.HOME, active -> run(Retry.HOME, owner -> api.homePage(active, identity, cursor), page -> {
+            var shelves = new ArrayList<>(cursor == null ? Collections.<YouTubeAuth.HomeShelf>emptyList() : homeShelves);
+            if (cursor == null) homePages.clear();
+            else homePages.add(cursor);
+            for (var shelf : page.shelves()) {
+                if (shelves.size() >= 24) break;
+                shelves.add(shelf);
+            }
+            homeShelves = Collections.unmodifiableList(shelves);
+            homeNext = shelves.size() < 24 && homePages.size() < 8 && !homePages.contains(page.next()) ? page.next() : null;
+            homeLoaded = true;
+            homeLoading = false;
+            redrawHome();
+        }));
+        redrawHome();
+    }
+
+    private void clearHome() {
+        homeShelves = Collections.emptyList();
+        homeNext = null;
+        homePages.clear();
+        homeLoading = homeLoaded = homeFailed = false;
     }
 
     private void readHistory(YouTubeAuth.Session active, YouTubeAuth.Identity identity, String cursor) {
@@ -304,7 +372,7 @@ public final class SignInModel extends ViewModel {
     void cancel() {
         if (saved && screen == Screen.CHOOSE && hasSelection) {
             // The last confirmed identity was not changed by opening the chooser.
-            loadHistory(false);
+            show(Screen.HISTORY);
             return;
         }
         if (saved || screen == Screen.RESTORE || retry == Retry.RESTORE || retry == Retry.SIGN_OUT) {
@@ -329,12 +397,16 @@ public final class SignInModel extends ViewModel {
     }
 
     void retry() {
-        if (screen != Screen.ERROR) return;
+        if (screen != Screen.ERROR || homeLoading) return;
         switch (retry) {
             case BEGIN -> begin();
             case RESTORE -> restore();
             case ACCOUNTS -> listAccounts(restoreChoice);
-            case HISTORY -> loadHistory(persistSelection);
+            case HISTORY -> {
+                if (persistSelection) saveSelection();
+                else reloadHistory();
+            }
+            case HOME -> refreshHome();
             case SIGN_OUT -> signOut();
         }
     }
@@ -347,6 +419,7 @@ public final class SignInModel extends ViewModel {
         restoreChoice = null;
         pendingRestore = null;
         clearHistory();
+        clearHome();
         historyQuery = "";
         hasSelection = false;
         persistSelection = false;
@@ -395,6 +468,9 @@ public final class SignInModel extends ViewModel {
             signOut();
             return;
         }
+        if (recovery == Retry.HOME && problem == YouTubeAuth.Problem.AUTH_REQUIRED) {
+            session = new YouTubeAuth.Session(session.accessToken(), session.refreshToken(), 0);
+        }
         int text = switch (problem) {
             case EXPIRED -> R.string.auth_expired;
             case DECLINED -> R.string.auth_declined;
@@ -424,6 +500,14 @@ public final class SignInModel extends ViewModel {
     }
 
     private void error(Retry recovery, int text, YouTubeAuth.ApprovalDiagnostic diagnostic) {
+        if (recovery == Retry.HOME) {
+            pending = null;
+            finishOnClose = false;
+            homeLoading = false;
+            homeFailed = true;
+            redrawHome();
+            return;
+        }
         if (recovery == Retry.HISTORY && history.videos() != null) {
             loading = false;
             pending = null;
@@ -453,11 +537,14 @@ public final class SignInModel extends ViewModel {
                 message = 0;
             }
         }
-        if (observer != null) observer.run();
+        redraw();
     }
 
+    private void redraw() { if (observer != null) observer.run(); }
+    private void redrawHome() { if (homeObserver != null) homeObserver.run(); }
+
     @Override protected void onCleared() {
-        observer = null;
+        detach();
         // Close drops UI results, not an ordered credential mutation. Explicit sign-out still
         // cancels the current operation and queues its clear after any already-running save.
         if (finishOnClose) {

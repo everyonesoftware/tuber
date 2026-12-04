@@ -63,7 +63,6 @@ public final class MainActivity extends ComponentActivity {
     private ViewGroup destinations;
     private PhoneTabs tabs;
     private PhoneTabs.Page page = PhoneTabs.Page.Home;
-    private boolean firstLoginInProgress;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -74,7 +73,6 @@ public final class MainActivity extends ComponentActivity {
         if (savedInstanceState != null) {
             try { page = PhoneTabs.Page.valueOf(savedInstanceState.getString("tab", PhoneTabs.Page.Home.name())); }
             catch (IllegalArgumentException ignored) { page = PhoneTabs.Page.Home; }
-            firstLoginInProgress = savedInstanceState.getBoolean("firstLoginInProgress");
         }
         View root = findViewById(R.id.root);
         theme = new PhoneTheme(this);
@@ -155,7 +153,7 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         signIn.connect(authForTest != null ? authForTest : new TvYouTubeAuth(),
-                new YouTubeLoginStore(getApplicationContext()), this::renderDestination);
+                new YouTubeLoginStore(getApplicationContext()), this::renderDestination, this::renderHomeChange);
     }
 
     private void playerAction(int id, Runnable action) {
@@ -273,17 +271,19 @@ public final class MainActivity extends ComponentActivity {
             browserReturnArmed = false;
             browserFocusLost = false;
         }
-        switch (signIn.screen) {
-            case REQUEST -> firstLoginInProgress = true;
-            case WELCOME, RESTORE -> firstLoginInProgress = false;
-            case HISTORY -> {
-                if (firstLoginInProgress) page = PhoneTabs.Page.History;
-                firstLoginInProgress = false;
-            }
-            default -> { }
-        }
+        if (signIn.screen == SignInModel.Screen.REQUEST) page = PhoneTabs.Page.Home;
         accountScreen.render(page);
         renderChrome();
+        if (page == PhoneTabs.Page.Home) signIn.ensureHome();
+        if (page == PhoneTabs.Page.History) signIn.ensureHistory();
+    }
+
+    private void renderHomeChange() {
+        if (page == PhoneTabs.Page.Home || page == PhoneTabs.Page.You) renderDestination();
+        else if (page == PhoneTabs.Page.History) {
+            accountScreen.setHistoryActionsEnabled(!signIn.homeLoading);
+            signIn.ensureHistory();
+        }
     }
 
     private boolean isBrowsing() {
@@ -357,7 +357,6 @@ public final class MainActivity extends ComponentActivity {
         outState.putBoolean("local", local);
         outState.putBoolean("settingsOpen", settings.isShown());
         outState.putString("tab", page.name());
-        outState.putBoolean("firstLoginInProgress", firstLoginInProgress);
     }
 
     @Override protected void onDestroy() {
