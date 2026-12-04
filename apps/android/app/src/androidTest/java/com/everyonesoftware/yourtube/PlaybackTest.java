@@ -36,7 +36,107 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class PlaybackTest {
-    @Test public void touchOverlayFullscreenKeepsPlayerAndCloseReleasesIt() {
+    @Test public void portraitTransportStaysBelowTheActualVideoSurface() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> activity.openSource(fixture(), false));
+            await(scenario, player -> player.getPlaybackState() == Player.STATE_READY, "portrait controls ready");
+            scenario.onActivity(activity -> {
+                Rect picture = new Rect();
+                assertTrue(stage(activity).getGlobalVisibleRect(picture));
+                View root = activity.findViewById(R.id.root);
+                for (String tag : new String[]{"playerPlay", "playerRewind", "playerForward", "playbackProgress", "playerAction:fullscreen"}) {
+                    Rect button = new Rect();
+                    assertTrue(tag, control(root, tag).getGlobalVisibleRect(button));
+                    assertTrue(tag + " must not cover portrait video", button.top >= picture.bottom);
+                }
+                assertFalse(stage(activity).isClickable());
+                assertFalse(control(root, "currentChapter").isShown());
+            });
+        }
+    }
+
+    @Test public void portraitChapterPanelKeepsPlayingAndSeeksTheSamePlayer() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Player[] owned = {null};
+            Rect video = new Rect();
+            scenario.onActivity(activity -> activity.openSource(fixture(), true, java.util.Arrays.asList(
+                    new VideoChapters.Chapter(0, "Trailhead"), new VideoChapters.Chapter(6, "Ridgeline"),
+                    new VideoChapters.Chapter(12, "Summit"))));
+            await(scenario, p -> p.isPlaying() && p.getCurrentPosition() > 300, "chapter fixture playing");
+            scenario.onActivity(activity -> {
+                owned[0] = stage(activity).getPlayer();
+                assertTrue(stage(activity).getGlobalVisibleRect(video));
+                assertEquals("Chapters: Trailhead", control(activity.findViewById(R.id.root), "currentChapter").getContentDescription());
+            });
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "currentChapter"), .5f, .5f);
+            AtomicLong before = new AtomicLong();
+            scenario.onActivity(activity -> {
+                Rect picture = new Rect(), list = new Rect();
+                assertTrue(stage(activity).getGlobalVisibleRect(picture));
+                assertEquals(video, picture);
+                assertTrue(control(activity.findViewById(R.id.root), "chapterPanel").getGlobalVisibleRect(list));
+                assertTrue(list.top >= picture.bottom);
+                before.set(owned[0].getCurrentPosition());
+            });
+            await(scenario, p -> p == owned[0] && p.isPlaying() && p.getCurrentPosition() > before.get() + 350, "chapter list doesn't pause playback");
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "chapterRow:1"), .5f, .5f);
+            await(scenario, p -> p == owned[0] && p.isPlaying() && p.getCurrentPosition() >= 6150, "chapter seek continues playback");
+            scenario.onActivity(activity -> {
+                View root = activity.findViewById(R.id.root);
+                assertTrue(control(root, "chapterPanel").isShown());
+                assertTrue(control(root, "chapterRow:1").isSelected());
+                assertEquals("Chapters: Ridgeline", control(root, "currentChapter").getContentDescription());
+            });
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            scenario.onActivity(activity -> {
+                assertFalse(control(activity.findViewById(R.id.root), "chapterPanel").isShown());
+                assertSame(owned[0], stage(activity).getPlayer());
+            });
+        }
+    }
+
+    @Test public void chapterRowsRemainReachableInAShortWindow() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                View host = activity.findViewById(R.id.screen_host);
+                var size = (android.widget.LinearLayout.LayoutParams) host.getLayoutParams();
+                size.height = PhoneTheme.dp(host, 225);
+                size.weight = 0;
+                host.setLayoutParams(size);
+                activity.openSource(fixture(), false, java.util.Arrays.asList(new VideoChapters.Chapter(0, "Start"),
+                        new VideoChapters.Chapter(5, "Middle"), new VideoChapters.Chapter(10, "End")));
+            });
+            await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "short window chapter fixture");
+            scenario.onActivity(activity -> assertTrue(control(activity.findViewById(R.id.root), "currentChapter").performClick()));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(activity -> {
+                View root = activity.findViewById(R.id.root);
+                View scroll = control(root, "chapterScroll");
+                assertTrue("chapter viewport must hold a row", scroll.getHeight() >= PhoneTheme.dp(scroll, 52));
+                View player = activity.findViewById(R.id.local_player);
+                assertTrue("short player can scroll to the chapter list", player.canScrollVertically(1));
+                player.scrollTo(0, 5000);
+                scroll.scrollTo(0, 5000);
+                View end = control(root, "chapterRow:2");
+                assertTrue(end.getGlobalVisibleRect(new Rect()));
+                assertTrue(end.performClick());
+            });
+            await(scenario, p -> Math.abs(p.getCurrentPosition() - 10_000) < 250 && !p.getPlayWhenReady(), "short-window seek stays paused");
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "closeChapters"), .5f, .5f);
+            scenario.onActivity(activity -> {
+                assertEquals("Dismissing Chapters returns to the picture", 0, activity.findViewById(R.id.local_player).getScrollY());
+                assertTrue(stage(activity).getGlobalVisibleRect(new Rect()));
+                activity.findViewById(R.id.local_player).scrollTo(0, 5000);
+                assertTrue(activity.findViewById(R.id.local_player).getScrollY() > 0);
+                activity.openSource(fixture(), false);
+            });
+            await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "replacement in short window");
+            scenario.onActivity(activity -> assertEquals("New media starts at the picture", 0,
+                    activity.findViewById(R.id.local_player).getScrollY()));
+        }
+    }
+
+    @Test public void windowsStyleFullscreenKeepsPlayerAndCloseReleasesIt() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             MainActivity[] original = {null};
             Player[] attached = {null};
@@ -48,7 +148,6 @@ public final class PlaybackTest {
                 attached[0] = stage(activity).getPlayer();
                 assertTrue(control(root, "playbackProgress").isShown());
                 assertTrue(control(root, "playerPlay").isShown());
-                verifyActionRow(activity);
                 attached[0].seekTo(8000);
             });
             await(scenario, player -> player.getPlaybackState() == Player.STATE_READY
@@ -62,6 +161,13 @@ public final class PlaybackTest {
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
                 verifyActionRow(activity);
+                Rect playback = new Rect(), menu = new Rect(), volume = new Rect(), close = new Rect();
+                assertTrue(control(root, "playerPlay").getGlobalVisibleRect(playback));
+                assertTrue(control(root, "playerVolume").getGlobalVisibleRect(volume));
+                assertTrue(control(root, "playbackProgress").getGlobalVisibleRect(menu));
+                assertTrue(control(root, "closePlayer").getGlobalVisibleRect(close));
+                assertTrue(playback.left < volume.left && playback.top == volume.top);
+                assertTrue(menu.top == close.top && menu.left < close.left && close.top < playback.top);
                 assertSame(original[0], activity);
                 assertSame(attached[0], stage(activity).getPlayer());
                 assertTrue(control(root, "playerAction:fullscreen").performClick());
@@ -79,7 +185,7 @@ public final class PlaybackTest {
             awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
             scenario.onActivity(activity -> control(activity.findViewById(R.id.root), "playerPlay").performClick());
             await(scenario, player -> player == attached[0] && player.isPlaying() && player.getCurrentPosition() > 8300,
-                    "center play resumes same fullscreen player");
+                    "dock play resumes same fullscreen player");
             tapView(scenario, activity -> stage(activity), .10f, .40f);
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
@@ -107,8 +213,11 @@ public final class PlaybackTest {
             assertTrue("A local file never contacts YouTube", sheet.findAccessibilityNodeInfosByText("Find video streams").isEmpty());
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             instrumentation.waitForIdleSync();
-            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerAction:speed"), .5f, .5f);
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerMore"), .5f, .5f);
             instrumentation.waitForIdleSync();
+            var options = awaitWindow(ui, "Playback speed").findAccessibilityNodeInfosByText("Playback speed");
+            assertEquals(1, options.size());
+            assertTrue(options.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK));
             var menu = awaitWindow(ui, "1.5×");
             var choices = menu.findAccessibilityNodeInfosByText("1.5×");
             assertEquals(1, choices.size());
@@ -216,9 +325,10 @@ public final class PlaybackTest {
                 assertNotNull(minimize);
                 assertTrue(minimize.performClick());
                 assertFalse(stage(activity).isShown());
-                for (String tab : new String[]{"Home", "Subscriptions", "History", "You"}) {
+                for (String tab : new String[]{"Home", "Subscriptions", "History"}) {
                     assertTrue("Missing bottom tab: " + tab, root.findViewWithTag("tab:" + tab).isShown());
                 }
+                assertNull(root.findViewWithTag("tab:You"));
                 View history = root.findViewWithTag("tab:History");
                 assertTrue(history.isShown());
                 assertTrue(history.performClick());

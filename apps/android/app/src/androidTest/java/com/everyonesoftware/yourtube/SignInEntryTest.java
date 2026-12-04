@@ -14,11 +14,13 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public final class SignInEntryTest {
-    @Test public void historyIsAnAlwaysReachableBottomDestination() {
+    @Test public void browsingOffersThreeTabsAndSettingsFromHistory() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(android.R.id.content);
-                for (String name : new String[]{"Home", "Subscriptions", "History", "You"}) {
+                assertEquals(3, ((android.view.ViewGroup) root.findViewById(R.id.phone_tabs)).getChildCount());
+                assertNull(root.findViewWithTag("tab:You"));
+                for (String name : new String[]{"Home", "Subscriptions", "History"}) {
                     View tab = root.findViewWithTag("tab:" + name);
                     assertNotNull("Missing bottom tab: " + name, tab);
                     assertTrue(tab.isShown());
@@ -27,8 +29,12 @@ public final class SignInEntryTest {
                 assertTrue(history.performClick());
                 assertTrue(history.isSelected());
                 assertFalse(root.findViewWithTag("tab:Home").isSelected());
-                assertTrue(root.findViewWithTag("tab:You").performClick());
-                assertFalse(history.isSelected());
+                View settings = root.findViewWithTag("settings");
+                assertTrue(settings.isShown());
+                assertEquals(activity.getString(R.string.settings), settings.getContentDescription());
+                assertTrue(settings.performClick());
+                assertFalse(history.isShown());
+                assertTrue(visible(root, "Appearance theme"));
             });
         }
     }

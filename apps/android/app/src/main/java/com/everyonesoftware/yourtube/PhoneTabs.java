@@ -15,13 +15,12 @@ import androidx.core.graphics.PathParser;
 import java.util.EnumMap;
 import java.util.function.Consumer;
 
-/** Four native, equally sized phone destinations with a selected indicator and text label. */
+/** Three native, equally sized browsing destinations with a selected indicator and text label. */
 final class PhoneTabs {
     enum Page {
         Home(R.string.nav_home, "M3 10 L12 3 L21 10 V21 H15 V15 H9 V21 H3 Z"),
         Subscriptions(R.string.nav_subscriptions, "M6 6 H18 M9 3 H15 M3 9 H21 V21 H3 Z M10 12 L15 15 L10 18 Z"),
-        History(R.string.auth_history, "M3 12 A9 9 0 1 1 5 18 M3 5 V12 H10 M12 7 V12 L15 14"),
-        You(R.string.nav_you, "M16 8 A4 4 0 1 1 8 8 A4 4 0 1 1 16 8 M4 21 V19 C4 13 20 13 20 19 V21");
+        History(R.string.auth_history, "M3 12 A9 9 0 1 1 5 18 M3 5 V12 H10 M12 7 V12 L15 14");
 
         final int label;
         final String path;
@@ -47,7 +46,7 @@ final class PhoneTabs {
             tab.setTag("tab:" + page.name());
             tab.setOrientation(LinearLayout.VERTICAL);
             tab.setGravity(Gravity.CENTER);
-            tab.setMinimumHeight(dp(64));
+            tab.setMinimumHeight(dp(56));
             tab.setPadding(dp(1), dp(5), dp(1), dp(5));
             tab.setContentDescription(context.getString(page.label));
             tab.setFocusable(true);
@@ -58,7 +57,7 @@ final class PhoneTabs {
             }
             Glyph glyph = new Glyph(context, PathParser.createPathFromPathData(page.path), tab);
             glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            tab.addView(glyph, new LinearLayout.LayoutParams(dp(56), dp(29)));
+            tab.addView(glyph, new LinearLayout.LayoutParams(dp(46), dp(27)));
             TextView label = new TextView(context);
             label.setText(page.label);
             label.setTextSize(11);
@@ -103,7 +102,7 @@ final class PhoneTabs {
                 paint.setStyle(Paint.Style.FILL);
                 canvas.drawRoundRect(0, 0, getWidth(), getHeight(), getHeight() / 2f, getHeight() / 2f, paint);
             }
-            float size = dp(22);
+            float size = dp(20);
             canvas.save();
             canvas.translate((getWidth() - size) / 2, (getHeight() - size) / 2);
             canvas.scale(size / 24, size / 24);

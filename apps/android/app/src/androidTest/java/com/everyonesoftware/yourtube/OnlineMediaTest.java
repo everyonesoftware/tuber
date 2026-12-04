@@ -44,6 +44,40 @@ public final class OnlineMediaTest {
         assertFalse(result.contains("expire"));
     }
 
+    @Test public void publishesChaptersOnlyFromTheResolvedPlayersOwnDescription() throws Exception {
+        var http = new OkHttpClient.Builder().addInterceptor(chain -> {
+            throw new AssertionError("Chapter discovery must not request anything");
+        }).build();
+        var attempt = new PublicVideoSource.Attempt();
+        var player = player(ID, 4096, 4096);
+        String description = "0:00 Intro\n0:10 Middle\n0:20 End";
+        var details = player.getJSONObject("videoDetails").put("lengthSeconds", "30")
+                .put("shortDescription", description);
+        assertTrue(attempt.chapters().isEmpty());
+        assertThrows(IOException.class, () -> PublicVideoSource.assemble("01234567890", player, attempt, http));
+        assertTrue(attempt.chapters().isEmpty());
+
+        assertNotNull(PublicVideoSource.assemble(ID, player, attempt, http));
+        assertEquals(Arrays.asList(new VideoChapters.Chapter(0, "Intro"),
+                new VideoChapters.Chapter(10, "Middle"), new VideoChapters.Chapter(20, "End")), attempt.chapters());
+        assertThrows(UnsupportedOperationException.class, () -> attempt.chapters().clear());
+
+        // A top-level decoy and an optional field of the wrong type have no effect on playable media.
+        player.put("shortDescription", description);
+        details.put("shortDescription", new JSONArray().put(description));
+        var replacement = new PublicVideoSource.Attempt();
+        assertNotNull(PublicVideoSource.assemble(ID, player, replacement, http));
+        assertTrue(replacement.chapters().isEmpty());
+        assertThrows(IOException.class, () -> PublicVideoSource.assemble(ID, player, attempt, http));
+        assertEquals(3, attempt.chapters().size());
+
+        attempt.cancel();
+        assertTrue(attempt.chapters().isEmpty());
+        details.put("shortDescription", description);
+        assertThrows(IOException.class, () -> PublicVideoSource.assemble(ID, player, attempt, http));
+        assertTrue(attempt.chapters().isEmpty());
+    }
+
     @Test public void invalidRequestsNeverReachTransportAndBadRepliesNeverSupplyBytes() throws Exception {
         var catalog = PublicVideoSource.catalog(ID, player(ID, 4096, 4096));
         var requests = new AtomicInteger();

@@ -3,12 +3,15 @@ package com.everyonesoftware.yourtube;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
+
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -17,10 +20,13 @@ import android.view.accessibility.AccessibilityManager;
 import androidx.media3.common.C;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.ui.DefaultTimeBar;
 import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.TimeBar;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.function.Consumer;
 
 /** Owns the touch chrome, not the media surface or playback lifetime. */
 @UnstableApi
@@ -45,14 +51,19 @@ public final class PlayerOverlay extends FrameLayout {
     private static final int PLAY = androidx.media3.ui.R.drawable.exo_icon_play;
     private static final int PAUSE = androidx.media3.ui.R.drawable.exo_icon_pause;
     private static final Action[] ACTIONS = Action.values();
-    private final LinearLayout center, dock, corner, primary, row, buttons, first, second;
-    private final ImageButton play, rewind, forward, progress, close, fullscreen, volume;
+    private final LinearLayout center, dock, corner, primary, row, buttons, first, second, portraitTransport;
+    private final ImageButton play, rewind, forward, progress, close, fullscreen, volume, more;
     private final ImageButton[] actionButtons = new ImageButton[ACTIONS.length];
-    private final DefaultTimeBar seek;
+    private final ChapterTimeBar seek;
     private final TextView time;
+    private final Button chapter;
     private final int target;
     private PlayerView stage;
     private Player player, scrubOwner;
+    private PhoneTheme theme;
+    private List<VideoChapters.Chapter> chapters = Collections.emptyList();
+    private VideoChapters.Chapter currentChapter;
+    private Consumer<VideoChapters.Chapter> chapterChanged;
     private boolean shown = true, full, active, playable, failed;
     private final Runnable hide = () -> {
         var accessibility = getContext().getSystemService(AccessibilityManager.class);
@@ -69,16 +80,8 @@ public final class PlayerOverlay extends FrameLayout {
         rewind = button(R.drawable.player_rewind, R.string.player_rewind, "playerRewind", true);
         play = button(PLAY, R.string.nav_play, "playerPlay", true);
         forward = button(R.drawable.player_forward, R.string.player_forward, "playerForward", true);
-        center.addView(rewind, new LinearLayout.LayoutParams(target, target));
-        var playSize = new LinearLayout.LayoutParams(dp(58), dp(58));
-        playSize.setMargins(dp(8), 0, dp(8), 0);
-        center.addView(play, playSize);
-        center.addView(forward, new LinearLayout.LayoutParams(target, target));
-        addView(center, new LayoutParams(-2, -2, Gravity.CENTER));
-
         dock = layout(true, Gravity.END);
-        dock.setBackgroundColor(Color.BLACK);
-        seek = new DefaultTimeBar(context);
+        seek = new ChapterTimeBar(context);
         seek.setId(androidx.media3.ui.R.id.exo_progress);
         seek.setContentDescription(context.getString(R.string.player_seek));
         seek.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -93,18 +96,25 @@ public final class PlayerOverlay extends FrameLayout {
         time.setTextColor(Color.WHITE);
         time.setTextSize(12);
         time.setMaxLines(1);
-        time.setPadding(dp(10), 0, 0, 0);
-        primary.addView(time, new LinearLayout.LayoutParams(0, -2, 1));
+        time.setPadding(dp(4), 0, dp(4), 0);
+        chapter = new Button(context);
+        chapter.setTag("currentChapter");
+        chapter.setAllCaps(false);
+        chapter.setTextSize(12);
+        chapter.setSingleLine(true);
+        chapter.setEllipsize(TextUtils.TruncateAt.END);
+        chapter.setPadding(dp(6), 0, dp(6), 0);
+        chapter.setMinimumWidth(0);
+        chapter.setMinWidth(0);
         volume = button(R.drawable.player_volume, R.string.player_volume, "playerVolume", false);
-        primary.addView(volume, new LinearLayout.LayoutParams(target, target));
-
-        row.addView(primary, new LinearLayout.LayoutParams(0, target, 1));
+        more = button(R.drawable.player_more, R.string.player_more, "playerMore", false);
+        portraitTransport = layout(false, Gravity.CENTER_VERTICAL);
+        dock.addView(portraitTransport, new LinearLayout.LayoutParams(-1, -2));
         buttons = layout(true, Gravity.END);
         first = layout(false, Gravity.END);
         second = layout(false, Gravity.END);
         buttons.addView(first, new LinearLayout.LayoutParams(-2, -2));
         buttons.addView(second, new LinearLayout.LayoutParams(-2, -2));
-        dock.addView(buttons, new LinearLayout.LayoutParams(-2, -2));
         for (Action action : ACTIONS) actionButtons[action.ordinal()] = button(action.icon, action.label,
                 "playerAction:" + action.key, false);
         fullscreen = actionButtons[Action.FULLSCREEN.ordinal()];
@@ -114,26 +124,24 @@ public final class PlayerOverlay extends FrameLayout {
         corner.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         progress = button(R.drawable.player_menu, R.string.playback_progress_title, "playbackProgress", true);
         close = button(R.drawable.player_close, R.string.nav_close_player, "closePlayer", true);
-        corner.addView(progress, new LinearLayout.LayoutParams(target, target));
-        corner.addView(close, new LinearLayout.LayoutParams(target, target));
         addView(corner, new LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT));
+        arrange(false);
         paintVisibility();
     }
 
     void bind(PlayerView stage, PhoneTheme theme, View.OnClickListener openProgress, Runnable closePlayer,
-              Runnable togglePlay, Actions actions, Runnable openVolume) {
+              Runnable togglePlay, Actions actions, Runnable openVolume, View.OnClickListener openMore,
+              Runnable toggleChapters, Consumer<VideoChapters.Chapter> chapterChanged) {
         this.stage = stage;
+        this.theme = theme;
+        this.chapterChanged = chapterChanged;
         // XML inflation appends the video; move the existing chrome above it once.
-        bringChildToFront(center);
         bringChildToFront(dock);
         bringChildToFront(corner);
-        stage.setOnClickListener(v -> { if (active) setControls(!shown); });
-        theme.bind(seek, p -> {
-            seek.setPlayedColor(p.accent);
-            seek.setScrubberColor(p.accent);
-            seek.setBufferedColor(0xff998b96);
-            seek.setUnplayedColor(0xff665c65);
-        });
+        stage.setOnClickListener(v -> { if (active && full) setControls(!shown); });
+        theme.bind(this, p -> paintPalette());
+        chapter.setOnClickListener(v -> toggleChapters.run());
+        more.setOnClickListener(openMore);
         progress.setOnClickListener(v -> { removeCallbacks(hide); openProgress.onClick(v); });
         close.setOnClickListener(v -> closePlayer.run());
         play.setOnClickListener(v -> { togglePlay.run(); armHide(); });
@@ -148,17 +156,35 @@ public final class PlayerOverlay extends FrameLayout {
             @Override public void onScrubStart(TimeBar bar, long position) {
                 scrubOwner = player;
                 removeCallbacks(hide);
+                onScrubMove(bar, position);
+            }
+            @Override public void onScrubMove(TimeBar bar, long position) {
+                seek.preview(position);
                 paintTime(position, duration());
             }
-            @Override public void onScrubMove(TimeBar bar, long position) { paintTime(position, duration()); }
             @Override public void onScrubStop(TimeBar bar, long position, boolean canceled) {
                 Player scrubbing = scrubOwner;
                 scrubOwner = null;
+                seek.preview(null);
                 if (!canceled && scrubbing != null && scrubbing == player && playable) player.seekTo(position);
                 updateTime();
                 armHide();
             }
         });
+    }
+
+    private void paintPalette() {
+        if (theme == null) return;
+        var p = theme.current();
+        seek.palette(p.accent, full ? 0xff807781 : p.border);
+        time.setTextColor(full ? Color.WHITE : p.muted);
+        PhoneTheme.styleAction(chapter, p, false);
+        play.setImageTintList(ColorStateList.valueOf(full ? Color.WHITE : p.background));
+        play.setBackground(full ? ripple(false) : PhoneTheme.actionBackground(play, p, true, false));
+        for (ImageButton button : new ImageButton[]{rewind, forward, more, progress, close, fullscreen}) {
+            button.setImageTintList(ColorStateList.valueOf(full ? Color.WHITE : p.text));
+            button.setBackground(ripple(full && (button == progress || button == close)));
+        }
     }
 
     private LinearLayout layout(boolean vertical, int gravity) {
@@ -176,6 +202,14 @@ public final class PlayerOverlay extends FrameLayout {
         view.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         int inset = dp(round ? 12 : 14);
         view.setPadding(inset, inset, inset, inset);
+        view.setBackground(ripple(round));
+        describe(view, label);
+        view.setTag(tag);
+        view.setFocusable(true);
+        return view;
+    }
+
+    private static RippleDrawable ripple(boolean round) {
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(Color.WHITE);
         mask.setShape(round ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
@@ -185,11 +219,7 @@ public final class PlayerOverlay extends FrameLayout {
             fill.setShape(GradientDrawable.OVAL);
             fill.setColor(0xcf0d0a0d);
         }
-        view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x50ffffff), fill, mask));
-        describe(view, label);
-        view.setTag(tag);
-        view.setFocusable(true);
-        return view;
+        return new RippleDrawable(ColorStateList.valueOf(0x50ffffff), fill, mask);
     }
 
     private void describe(View view, int label) {
@@ -200,7 +230,7 @@ public final class PlayerOverlay extends FrameLayout {
 
     void setSession(Player player, boolean active, boolean full, boolean failed) {
         boolean replaced = this.player != player || this.active != active || this.full != full;
-        if (replaced) { scrubOwner = null; shown = true; playable = false; }
+        if (replaced) { scrubOwner = null; seek.preview(null); shown = true; playable = false; }
         this.player = player;
         this.active = active;
         if (this.failed != failed) requestLayout();
@@ -213,12 +243,69 @@ public final class PlayerOverlay extends FrameLayout {
             setLayoutParams(size);
             fullscreen.setImageResource(full ? R.drawable.player_exit_fullscreen : R.drawable.player_fullscreen);
             describe(fullscreen, full ? R.string.player_exit_fullscreen : R.string.player_fullscreen);
-            dock.setBackground(full ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x41000000, 0xe6000000}) : new ColorDrawable(Color.BLACK));
-            requestLayout();
+            arrange(full);
+            paintPalette();
         }
         refresh();
         if (replaced) armHide();
+    }
+
+    void setChapters(List<VideoChapters.Chapter> next) {
+        if (chapters.equals(next)) return;
+        chapters = next;
+        seek.chapters(next);
+        currentChapter = null;
+        updateTime();
+        paintVisibility();
+    }
+
+    boolean canChooseChapter() {
+        return active && playable && !full && !failed && !chapters.isEmpty() && seek.isEnabled()
+                && chapters.get(chapters.size() - 1).startMs() < duration();
+    }
+
+    void focusChapter() { if (canChooseChapter() && !isInTouchMode()) chapter.requestFocus(); }
+
+    void setChaptersExpanded(boolean expanded) { chapter.setSelected(expanded); }
+
+    private static void place(LinearLayout parent, View child, int width, int height, float weight) {
+        if (child.getParent() instanceof ViewGroup old) old.removeView(child);
+        parent.addView(child, new LinearLayout.LayoutParams(width, height, weight));
+    }
+
+    private void arrange(boolean wide) {
+        primary.removeAllViews();
+        row.removeAllViews();
+        portraitTransport.removeAllViews();
+        center.removeAllViews();
+        corner.removeAllViews();
+        first.removeAllViews();
+        second.removeAllViews();
+        if (buttons.getParent() instanceof ViewGroup parent) parent.removeView(buttons);
+        columns = compact = 0;
+        portraitTransport.setVisibility(wide ? GONE : VISIBLE);
+        row.addView(primary, new LinearLayout.LayoutParams(0, target, 1));
+        if (wide) {
+            place(primary, play, target, target, 0);
+            place(primary, volume, target, target, 0);
+            place(primary, time, 0, -2, 1);
+            place(corner, progress, target, target, 0);
+            place(corner, close, target, target, 0);
+            dock.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x18000000, 0xfa000000}));
+            dock.addView(buttons, new LinearLayout.LayoutParams(-2, -2));
+        } else {
+            place(primary, time, -2, -2, 0);
+            place(primary, chapter, 0, target, 1);
+            place(primary, more, target, target, 0);
+            place(primary, fullscreen, target, target, 0);
+            place(portraitTransport, progress, target, target, 0);
+            place(center, rewind, target, target, 0);
+            place(center, play, dp(54), target, 0);
+            place(center, forward, target, target, 0);
+            place(portraitTransport, center, 0, target, 1);
+            place(portraitTransport, close, target, target, 0);
+            dock.setBackground(null);
+        }
     }
 
     void refresh() {
@@ -252,19 +339,22 @@ public final class PlayerOverlay extends FrameLayout {
 
     private void paintVisibility() {
         if (stage != null) {
-            stage.setClickable(active);
-            stage.setContentDescription(active ? getContext().getString(R.string.player_toggle_controls) : null);
+            stage.setClickable(active && full);
+            stage.setContentDescription(active && full ? getContext().getString(R.string.player_toggle_controls) : null);
         }
-        center.setVisibility(active && playable && shown ? VISIBLE : INVISIBLE);
-        dock.setVisibility(active && playable && shown ? VISIBLE : INVISIBLE);
-        corner.setVisibility(active ? VISIBLE : INVISIBLE);
+        center.setVisibility(active && playable ? VISIBLE : INVISIBLE);
+        dock.setVisibility(active && (!full || playable && shown) ? VISIBLE : INVISIBLE);
+        corner.setVisibility(full && active ? VISIBLE : GONE);
         progress.setVisibility(full && !shown ? INVISIBLE : VISIBLE);
+        seek.setVisibility(playable ? VISIBLE : GONE);
+        row.setVisibility(playable ? VISIBLE : GONE);
+        chapter.setVisibility(canChooseChapter() ? VISIBLE : INVISIBLE);
     }
 
     private long duration() { return player == null ? C.TIME_UNSET : player.getDuration(); }
     private void updateTime() {
         removeCallbacks(tick);
-        if (!active || !playable || !shown || player == null) return;
+        if (!active || !playable || full && !shown || player == null) return;
         long duration = duration();
         seek.setDuration(duration);
         if (scrubOwner == null) {
@@ -272,8 +362,18 @@ public final class PlayerOverlay extends FrameLayout {
             seek.setPosition(position);
             seek.setBufferedPosition(player.getBufferedPosition());
             paintTime(position, duration);
+            updateChapter(position, duration);
         }
         if (player.isPlaying()) postDelayed(tick, 250);
+    }
+
+    private void updateChapter(long position, long duration) {
+        var next = VideoChapters.at(chapters, Math.min(position, duration) / 1000d);
+        if (Objects.equals(currentChapter, next)) return;
+        currentChapter = next;
+        chapter.setText(next == null ? null : next.title() + "  ›");
+        chapter.setContentDescription(next == null ? null : getContext().getString(R.string.player_chapter_action, next.title()));
+        if (chapterChanged != null) chapterChanged.accept(next);
     }
 
     private void paintTime(long position, long duration) {
@@ -281,7 +381,7 @@ public final class PlayerOverlay extends FrameLayout {
         if (!value.contentEquals(time.getText())) time.setText(value);
     }
 
-    private static String format(long ms) {
+    static String format(long ms) {
         if (ms == C.TIME_UNSET) return "–:––";
         long seconds = ms / 1000;
         return seconds >= 3600 ? String.format(Locale.getDefault(), "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
@@ -312,12 +412,12 @@ public final class PlayerOverlay extends FrameLayout {
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
-        fitDock(width);
+        if (full) fitDock(width);
         if (!full && stage != null) {
             dock.measure(widthSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-            int below = playable ? dock.getMeasuredHeight() : 0;
+            int below = dock.getMeasuredHeight();
             boolean shortWindow = getResources().getConfiguration().screenHeightDp < 420;
-            int picture = Math.min(width * 9 / 16, dp(shortWindow && failed ? 48 : shortWindow ? 160 : 480));
+            int picture = Math.min(width * 9 / 16, dp(shortWindow && failed ? 48 : shortWindow ? 112 : 320));
             super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(picture + below, MeasureSpec.EXACTLY));
             stage.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(picture, MeasureSpec.EXACTLY));
@@ -333,9 +433,6 @@ public final class PlayerOverlay extends FrameLayout {
         if (active) {
             int picture = stage.getMeasuredHeight();
             stage.layout(0, 0, width, picture);
-            int centerLeft = (width - center.getMeasuredWidth()) / 2;
-            int centerTop = Math.max(0, (picture - center.getMeasuredHeight()) / 2);
-            center.layout(centerLeft, centerTop, centerLeft + center.getMeasuredWidth(), centerTop + center.getMeasuredHeight());
             dock.layout(0, picture, width, Math.min(height, picture + below));
             View loading = findViewById(R.id.loading_video);
             if (loading.getVisibility() == VISIBLE) {

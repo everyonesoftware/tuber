@@ -7,6 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.drawable.StateListDrawable;
 import android.os.PersistableBundle;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -36,7 +37,7 @@ import java.util.IdentityHashMap;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
 
-/** The native welcome, external-browser handoff, and identity/History screens. */
+/** Native browsing, external-browser sign-in, and Settings account controls. */
 final class SignInScreen {
     private static final ToIntFunction<PhoneTheme.Palette> TEXT = p -> p.text;
     private static final ToIntFunction<PhoneTheme.Palette> MUTED = p -> p.muted;
@@ -48,19 +49,17 @@ final class SignInScreen {
     private final Consumer<URI> launchBrowser;
     private final Consumer<YouTubeAuth.Video> playVideo;
     private final Runnable local;
-    private final Runnable history;
-    private final Runnable settings;
+
     private final PhoneTheme theme;
     private final VideoThumbnails thumbnails;
     private TextView browserError;
     private YouTubeAuth.Identity renderedFeed;
     private PhoneTabs.Page renderedPage;
-    private final IdentityHashMap<YouTubeAuth.HomeShelf, HorizontalScrollView> homeRows = new IdentityHashMap<>();
+    private final IdentityHashMap<YouTubeAuth.HomeShelf, HomeShelfRow> homeRows = new IdentityHashMap<>();
     private YouTubeAuth.Identity thumbnailOwner;
 
     SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser,
-            Consumer<YouTubeAuth.Video> playVideo, Runnable local,
-            Runnable history, Runnable settings, PhoneTheme theme) {
+            Consumer<YouTubeAuth.Video> playVideo, Runnable local, PhoneTheme theme) {
         context = activity;
         scroll = activity.findViewById(R.id.account_scroll);
         content = activity.findViewById(R.id.account_content);
@@ -68,18 +67,48 @@ final class SignInScreen {
         this.launchBrowser = launchBrowser;
         this.playVideo = playVideo;
         this.local = local;
-        this.history = history;
-        this.settings = settings;
+
         this.theme = theme;
         thumbnails = new VideoThumbnails(scroll);
     }
 
     void setArtworkActive(boolean active) { thumbnails.setActive(active); }
 
+    View miniCard(YouTubeAuth.Video video) {
+        return new BrowseVideoCard(context, theme, thumbnails, video, true, true);
+    }
+
+    void renderAccountSettings(LinearLayout group, Runnable closeSettings, Runnable viewHistory) {
+        group.removeAllViews();
+        boolean available = model.selected != null && (model.screen == SignInModel.Screen.HISTORY
+                || model.screen == SignInModel.Screen.ERROR && model.retry == SignInModel.Retry.HISTORY);
+        group.setVisibility(available ? View.VISIBLE : View.GONE);
+        if (!available) return;
+
+        ViewCompat.setAccessibilityHeading(text(group, context.getString(R.string.account_title), 20, TEXT, true), true);
+        text(group, model.selected.name(), 17, TEXT, true);
+        if (model.hasSelectionSaveError()) {
+            showSelectionSaveError(group);
+            accountAction(group, "accountRetry", R.string.auth_retry, closeSettings, model::retry).setEnabled(!model.homeLoading);
+        }
+        if (model.canSwitchIdentity()) {
+            accountAction(group, "switch", R.string.auth_switch, closeSettings, model::switchIdentity);
+        }
+        accountAction(group, "signout", R.string.auth_signout, closeSettings, model::signOut);
+        accountAction(group, "viewHistory", R.string.nav_view_history, closeSettings, viewHistory);
+    }
+
+    private Button accountAction(LinearLayout group, String tag, int title, Runnable closeSettings, Runnable action) {
+        return addButton(group, tag, context.getString(title), false, true, () -> {
+            closeSettings.run();
+            action.run();
+        });
+    }
+
     void render(PhoneTabs.Page page) {
         var horizontalOffsets = new IdentityHashMap<YouTubeAuth.HomeShelf, Integer>();
         if (page == PhoneTabs.Page.Home && page == renderedPage && renderedFeed == model.selected) {
-            homeRows.forEach((shelf, row) -> horizontalOffsets.put(shelf, row.getScrollX()));
+            homeRows.forEach((shelf, row) -> horizontalOffsets.put(shelf, row.savedScrollX()));
         }
         homeRows.clear();
         content.removeAllViews();
@@ -95,22 +124,14 @@ final class SignInScreen {
         renderedPage = page;
         actionAtBottom = null;
         browserError = null;
-        content.setPadding(dp(4), dp(28), dp(4), dp(12));
+        content.setPadding(dp(4), dp(visibleFeed != null ? 8 : 28), dp(4), dp(12));
         if (model.screen == SignInModel.Screen.HISTORY || model.screen == SignInModel.Screen.WELCOME
                 || model.screen == SignInModel.Screen.ERROR && model.retry == SignInModel.Retry.HISTORY) {
             if (page == PhoneTabs.Page.Subscriptions) {
                 body(R.string.nav_subscriptions_unavailable);
                 return;
             }
-            if (model.selected != null && page == PhoneTabs.Page.You) {
-                text(model.selected.name(), 25, TEXT, true);
-                if (model.hasSelectionSaveError()) showSelectionSaveError();
-                if (model.canSwitchIdentity()) inlineAction("switch", R.string.auth_switch, model::switchIdentity);
-                inlineAction("signout", R.string.auth_signout, model::signOut);
-                inlineAction("viewHistory", R.string.nav_view_history, history);
-                inlineAction("accountSettings", R.string.settings, settings);
-                return;
-            }
+
             if (model.selected != null && page == PhoneTabs.Page.Home) {
                 showHome(horizontalOffsets);
                 return;
@@ -174,11 +195,12 @@ final class SignInScreen {
                     progress(R.string.auth_history_wait);
                     break;
                 }
+                var results = model.history.videos().isEmpty() ? null : buildHistoryResults();
                 if (!model.loading) inlineAction("historyRefresh", R.string.auth_history_refresh, model::refreshHistory);
                 else if (model.loading && model.historyOperation == SignInModel.HistoryOperation.REFRESH) progress(R.string.auth_history_refreshing);
                 if (!model.historyAppendFailed) historyStatus();
-                if (model.history.videos().isEmpty()) body(R.string.auth_history_empty);
-                else showHistoryResults();
+                if (results == null) body(R.string.auth_history_empty);
+                else content.addView(results, params(0));
                 if (model.historyAppendFailed) historyStatus();
                 if (model.loading && model.historyOperation == SignInModel.HistoryOperation.OLDER) progress(R.string.auth_history_older_wait);
                 else if (!model.loading && model.history.next() != null) {
@@ -215,14 +237,15 @@ final class SignInScreen {
         }
     }
 
-    private void showSelectionSaveError() {
-        body(model.message).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        inlineAction("retry", R.string.auth_retry, model::retry);
+    private void showSelectionSaveError(LinearLayout group) {
+        text(group, context.getString(model.message), 16, MUTED, false)
+                .setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     }
 
     private void showHome(IdentityHashMap<YouTubeAuth.HomeShelf, Integer> horizontalOffsets) {
         if (model.hasSelectionSaveError()) {
-            showSelectionSaveError();
+            showSelectionSaveError(content);
+            inlineAction("retry", R.string.auth_retry, model::retry);
             return;
         }
         if (!model.homeLoading && !model.loading && (model.homeLoaded || model.homeFailed)) {
@@ -233,17 +256,9 @@ final class SignInScreen {
         else if (model.homeLoaded && model.homeShelves.isEmpty() && !model.homeLoading) body(R.string.home_empty);
 
         for (var shelf : model.homeShelves) {
-            var title = text(shelf.title().isEmpty() ? context.getString(R.string.home_more_videos) : shelf.title(), 25, TEXT, true);
+            var title = text(shelf.title().isEmpty() ? context.getString(R.string.home_more_videos) : shelf.title(), 20, TEXT, true);
             ViewCompat.setAccessibilityHeading(title, true);
-            Integer start = horizontalOffsets.get(shelf);
-            var horizontal = new HorizontalScrollView(context) {
-                private boolean restored;
-                @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-                    super.onLayout(changed, left, top, right, bottom);
-                    if (!restored && start != null) scrollTo(start, 0);
-                    restored = true;
-                }
-            };
+            var horizontal = new HomeShelfRow(context, horizontalOffsets.getOrDefault(shelf, 0));
             horizontal.setHorizontalScrollBarEnabled(false);
             homeRows.put(shelf, horizontal);
             var cards = new LinearLayout(context);
@@ -256,7 +271,26 @@ final class SignInScreen {
         else if (model.homeNext != null) inlineAction("homeMore", R.string.home_more_rows, model::moreHome);
     }
 
-    private void showHistoryResults() {
+    private static final class HomeShelfRow extends HorizontalScrollView {
+        private final int initialScrollX;
+        private boolean restored;
+
+        HomeShelfRow(Context context, int initialScrollX) {
+            super(context);
+            this.initialScrollX = initialScrollX;
+        }
+
+        // Fast paging can render both loading and success before the intermediate row is laid out.
+        int savedScrollX() { return restored ? getScrollX() : initialScrollX; }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            if (!restored) scrollTo(initialScrollX, 0);
+            restored = true;
+        }
+    }
+
+    private LinearLayout buildHistoryResults() {
         var history = model.history.videos();
         EditText search = new EditText(context);
         search.setTag("historySearch");
@@ -266,21 +300,27 @@ final class SignInScreen {
         search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         search.setSaveEnabled(false);
         search.setFilters(new InputFilter[] {new InputFilter.LengthFilter(256)});
+        search.setMinHeight(dp(48));
+        search.setTextSize(15);
+        search.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_history_search, 0, 0, 0);
+        search.setCompoundDrawablePadding(dp(8));
         theme.bind(search, p -> {
             search.setTextColor(p.text);
             search.setHintTextColor(p.muted);
-            search.setBackgroundTintList(ColorStateList.valueOf(p.accent));
+            search.setCompoundDrawableTintList(ColorStateList.valueOf(p.muted));
+            var background = new StateListDrawable();
+            background.addState(new int[]{android.R.attr.state_focused}, PhoneTheme.shape(search, p.surface, p.accent, 2));
+            background.addState(new int[0], PhoneTheme.shape(search, p.surface, p.border, 1));
+            search.setBackground(background);
+            search.setPaddingRelative(dp(12), dp(6), dp(12), dp(6));
             search.setHighlightColor(p.selected);
         });
         search.setHint(R.string.auth_history_search);
         search.setText(model.historyQuery);
         search.setSelection(search.length());
         content.addView(search, params(dp(8)));
-        body(R.string.auth_history_open_hint);
-
         LinearLayout results = new LinearLayout(context);
         results.setOrientation(LinearLayout.VERTICAL);
-        content.addView(results, params(0));
 
         Runnable update = () -> {
             results.removeAllViews();
@@ -301,6 +341,7 @@ final class SignInScreen {
             @Override public void afterTextChanged(Editable s) { }
         });
         update.run();
+        return results;
     }
 
     private void videoCard(LinearLayout parent, YouTubeAuth.Video video, boolean compact) {

@@ -19,6 +19,11 @@ import android.widget.TextView;
 final class BrowseVideoCard extends LinearLayout {
     BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails,
             YouTubeAuth.Video video, boolean compact) {
+        this(context, theme, thumbnails, video, compact, false);
+    }
+
+    BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails,
+            YouTubeAuth.Video video, boolean compact, boolean mini) {
         super(context);
         setOrientation(compact ? HORIZONTAL : VERTICAL);
         setGravity(Gravity.CENTER_VERTICAL);
@@ -53,11 +58,11 @@ final class BrowseVideoCard extends LinearLayout {
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumbnails.bind(image, video.videoId());
         artwork.addView(image, new FrameLayout.LayoutParams(-1, -1));
-        addView(artwork, new LinearLayout.LayoutParams(compact ? dp(112) : -1, -2));
+        addView(artwork, new LinearLayout.LayoutParams(mini ? dp(62) : compact ? dp(112) : -1, -2));
 
         String label = context.getString(R.string.auth_history_open_video, video.title());
         Integer percent = video.percentWatched();
-        boolean hasProgress = percent != null && percent >= 0 && percent <= 100;
+        boolean hasProgress = !mini && percent != null && percent >= 0 && percent <= 100;
         if (hasProgress) {
             var progress = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
             progress.setTag("videoProgress");
@@ -77,16 +82,16 @@ final class BrowseVideoCard extends LinearLayout {
         addView(metadata, compact ? new LayoutParams(0, -2, 1) : new LayoutParams(-1, -2));
         var title = new TextView(context);
         title.setText(video.title());
-        title.setTextSize(compact ? 15 : 17);
+        title.setTextSize(mini ? 13 : compact ? 15 : 17);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setMaxLines(compact ? 3 : 4);
+        title.setMaxLines(mini ? 1 : compact ? 3 : 4);
         title.setEllipsize(TextUtils.TruncateAt.END);
         theme.bind(title, p -> title.setTextColor(p.text));
         metadata.addView(title);
         if (video.channel() != null && !video.channel().trim().isEmpty()) {
             var channel = new TextView(context);
             channel.setText(video.channel());
-            channel.setTextSize(compact ? 13 : 14);
+            channel.setTextSize(mini ? 11 : compact ? 13 : 14);
             channel.setMaxLines(1);
             channel.setEllipsize(TextUtils.TruncateAt.END);
             theme.bind(channel, p -> channel.setTextColor(p.muted));

@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -13,6 +14,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -40,6 +42,8 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.ui.PlayerView;
 import java.net.URI;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -55,6 +59,9 @@ public final class MainActivity extends ComponentActivity {
             new ActivityResultContracts.GetContent(), this::openDocument);
     private PlayerView stage;
     private PlayerOverlay overlay;
+    private PlayerChapterPanel chapterPanel;
+    private List<VideoChapters.Chapter> chapters = Collections.emptyList();
+    private boolean chaptersOpen;
     private PlaybackStartup startup;
     private AlertDialog playerOptions;
     private boolean fullscreen;
@@ -81,7 +88,9 @@ public final class MainActivity extends ComponentActivity {
     private SignInScreen accountScreen;
     private PhoneTheme theme;
     private ScrollView settings;
-    private Button settingsButton;
+    private ImageButton settingsButton;
+    private LinearLayout settingsAccount;
+    private YouTubeAuth.Video miniCardVideo;
     private ViewGroup destinations;
     private PhoneTabs tabs;
     private PhoneTabs.Page page = PhoneTabs.Page.Home;
@@ -91,6 +100,7 @@ public final class MainActivity extends ComponentActivity {
         setContentView(R.layout.activity_main);
         stage = findViewById(R.id.player);
         overlay = findViewById(R.id.player_overlay);
+        chapterPanel = findViewById(R.id.player_chapters);
         status = findViewById(R.id.status);
         local = savedInstanceState != null && savedInstanceState.getBoolean("local");
         if (savedInstanceState != null) {
@@ -113,7 +123,11 @@ public final class MainActivity extends ComponentActivity {
         TextView channel = findViewById(R.id.online_channel);
         theme.bind(channel, p -> channel.setTextColor(p.accent));
         settingsButton = findViewById(R.id.settings_button);
-        bindAction(settingsButton, false);
+        theme.bind(settingsButton, p -> {
+            settingsButton.setImageTintList(ColorStateList.valueOf(p.text));
+            settingsButton.setBackground(new RippleDrawable(ColorStateList.valueOf(p.selected), null,
+                    PhoneTheme.shape(settingsButton, p.surface, p.surface, 0)));
+        });
         Button openVideo = findViewById(R.id.open_video);
         bindAction(openVideo, true);
         TextView onlineTitle = findViewById(R.id.online_title);
@@ -137,11 +151,12 @@ public final class MainActivity extends ComponentActivity {
         theme.bind(mini, p -> mini.setBackgroundColor(p.surface));
         playerAction(R.id.minimize_player, () -> setLocal(false));
 
-        playerAction(R.id.restore_player, () -> setLocal(true));
         playerAction(R.id.dismiss_mini_player, this::closePlayer);
         playerAction(R.id.toggle_mini_player, this::toggleMiniPlayer);
+        chapterPanel.bind(theme, this::seekChapter, () -> setChaptersOpen(false));
         overlay.bind(stage, theme, anchor -> { if (startup != null) startup.show(this, anchor); },
-                this::closePlayer, this::toggleMiniPlayer, this::openPlayerAction, this::openPlayerVolume);
+                this::closePlayer, this::toggleMiniPlayer, this::openPlayerAction, this::openPlayerVolume,
+                this::openPortraitOptions, () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
         View buffering = stage.findViewById(androidx.media3.ui.R.id.exo_buffering);
         if (buffering instanceof ProgressBar indicator) {
             theme.bind(indicator, p -> indicator.setIndeterminateTintList(ColorStateList.valueOf(p.accent)));
@@ -151,6 +166,12 @@ public final class MainActivity extends ComponentActivity {
         var settingsContent = ThemeSettings.bind(settings, theme, palette -> {
             if (theme.select(palette)) theme.applyTo(root);
         });
+        settingsAccount = new LinearLayout(this);
+        settingsAccount.setOrientation(LinearLayout.VERTICAL);
+        var accountLayout = new LinearLayout.LayoutParams(-1, -2);
+        accountLayout.topMargin = PhoneTheme.dp(settings, 20);
+        settingsAccount.setVisibility(View.GONE);
+        settingsContent.addView(settingsAccount, accountLayout);
         var updatesCard = new LinearLayout(this);
         var cardLayout = new LinearLayout.LayoutParams(-1, -2);
         cardLayout.topMargin = PhoneTheme.dp(settings, 24);
@@ -158,7 +179,7 @@ public final class MainActivity extends ComponentActivity {
         var updates = new ViewModelProvider(this).get(AndroidUpdateModel.class);
         new AndroidUpdatesSettings(this, updatesCard, theme, this::openBrowser, updates);
         settingsButton.setOnClickListener(v -> setSettingsOpen(!settings.isShown()));
-        if (savedInstanceState != null && savedInstanceState.getBoolean("settingsOpen")) setSettingsOpen(true);
+
         normalPadding = root.getPaddingLeft();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             latestInsets = windowInsets;
@@ -174,12 +195,12 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         signIn = new ViewModelProvider(this).get(SignInModel.class);
-        accountScreen = new SignInScreen(this, signIn, this::openBrowser, this::openOnline, () -> setLocal(true),
-                () -> selectPage(PhoneTabs.Page.History), () -> setSettingsOpen(true), theme);
+        accountScreen = new SignInScreen(this, signIn, this::openBrowser, this::openOnline, () -> setLocal(true), theme);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (fullscreen) { setFullscreen(false); return; }
                 if (settings.isShown()) { setSettingsOpen(false); return; }
+                if (chaptersOpen) { setChaptersOpen(false); return; }
                 if (local) { setLocal(false); return; }
                 switch (signIn.screen) {
                     case REQUEST, CODE, BROWSER, APPROVAL, WAITING, ACCOUNTS, CHOOSE -> signIn.cancel();
@@ -198,6 +219,7 @@ public final class MainActivity extends ComponentActivity {
         });
         signIn.connect(authForTest != null ? authForTest : new TvYouTubeAuth(),
                 new YouTubeLoginStore(getApplicationContext()), this::renderDestination, this::renderHomeChange);
+        if (savedInstanceState != null && savedInstanceState.getBoolean("settingsOpen")) setSettingsOpen(true);
         // Restored view state can also follow process death; only the retained model guards startup.
         updates.checkOnLaunch(updateClientForTest);
     }
@@ -205,10 +227,8 @@ public final class MainActivity extends ComponentActivity {
     private void playerAction(int id, Runnable action) {
         Button button = findViewById(id);
         bindAction(button, false);
-        if (id != R.id.restore_player) {
-            button.setTextSize(21);
-            button.setPadding(0, 0, 0, 0);
-        }
+        button.setTextSize(21);
+        button.setPadding(0, 0, 0, 0);
         button.setOnClickListener(v -> action.run());
     }
 
@@ -223,7 +243,11 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void setSettingsOpen(boolean open) {
-        if (open) dismissPlayerPanels();
+        if (open) {
+            dismissPlayerPanels();
+            chaptersOpen = false;
+            renderAccountSettings();
+        }
         // Keep the destination and video surface mounted, but out of the focus/a11y order.
         destinations.setDescendantFocusability(open ? ViewGroup.FOCUS_BLOCK_DESCENDANTS : ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         if (open) {
@@ -236,12 +260,18 @@ public final class MainActivity extends ComponentActivity {
         destinations.setImportantForAccessibility(open ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         settings.setVisibility(open ? View.VISIBLE : View.GONE);
-        settingsButton.setText(open ? R.string.close_settings : R.string.settings);
+        settingsButton.setImageResource(open ? R.drawable.player_close : R.drawable.ic_settings_gear);
+        settingsButton.setContentDescription(getText(open ? R.string.close_settings : R.string.settings));
+        settingsButton.setTooltipText(settingsButton.getContentDescription());
         renderChrome();
-        if (!settingsButton.isInTouchMode()) {
-            View target = settingsButton.isShown() ? settingsButton : destinations.findViewWithTag("accountSettings");
-            if (target != null && target.isShown()) target.requestFocus();
-        }
+        if (!settingsButton.isInTouchMode() && settingsButton.isShown()) settingsButton.requestFocus();
+    }
+
+    private void renderAccountSettings() {
+        accountScreen.renderAccountSettings(settingsAccount, () -> setSettingsOpen(false), () -> {
+            if (local) setLocal(false);
+            selectPage(PhoneTabs.Page.History);
+        });
     }
 
     private void openBrowser(URI uri) {
@@ -299,6 +329,7 @@ public final class MainActivity extends ComponentActivity {
 
     private void setLocal(boolean next) {
         if (!next) {
+            chaptersOpen = false;
             setFullscreen(false);
             dismissPlayerPanels();
         }
@@ -317,9 +348,10 @@ public final class MainActivity extends ComponentActivity {
     private void setFullscreen(boolean next) {
         if (fullscreen == next) return;
         dismissPlayerPanels();
+        chaptersOpen = false;
         fullscreen = next;
         View root = findViewById(R.id.root);
-        findViewById(R.id.local_player).scrollTo(0, 0);
+        resetPlayerViewport();
         var controller = WindowCompat.getInsetsController(getWindow(), root);
         // Keep the Activity, PlayerView and attached source; rotate only the window.
         if (next) {
@@ -366,6 +398,51 @@ public final class MainActivity extends ComponentActivity {
         if (ownsPlayer(owner)) showPlayerOptions(PlayerOptions.volume(this, owner, value -> {
             if (ownsPlayer(owner)) owner.setVolume(value);
         }));
+    }
+
+    private void openPortraitOptions(View anchor) {
+        if (!ownsPlayer(player) || fullscreen) return;
+        var actions = PlayerOverlay.Action.values();
+        CharSequence[] names = new CharSequence[actions.length];
+        names[0] = getText(R.string.player_volume);
+        for (int i = 1; i < names.length; i++) names[i] = getText(actions[i - 1].label);
+        Player owner = player;
+        showPlayerOptions(new AlertDialog.Builder(this).setTitle(R.string.player_more)
+                .setItems(names, (dialog, which) -> {
+                    if (!ownsPlayer(owner)) return;
+                    if (which == 0) openPlayerVolume();
+                    else openPlayerAction(actions[which - 1], anchor);
+                }).create());
+    }
+
+    private void setChaptersOpen(boolean open) {
+        if (open && !overlay.canChooseChapter()) return;
+        chaptersOpen = open;
+        renderChapterVisibility();
+        if (open) chapterPanel.revealCurrent();
+        else overlay.focusChapter();
+    }
+
+    private void renderChapterVisibility() {
+        boolean returningToPicture = !chaptersOpen && chapterPanel.getVisibility() == View.VISIBLE;
+        chapterPanel.setVisibility(chaptersOpen ? View.VISIBLE : View.GONE);
+        findViewById(R.id.player_details).setVisibility(fullscreen || chaptersOpen ? View.GONE : View.VISIBLE);
+        overlay.setChaptersExpanded(chaptersOpen);
+        if (returningToPicture) resetPlayerViewport();
+    }
+
+    private void resetPlayerViewport() { findViewById(R.id.local_player).scrollTo(0, 0); }
+
+    private void setChapters(List<VideoChapters.Chapter> next) {
+        chapters = next;
+        chapterPanel.setChapters(next);
+        overlay.setChapters(next);
+    }
+
+    private void seekChapter(long startMs) {
+        Player owner = player;
+        if (chaptersOpen && ownsPlayer(owner) && overlay.canChooseChapter() && startMs < owner.getDuration()
+                && chapters.stream().anyMatch(chapter -> chapter.startMs() == startMs)) owner.seekTo(startMs);
     }
 
     private void openPlayerAction(PlayerOverlay.Action action, View anchor) {
@@ -422,14 +499,19 @@ public final class MainActivity extends ComponentActivity {
         }
         if (signIn.screen == SignInModel.Screen.REQUEST) page = PhoneTabs.Page.Home;
         accountScreen.render(page);
+        if (settings.isShown()) renderAccountSettings();
         renderChrome();
         if (page == PhoneTabs.Page.Home) signIn.ensureHome();
         if (page == PhoneTabs.Page.History) signIn.ensureHistory();
     }
 
     private void renderHomeChange() {
-        if (page == PhoneTabs.Page.Home || page == PhoneTabs.Page.You) renderDestination();
-        else if (page == PhoneTabs.Page.History) {
+        if (page == PhoneTabs.Page.Home) {
+            renderDestination();
+            return;
+        }
+        if (settings.isShown()) renderAccountSettings();
+        if (page == PhoneTabs.Page.History) {
             accountScreen.setHistoryActionsEnabled(!signIn.homeLoading);
             signIn.ensureHistory();
         }
@@ -450,8 +532,7 @@ public final class MainActivity extends ComponentActivity {
         boolean watch = local && !settingsOpen;
         findViewById(R.id.app_header).setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         if (accountScreen != null) accountScreen.setArtworkActive(!settingsOpen && !local);
-        settingsButton.setVisibility(settingsOpen || local || signIn == null
-                || signIn.screen == SignInModel.Screen.WELCOME ? View.VISIBLE : View.GONE);
+        settingsButton.setVisibility(settingsOpen || local || browse || signIn == null ? View.VISIBLE : View.GONE);
         if (!local && !browse && source != null) {
             // The account flow owns the screen; don't leave transport running out of reach.
             playWhenAttached = false;
@@ -471,8 +552,10 @@ public final class MainActivity extends ComponentActivity {
         overlay.setSession(player, watch && hasMedia, fullscreen, onlineError != 0 || player != null && player.getPlayerError() != null);
         findViewById(R.id.loading_video).setVisibility(onlineVideo != null && onlineError == 0 && player == null
                 ? View.VISIBLE : View.GONE);
-        findViewById(R.id.player_details).setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        if (!watch || !overlay.canChooseChapter()) chaptersOpen = false;
+        renderChapterVisibility();
         findViewById(R.id.mini_player).setVisibility(!settingsOpen && !local && browse && hasMedia ? View.VISIBLE : View.GONE);
+        renderMiniCard();
         TextView onlineTitle = findViewById(R.id.online_title);
         onlineTitle.setVisibility(onlineVideo == null ? View.GONE : View.VISIBLE);
         onlineTitle.setText(onlineVideo == null ? null : onlineVideo.title());
@@ -492,6 +575,27 @@ public final class MainActivity extends ComponentActivity {
         toggle.setText(playing ? R.string.nav_pause_icon : R.string.nav_play_icon);
         toggle.setContentDescription(getString(playing ? R.string.nav_pause : R.string.nav_play));
         toggle.setEnabled(player != null);
+    }
+
+    private void renderMiniCard() {
+        ViewGroup host = findViewById(R.id.restore_player);
+        if (host.getChildCount() != 0 && miniCardVideo == onlineVideo) return;
+        miniCardVideo = onlineVideo;
+        host.removeAllViews();
+        View card;
+        if (onlineVideo == null) {
+            var button = new Button(this);
+            button.setText(R.string.nav_now_playing);
+            bindAction(button, false);
+            card = button;
+        } else {
+            card = accountScreen.miniCard(onlineVideo);
+            card.setContentDescription(getText(R.string.nav_now_playing) + ": " + onlineVideo.title());
+        }
+        card.setTag("restorePlayer");
+        card.setMinimumHeight(PhoneTheme.dp(card, 54));
+        card.setOnClickListener(view -> setLocal(true));
+        host.addView(card, new ViewGroup.LayoutParams(-1, -2));
     }
 
     private void toggleMiniPlayer() {
@@ -528,6 +632,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void resolveOnline(boolean autoplay) {
+        resetPlayerViewport();
         retireOnlineAttempt();
         source = null;
         releasePlayer();
@@ -551,6 +656,7 @@ public final class MainActivity extends ComponentActivity {
                 else {
                     timing.mark(PlaybackStartup.Stage.RESOLVED);
                     source = result;
+                    setChapters(attempt.chapters());
                     playWhenAttached = autoplay;
                     status.setText(null);
                     attachPlayer();
@@ -616,9 +722,15 @@ public final class MainActivity extends ComponentActivity {
     }
 
     void openSource(MediaSource source, boolean autoplay) {
+        openSource(source, autoplay, Collections.emptyList());
+    }
+
+    void openSource(MediaSource source, boolean autoplay, List<VideoChapters.Chapter> chapters) {
+        resetPlayerViewport();
         clearOnline();
         releasePlayer();
         this.source = source;
+        setChapters(chapters);
         setLocal(true);
         resumePosition = 0;
         playWhenAttached = autoplay;
@@ -673,6 +785,10 @@ public final class MainActivity extends ComponentActivity {
                 if (player == attached) { overlay.refresh(); updateMiniTransport(); }
             }
 
+            @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
+                if (player == attached) overlay.refresh();
+            }
+
             @Override public void onPlaybackStateChanged(int state) {
                 if (player != attached) return;
                 if (state == Player.STATE_READY) timing.mark(PlaybackStartup.Stage.READY);
@@ -705,6 +821,9 @@ public final class MainActivity extends ComponentActivity {
 
     private void releasePlayer() {
         dismissPlayerPanels();
+        chaptersOpen = false;
+        setChapters(Collections.emptyList());
+        renderChapterVisibility();
         ExoPlayer retiring = player;
         player = null;
         stage.setPlayer(null);

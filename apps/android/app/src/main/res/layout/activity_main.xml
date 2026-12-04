@@ -13,8 +13,9 @@
         <TextView android:id="@+id/brand_title" android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:layout_marginStart="8dp" android:layout_marginEnd="8dp"
             android:text="@string/app_name" android:textSize="26sp" android:fontFamily="sans-serif-medium" />
-        <Button android:id="@+id/settings_button" android:tag="settings" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/settings" />
+        <ImageButton android:id="@+id/settings_button" android:tag="settings" android:layout_width="48dp"
+            android:layout_height="48dp" android:padding="12dp" android:scaleType="fitCenter"
+            android:contentDescription="@string/settings" android:src="@drawable/ic_settings_gear" />
     </LinearLayout>
     <FrameLayout android:id="@+id/screen_host" android:layout_width="match_parent"
         android:layout_height="0dp" android:layout_weight="1">
@@ -25,9 +26,11 @@
                 <LinearLayout android:id="@+id/account_content" android:orientation="vertical"
                     android:layout_width="match_parent" android:layout_height="wrap_content" />
             </ScrollView>
-            <ScrollView android:id="@+id/local_player" android:visibility="gone" android:fillViewport="true"
-                android:overScrollMode="never" android:layout_width="match_parent" android:layout_height="match_parent">
-              <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+            <androidx.core.widget.NestedScrollView android:id="@+id/local_player" android:visibility="gone"
+                android:fillViewport="true" android:overScrollMode="ifContentScrolls"
+                android:layout_width="match_parent" android:layout_height="match_parent">
+              <LinearLayout android:orientation="vertical"
+                   android:layout_width="match_parent" android:layout_height="wrap_content">
                 <TextView android:id="@+id/local_hint" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:text="@string/local_status" />
                 <com.everyonesoftware.yourtube.PlayerOverlay android:id="@+id/player_overlay"
@@ -41,8 +44,11 @@
                         android:visibility="gone" android:accessibilityLiveRegion="polite"
                         android:layout_width="wrap_content" android:layout_height="wrap_content" />
                 </com.everyonesoftware.yourtube.PlayerOverlay>
-                <LinearLayout android:id="@+id/player_details" android:orientation="vertical"
-                    android:layout_width="match_parent" android:layout_height="wrap_content">
+                <com.everyonesoftware.yourtube.PlayerChapterPanel android:id="@+id/player_chapters" android:visibility="gone"
+                    android:layout_width="match_parent" android:layout_height="124dp" android:layout_weight="1" />
+                <androidx.core.widget.NestedScrollView android:id="@+id/player_details" android:layout_width="match_parent"
+                    android:layout_height="112dp" android:layout_weight="1">
+                  <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
                     <TextView android:id="@+id/online_title" android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:layout_marginTop="12dp" android:textSize="20sp" android:visibility="gone" android:maxLines="2" android:ellipsize="end" />
                     <TextView android:id="@+id/online_channel" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -58,9 +64,10 @@
                         <Button android:id="@+id/open_youtube" android:tag="openYouTube"
                             android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/playback_open_youtube" />
                     </LinearLayout>
-                </LinearLayout>
+                  </LinearLayout>
+                </androidx.core.widget.NestedScrollView>
               </LinearLayout>
-            </ScrollView>
+            </androidx.core.widget.NestedScrollView>
         </FrameLayout>
         <ScrollView android:id="@+id/theme_settings" android:layout_width="match_parent"
             android:layout_height="match_parent" android:visibility="gone" android:fillViewport="true"
@@ -68,8 +75,8 @@
     </FrameLayout>
     <LinearLayout android:id="@+id/mini_player" android:orientation="horizontal" android:visibility="gone"
         android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
-        <Button android:id="@+id/restore_player" android:tag="restorePlayer" android:layout_width="0dp"
-            android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/nav_now_playing" />
+        <FrameLayout android:id="@+id/restore_player" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" />
         <Button android:id="@+id/toggle_mini_player" android:tag="toggleMiniPlayer" android:layout_width="48dp"
             android:layout_height="48dp" android:minWidth="0dp" />
         <Button android:id="@+id/dismiss_mini_player" android:tag="dismissMiniPlayer" android:layout_width="48dp"

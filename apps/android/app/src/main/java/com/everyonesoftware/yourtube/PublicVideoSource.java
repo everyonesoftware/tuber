@@ -9,7 +9,9 @@ import androidx.media3.exoplayer.source.MediaSource;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -34,8 +36,20 @@ final class PublicVideoSource {
     static final class Attempt {
         private final Set<Call> calls = new HashSet<>();
         private boolean cancelled;
+        private List<VideoChapters.Chapter> chapters;
 
         synchronized boolean cancelled() { return cancelled; }
+
+        /** Immutable chapter snapshot for this attempt's assembled source, if any. */
+        synchronized List<VideoChapters.Chapter> chapters() {
+            return chapters == null ? Collections.emptyList() : chapters;
+        }
+
+        private synchronized void publishChapters(List<VideoChapters.Chapter> result) throws IOException {
+            // Each attempt owns one source; a retired or reused attempt cannot replace its metadata.
+            if (cancelled || chapters != null) throw unavailable();
+            chapters = result;
+        }
 
         synchronized void enter(Call call) throws IOException {
             if (cancelled) throw unavailable();
@@ -46,6 +60,7 @@ final class PublicVideoSource {
 
         synchronized void cancel() {
             cancelled = true;
+            chapters = null;
             for (Call call : calls) call.cancel();
             calls.clear();
         }
@@ -88,8 +103,14 @@ final class PublicVideoSource {
         Catalog catalog = catalog(id, player);
         byte[] xml = catalog.manifest().getBytes(StandardCharsets.UTF_8);
         var manifest = new DashManifestParser().parse(MANIFEST_PATH, new ByteArrayInputStream(xml));
-        return new DashMediaSource.Factory(() -> new PublicMediaDataSource(http, attempt, catalog.video(), catalog.audio()))
+        var source = new DashMediaSource.Factory(() -> new PublicMediaDataSource(http, attempt, catalog.video(), catalog.audio()))
                 .createMediaSource(manifest, MediaItem.fromUri(MANIFEST_PATH));
+        // The same bounded player reply supplied both the streams and the optional creator description.
+        var details = player.getJSONObject("videoDetails");
+        Object description = details.opt("shortDescription");
+        attempt.publishChapters(VideoChapters.parse(
+                id.equals(details.opt("videoId")) && description instanceof String text ? text : null, catalog.duration()));
+        return source;
     }
 
     static Catalog catalog(String id, JSONObject player) throws IOException, JSONException {
