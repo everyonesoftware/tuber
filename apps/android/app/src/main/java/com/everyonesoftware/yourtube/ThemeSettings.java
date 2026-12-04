@@ -18,7 +18,7 @@ import java.util.function.Consumer;
 final class ThemeSettings {
     private ThemeSettings() { }
 
-    static void bind(ScrollView pane, PhoneTheme theme, Consumer<PhoneTheme.Palette> select) {
+    static LinearLayout bind(ScrollView pane, PhoneTheme theme, Consumer<PhoneTheme.Palette> select) {
         var context = pane.getContext();
         ViewCompat.setAccessibilityPaneTitle(pane, context.getString(R.string.settings));
         theme.bind(pane, p -> pane.setBackgroundColor(p.background));
@@ -74,6 +74,7 @@ final class ThemeSettings {
             if (theme.current() == palette) group.check(option.getId());
             option.setOnClickListener(v -> select.accept(palette));
         }
+        return content;
     }
 
     private static LinearLayout.LayoutParams row(View pane, int top) {

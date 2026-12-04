@@ -10,6 +10,8 @@ The **Touch overlay** puts play/pause and 5-second back / 15-second forward cont
 
 Open **Settings → Appearance theme** from **You** when signed in, or from Welcome or the local player. **Root Cellar** is the default and **Ember Yam** is the alternate. Changes apply immediately inside Tuber without restarting the activity or replacing playback, account, or History state. The choice is stored on the phone, independently of sign-in. The Android launcher also gets the matching adaptive icon; some launchers take a moment to refresh or require re-adding a pinned home-screen icon. The application ID, production signing identity, and existing account storage stay the same.
 
+**Settings → Current Version** shows the running APK’s version. Tuber checks the Android entry of its public release index in the background on launch; **Check for updates** checks again. Neither action contacts YouTube or uses the Windows update feed. If there’s a newer Android build, **Open Android release** takes you to its GitHub release and APK. Tuber does not download or install updates itself.
+
 ## Build and verify
 
 Use JDK 17 or newer and Android SDK Platform 36. The Gradle wrapper pins the tooling. Android application ID: `com.everyonesoftware.yourtube`; minimum API 26.
@@ -30,7 +32,7 @@ For an optional live provider check, add `-e publicPlayback true -e class 'com.e
 1. Verify browser consent, identity selection, restoration, and the read-only Home and History feeds (including refresh and paging) with the account owner. Next, port Subscriptions (including channel filters), Likes, and Playlists. Keep private feed search local to loaded rows; future public Home search and link lookup should use a separate credential-free transport.
 2. Verify public playback and audible sound on a physical phone. Then add watch-progress resume, quality selection, captions, and chapter/seek previews as supported by native playback. Local file playback remains available without an account.
 3. Add explicit Like, playlist, and subscription changes only after validating selected-identity scope and readback. Verify playback History reporting separately; playback and read-only browsing must not depend on reporting. Extend account management to multiple saved logins and identity preferences.
-4. Port media export and Downloads using Android's file APIs and native lifecycle. Establish a verified Android release feed and update flow without reusing the Windows feed or Windows FFmpeg setup. Android TV remains a separate platform and acceptance target.
+4. Port media export and Downloads using Android's file APIs and native lifecycle. In-app APK downloading and installer handoff are not part of the Settings release check. Android TV remains a separate platform and acceptance target.
 
 ## Android releases
 

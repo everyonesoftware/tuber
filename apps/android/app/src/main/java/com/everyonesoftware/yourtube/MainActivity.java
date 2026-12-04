@@ -14,6 +14,7 @@ import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -42,12 +43,14 @@ import java.net.URI;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import okhttp3.Call;
 
 @UnstableApi
 public final class MainActivity extends ComponentActivity {
     static YouTubeAuth authForTest;
     static Consumer<URI> browserForTest;
     static PublicVideoSource.Resolver resolverForTest;
+    static Call.Factory updateClientForTest;
     private final ActivityResultLauncher<String> videoPicker = registerForActivityResult(
             new ActivityResultContracts.GetContent(), this::openDocument);
     private PlayerView stage;
@@ -145,9 +148,15 @@ public final class MainActivity extends ComponentActivity {
         }
         destinations = findViewById(R.id.destinations);
         settings = findViewById(R.id.theme_settings);
-        ThemeSettings.bind(settings, theme, palette -> {
+        var settingsContent = ThemeSettings.bind(settings, theme, palette -> {
             if (theme.select(palette)) theme.applyTo(root);
         });
+        var updatesCard = new LinearLayout(this);
+        var cardLayout = new LinearLayout.LayoutParams(-1, -2);
+        cardLayout.topMargin = PhoneTheme.dp(settings, 24);
+        settingsContent.addView(updatesCard, cardLayout);
+        var updates = new ViewModelProvider(this).get(AndroidUpdateModel.class);
+        new AndroidUpdatesSettings(this, updatesCard, theme, this::openBrowser, updates);
         settingsButton.setOnClickListener(v -> setSettingsOpen(!settings.isShown()));
         if (savedInstanceState != null && savedInstanceState.getBoolean("settingsOpen")) setSettingsOpen(true);
         normalPadding = root.getPaddingLeft();
@@ -189,6 +198,8 @@ public final class MainActivity extends ComponentActivity {
         });
         signIn.connect(authForTest != null ? authForTest : new TvYouTubeAuth(),
                 new YouTubeLoginStore(getApplicationContext()), this::renderDestination, this::renderHomeChange);
+        // Restored view state can also follow process death; only the retained model guards startup.
+        updates.checkOnLaunch(updateClientForTest);
     }
 
     private void playerAction(int id, Runnable action) {
