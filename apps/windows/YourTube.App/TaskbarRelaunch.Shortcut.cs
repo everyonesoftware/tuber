@@ -69,7 +69,7 @@ internal sealed partial class TaskbarRelaunch
     {
         // Shell notification delivery doesn't mean Explorer has updated the running group.
         var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-        timer.Interval = TimeSpan.FromSeconds(2);
+        timer.Interval = TimeSpan.FromSeconds(1);
         timer.IsRepeating = false;
         timer.Tick += (sender, _) =>
         {
