@@ -57,7 +57,7 @@ test('the live window publishes a relaunch icon without replacing the installed 
   assert.match(shell, /GetCurrentProcessExplicitAppUserModelID/);
   const shortcut = read('apps/windows/YourTube.App/TaskbarRelaunch.Shortcut.cs');
   assert.match(shortcut, /SpecialFolder\.Programs/);
-  assert.match(shortcut, /Matches\(store, AppId, processId\)/);
+  assert.match(shortcut, /ExtendedProperty\("System\.AppUserModel\.ID"\)[\s\S]*?processId, StringComparison\.Ordinal/);
   assert.match(shortcut, /SetIconLocation\(iconPath, 0\)[\s\S]*?Save\(path, true\)[\s\S]*?SHChangeNotify/);
   assert.match(shortcut, /DeleteTab\(hwnd\)[\s\S]*?finally[\s\S]*?AddTab\(hwnd\)/);
   assert.match(shell, /Path\.Combine\(AppContext\.BaseDirectory, "Assets", "Shell", hash \+ "\.dll"\)/);

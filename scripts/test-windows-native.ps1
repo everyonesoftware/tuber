@@ -491,7 +491,10 @@ namespace YourTubeSmoke {
                 $icon = Join-Path $installRoot 'current\Assets\Tuber.ico'
                 $digest = (Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash
                 $expectedLocation = (Join-Path $installRoot "current\Assets\Shell\$digest.dll") + ',0'
-                if ($link.IconLocation -ine $expectedLocation) { throw 'Managed Tuber Start shortcut did not adopt the Root Cellar icon' }
+                if ($link.IconLocation -ine $expectedLocation) {
+                    $iconStatus = Get-Content -LiteralPath (Join-Path $evidence 'app-stderr.txt') | Where-Object { $_ -like 'Tuber Start shortcut:*' } | Select-Object -Last 1
+                    throw "Managed Tuber Start shortcut did not adopt the Root Cellar icon. $iconStatus"
+                }
                 $summary.startShortcutIconVerified = $true
             }
         } finally {

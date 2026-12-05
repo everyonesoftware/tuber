@@ -59,6 +59,7 @@ internal static class StartupDiagnostics
     private static string stage = "initialization";
 
     internal static void Step(string value) { if (Enabled) stage = value; }
+    internal static void IconStatus(string value) { if (Enabled) Console.Error.WriteLine($"Tuber Start shortcut: {value}"); }
 
     internal static void Failure(Exception error)
     {

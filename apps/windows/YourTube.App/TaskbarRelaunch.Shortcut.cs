@@ -28,9 +28,9 @@ internal sealed partial class TaskbarRelaunch
                 var file = (IPersistFile)link;
                 file.Load(path, 0); // STGM_READ; no Resolve, which may retarget the shortcut.
                 string expected = Path.Combine(root, "current", "Tuber.exe");
-                if (!MatchesShortcut(link, expected, processId))
+                if (!MatchesShortcut(link, path, expected, processId, out string reason))
                 {
-                    ShortcutStatus = "skipped (Start shortcut does not match this installation)";
+                    ShortcutStatus = $"skipped ({reason})";
                     return;
                 }
                 var currentIcon = new StringBuilder(32768);
@@ -46,7 +46,7 @@ internal sealed partial class TaskbarRelaunch
                 currentIcon.Clear();
                 link.GetIconLocation(currentIcon, currentIcon.Capacity, out index);
                 if (index != 0 || !string.Equals(currentIcon.ToString(), iconPath, StringComparison.OrdinalIgnoreCase) ||
-                    !MatchesShortcut(link, expected, processId))
+                    !MatchesShortcut(link, path, expected, processId, out _))
                 {
                     ShortcutStatus = "shortcut readback differed";
                     return;
@@ -66,12 +66,34 @@ internal sealed partial class TaskbarRelaunch
         catch (Exception error) { ShortcutStatus = $"shortcut or taskbar refresh failed (0x{error.HResult:X8})"; }
     }
 
-    private static bool MatchesShortcut(IShellLink link, string expected, string processId)
+    private static bool MatchesShortcut(IShellLink link, string path, string expected, string processId, out string reason)
     {
         var target = new StringBuilder(32768);
-        link.GetPath(target, target.Capacity, 0, 4); // SLGP_RAWPATH
-        return string.Equals(target.ToString(), expected, StringComparison.OrdinalIgnoreCase) &&
-            link is IPropertyStore store && Matches(store, AppId, processId);
+        link.GetPath(target, target.Capacity, 0, 0); // Read the target without invoking Resolve.
+        if (!string.Equals(target.ToString(), expected, StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "shortcut target differs";
+            return false;
+        }
+        reason = "shortcut app identity differs";
+        // Query the Shell namespace's effective identity, as Start does. The raw link's
+        // in-memory property store may omit the AppUserModelID read from the disk link.
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", throwOnError: true)!)!;
+        object? folder = null, item = null;
+        try
+        {
+            folder = shell.NameSpace(Path.GetDirectoryName(path));
+            if (folder is null) return false;
+            item = ((dynamic)folder).ParseName(Path.GetFileName(path));
+            return item is not null && string.Equals(((dynamic)item).ExtendedProperty("System.AppUserModel.ID") as string,
+                processId, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (item is not null) Marshal.ReleaseComObject(item);
+            if (folder is not null) Marshal.ReleaseComObject(folder);
+            Marshal.ReleaseComObject(shell);
+        }
     }
 
     private static void RefreshTaskbarButton(nint hwnd)

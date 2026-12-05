@@ -21,6 +21,7 @@ internal sealed partial class TaskbarRelaunch
                 !string.Equals(locator.AppUserModelId, processId, StringComparison.Ordinal))
             {
                 Status = "skipped (no matching installed process identity)";
+                ShortcutStatus = Status;
                 return;
             }
             var launcher = Path.Combine(root, "Tuber.exe");
@@ -30,6 +31,7 @@ internal sealed partial class TaskbarRelaunch
             if (!File.Exists(launcher) || !File.Exists(shellIcon))
             {
                 Status = "skipped (installed launcher or Shell icon unavailable)";
+                ShortcutStatus = Status;
                 return;
             }
             ApplyProperties(hwnd, processId, $"\"{launcher}\"", shellIcon + ",0");

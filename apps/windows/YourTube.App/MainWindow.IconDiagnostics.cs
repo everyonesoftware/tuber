@@ -23,6 +23,7 @@ internal sealed partial class MainWindow
         windowIconResult = IconCall(() => AppWindow.SetIcon(iconPath));
         taskbarIconResult = IconCall(() => AppWindow.SetTaskbarIcon(iconPath));
         taskbarRelaunch.Apply(WinRT.Interop.WindowNative.GetWindowHandle(this), iconPath);
+        StartupDiagnostics.IconStatus(taskbarRelaunch.ShortcutStatus);
         if (C<Expander>("IconDiagnostics").IsExpanded) RefreshIconDiagnostics();
     }
 
