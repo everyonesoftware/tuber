@@ -135,6 +135,7 @@ public sealed class WindowsUpdatesPanel : IDisposable
     private T Control<T>(string name) where T : FrameworkElement => (T)notes.FindName(name);
     internal void ApplyPalette(Color raised, Color line, Color accent, Color selected, Color surface, Color muted)
     {
+        panel.SetBadgeColors(selected, accent);
         var dark = (ResourceDictionary)notesContent.Resources.ThemeDictionaries["Default"];
         void Set(string key, Color value) => ((SolidColorBrush)dark[key]).Color = value;
         Set("HyperlinkButtonBackground", raised);

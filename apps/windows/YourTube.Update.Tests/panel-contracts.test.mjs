@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../YourTube.App/WindowsUpdatesPanel.cs', import.meta.url), 'utf8');
 test('the shipping app and native fixture use the published Windows Common panel', () => {
-  for (const project of ['YourTube.App', 'YourTube.Settings.NativeValidation']) {
+  for (const project of ['YourTube.App', 'YourTube.Settings.NativeValidation', 'YourTube.Playback.NativeValidation']) {
     const csproj = readFileSync(new URL(`../${project}/${project}.csproj`, import.meta.url), 'utf8');
-    assert.match(csproj, /PackageReference Include="EveryoneSoftware\.WindowsCommon" Version="\[0\.1\.12\]"/);
+    assert.match(csproj, /PackageReference Include="EveryoneSoftware\.WindowsCommon" Version="\[0\.1\.15\]"/);
   }
   assert.match(source, /using SharedUpdatesPanel = EveryoneSoftware\.WindowsCommon\.WindowsUpdatesPanel;/);
   assert.match(source, /new SharedUpdatesPanel\("Tuber", version/);
+  assert.match(source, /ApplyPalette\([^\n]+\)\s*\{\s*panel\.SetBadgeColors\(selected, accent\);/);
   assert.match(source, /panel\.Render\([\s\S]*?restartAllowed: state\.Phase == UpdatePhase\.Ready, changelog: notes\)/);
   assert.doesNotMatch(source, /AllowRecheckDuringDownloadOrReady|<Button[^>]+x:Name="(?:Check|Download|Restart)"/);
   for (const script of ['build-windows', 'test-packaging']) {
