@@ -481,6 +481,24 @@ namespace YourTubeSmoke {
     Write-Json @{ pid = $appPid; executable = $appExe; title = $window.Title; handle = $window.Handle.ToInt64()
         responsiveSamples = $stableSamples; width = $window.Width; height = $window.Height } 'window.json'
     Save-WindowScreenshot $window
+    $managedStartLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'Tuber.lnk'
+    if (Test-Path -LiteralPath $managedStartLink -PathType Leaf) {
+        $shell = New-Object -ComObject WScript.Shell
+        $link = $null
+        try {
+            $link = $shell.CreateShortcut($managedStartLink)
+            if ($link.TargetPath -ieq $appExe) {
+                $icon = Join-Path $installRoot 'current\Assets\Tuber.ico'
+                $digest = (Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash
+                $expectedLocation = (Join-Path $installRoot "current\Assets\Shell\$digest.dll") + ',0'
+                if ($link.IconLocation -ine $expectedLocation) { throw 'Managed Tuber Start shortcut did not adopt the Root Cellar icon' }
+                $summary.startShortcutIconVerified = $true
+            }
+        } finally {
+            if ($link) { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
+            $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+        }
+    }
     $summary.screenshotSha256 = (Get-FileHash -LiteralPath (Join-Path $evidence 'window.png') -Algorithm SHA256).Hash
     Save-WindowIcons $window
     $summary.iconVerified = $true # installed nonempty ICO and real HICONs, NOT a pixel/artwork match

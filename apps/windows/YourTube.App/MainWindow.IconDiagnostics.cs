@@ -51,6 +51,7 @@ internal sealed partial class MainWindow
             Window API: {windowIconResult}
             Taskbar API: {taskbarIconResult}
             Shell relaunch: {taskbarRelaunch.Status}
+            Start shortcut: {taskbarRelaunch.ShortcutStatus}
             Window icon handles: large {WindowIcon(1)}, small {WindowIcon(0)}, small fallback {WindowIcon(2)}
             Process AppUserModelID: {DescribeIconGrouping()}
 

@@ -55,6 +55,11 @@ test('the live window publishes a relaunch icon without replacing the installed 
   assert.match(shell, /VelopackLocator\.Current/);
   assert.match(shell, /Set\(store, RelaunchIcon, iconResource\);[\s\S]*?Set\(store, AppId, processId\);/);
   assert.match(shell, /GetCurrentProcessExplicitAppUserModelID/);
+  const shortcut = read('apps/windows/YourTube.App/TaskbarRelaunch.Shortcut.cs');
+  assert.match(shortcut, /SpecialFolder\.Programs/);
+  assert.match(shortcut, /Matches\(store, AppId, processId\)/);
+  assert.match(shortcut, /SetIconLocation\(iconPath, 0\)[\s\S]*?Save\(path, true\)[\s\S]*?SHChangeNotify/);
+  assert.match(shortcut, /DeleteTab\(hwnd\)[\s\S]*?finally[\s\S]*?AddTab\(hwnd\)/);
   assert.match(shell, /Path\.Combine\(AppContext\.BaseDirectory, "Assets", "Shell", hash \+ "\.dll"\)/);
   const project = read('apps/windows/YourTube.App/YourTube.App.csproj');
   assert.match(project, /<Csc[^>]*Win32Icon="%\(ShellIconAsset\.FullPath\)"[^>]*TargetType="Library"/s);

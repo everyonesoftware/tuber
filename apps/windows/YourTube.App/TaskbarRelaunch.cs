@@ -4,7 +4,7 @@ using Velopack.Locators;
 
 namespace YourTube.App;
 
-internal sealed class TaskbarRelaunch
+internal sealed partial class TaskbarRelaunch
 {
     private const uint RelaunchCommand = 2, RelaunchIcon = 3, RelaunchName = 4, AppId = 5;
     private static readonly Guid AppModel = new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
@@ -33,6 +33,7 @@ internal sealed class TaskbarRelaunch
                 return;
             }
             ApplyProperties(hwnd, processId, $"\"{launcher}\"", shellIcon + ",0");
+            SyncShortcut(hwnd, root, processId, shellIcon);
         }
         catch (Exception error) { Status = $"failed (0x{error.HResult:X8})"; }
     }
