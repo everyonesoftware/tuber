@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
+using Microsoft.UI.Dispatching;
 
 namespace YourTube.App;
 
@@ -8,6 +9,7 @@ internal sealed partial class TaskbarRelaunch
 {
     private static readonly Guid ShellLinkClass = new("00021401-0000-0000-C000-000000000046");
     private static readonly Guid TaskbarListClass = new("56FDF344-FD6D-11D0-958A-006097C9A090");
+    private DispatcherQueueTimer? pendingRefresh;
     public string ShortcutStatus { get; private set; } = "not applied";
 
     private void SyncShortcut(nint hwnd, string root, string processId, string iconPath)
@@ -58,12 +60,37 @@ internal sealed partial class TaskbarRelaunch
             ShortcutStatus = "updated Start shortcut";
             // Before first activation Explorer will create the button using the updated shortcut.
             if (IsWindowVisible(hwnd))
-            {
-                RefreshTaskbarButton(hwnd);
-                ShortcutStatus += "; refreshed running taskbar button";
-            }
+                ScheduleTaskbarRefresh(hwnd);
         }
         catch (Exception error) { ShortcutStatus = $"shortcut or taskbar refresh failed (0x{error.HResult:X8})"; }
+    }
+
+    private void ScheduleTaskbarRefresh(nint hwnd)
+    {
+        // Shell notification delivery doesn't mean Explorer has updated the running group.
+        var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(2);
+        timer.IsRepeating = false;
+        timer.Tick += (sender, _) =>
+        {
+            if (!ReferenceEquals(pendingRefresh, sender)) return;
+            pendingRefresh = null;
+            if (!IsWindowVisible(hwnd)) return;
+            try
+            {
+                RefreshTaskbarButton(hwnd);
+                ShortcutStatus = "updated Start shortcut; requested taskbar refresh";
+            }
+            catch (Exception error) { ShortcutStatus = $"taskbar refresh failed (0x{error.HResult:X8})"; }
+        };
+        pendingRefresh = timer;
+        timer.Start();
+    }
+
+    private void CancelTaskbarRefresh()
+    {
+        pendingRefresh?.Stop();
+        pendingRefresh = null;
     }
 
     private static bool MatchesShortcut(IShellLink link, string path, string expected, string processId, out string reason)

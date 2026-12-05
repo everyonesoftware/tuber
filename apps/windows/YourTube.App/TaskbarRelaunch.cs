@@ -13,6 +13,7 @@ internal sealed partial class TaskbarRelaunch
 
     public void Apply(nint hwnd, string iconPath)
     {
+        CancelTaskbarRefresh();
         try
         {
             var locator = VelopackLocator.Current;
@@ -70,6 +71,7 @@ internal sealed partial class TaskbarRelaunch
 
     public void Clear(nint hwnd)
     {
+        CancelTaskbarRefresh();
         if (owned == 0) return;
         try
         {

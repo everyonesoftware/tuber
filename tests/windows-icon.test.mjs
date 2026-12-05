@@ -60,6 +60,9 @@ test('the live window publishes a relaunch icon without replacing the installed 
   assert.match(shortcut, /ExtendedProperty\("System\.AppUserModel\.ID"\)[\s\S]*?processId, StringComparison\.Ordinal/);
   assert.match(shortcut, /SetIconLocation\(iconPath, 0\)[\s\S]*?Save\(path, true\)[\s\S]*?SHChangeNotify/);
   assert.match(shortcut, /DeleteTab\(hwnd\)[\s\S]*?finally[\s\S]*?AddTab\(hwnd\)/);
+  assert.match(shortcut, /SHChangeNotify\(0x2000, 0x1005, path, 0\);[\s\S]*?ScheduleTaskbarRefresh\(hwnd\);/);
+  assert.match(shortcut, /IsRepeating = false;[\s\S]*?if \(!ReferenceEquals\(pendingRefresh, sender\)\) return;[\s\S]*?RefreshTaskbarButton\(hwnd\);/);
+  assert.match(shell, /public void Clear\(nint hwnd\)\s*\{\s*CancelTaskbarRefresh\(\);/);
   assert.match(shell, /Path\.Combine\(AppContext\.BaseDirectory, "Assets", "Shell", hash \+ "\.dll"\)/);
   const project = read('apps/windows/YourTube.App/YourTube.App.csproj');
   assert.match(project, /<Csc[^>]*Win32Icon="%\(ShellIconAsset\.FullPath\)"[^>]*TargetType="Library"/s);
