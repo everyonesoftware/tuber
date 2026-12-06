@@ -47,14 +47,15 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
-import okhttp3.Call;
+import net.everyonesoftware.android.updates.GitHubApkClient;
 
 @UnstableApi
 public final class MainActivity extends ComponentActivity {
     static YouTubeAuth authForTest;
     static Consumer<URI> browserForTest;
     static PublicVideoSource.Resolver resolverForTest;
-    static Call.Factory updateClientForTest;
+    static GitHubApkClient updateClientForTest;
+    static AndroidUpdateModel.InstallSupport updateInstallerForTest;
     private final ActivityResultLauncher<String> videoPicker = registerForActivityResult(
             new ActivityResultContracts.GetContent(), this::openDocument);
     private PlayerView stage;
@@ -88,6 +89,7 @@ public final class MainActivity extends ComponentActivity {
     private SignInScreen accountScreen;
     private PhoneTheme theme;
     private ScrollView settings;
+    private AndroidUpdatesSettings updatesSettings;
     private ImageButton settingsButton;
     private LinearLayout settingsAccount;
     private YouTubeAuth.Video miniCardVideo;
@@ -179,7 +181,7 @@ public final class MainActivity extends ComponentActivity {
         cardLayout.topMargin = PhoneTheme.dp(settings, 24);
         settingsContent.addView(updatesCard, cardLayout);
         var updates = new ViewModelProvider(this).get(AndroidUpdateModel.class);
-        new AndroidUpdatesSettings(this, updatesCard, theme, this::openBrowser, updates);
+        updatesSettings = new AndroidUpdatesSettings(this, updatesCard, theme, this::openBrowser, updates);
         settingsButton.setOnClickListener(v -> setSettingsOpen(!settings.isShown()));
 
         normalPadding = root.getPaddingLeft();
@@ -225,7 +227,7 @@ public final class MainActivity extends ComponentActivity {
                 new YouTubeLoginStore(getApplicationContext()), this::renderDestination, this::renderHomeChange);
         if (savedInstanceState != null && savedInstanceState.getBoolean("settingsOpen")) setSettingsOpen(true);
         // Restored view state can also follow process death; only the retained model guards startup.
-        updates.checkOnLaunch(updateClientForTest);
+        updates.checkOnLaunch(updateClientForTest, updateInstallerForTest);
     }
 
     private void playerAction(int id, Runnable action) {
@@ -247,6 +249,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void setSettingsOpen(boolean open) {
+        if (!open) updatesSettings.abandonInstall();
         if (open) {
             dismissPlayerPanels();
             chaptersOpen = false;

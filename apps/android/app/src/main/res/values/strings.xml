@@ -44,6 +44,16 @@
     <string name="updates_failed">Couldn’t check for Android updates. Try again.</string>
     <string name="updates_open_release">Open Android release</string>
     <string name="updates_open_failed">Couldn’t open the release in a browser.</string>
+    <string name="updates_download">Download Android update</string>
+    <string name="updates_download_size">APK download: %1$s</string>
+    <string name="updates_downloading">Downloading and verifying Android update…</string>
+    <string name="updates_download_failed">Couldn’t download or verify the Android update. Try again.</string>
+    <string name="updates_ready">Android update verified. Ready to install.</string>
+    <string name="updates_install">Install Android update</string>
+    <string name="updates_preparing">Preparing Android installer…</string>
+    <string name="updates_permission">Allow installs from Tuber in Android Settings, then return and tap Install Android update again.</string>
+    <string name="updates_installer_open">Confirm the update in Android’s installer.</string>
+    <string name="updates_install_failed">Couldn’t open the Android installer. Try again.</string>
     <string name="theme_root_cellar">Root Cellar</string>
     <string name="theme_ember_yam">Ember Yam</string>
     <string name="auth_welcome">Welcome</string>
