@@ -48,7 +48,7 @@ final class SignInScreen {
     private final SwipeRefreshLayout refresh;
     private final View settings;
     private final Runnable checkHomeBottom = this::loadHomeAtBottom;
-    private View homePagingFooter;
+    private View homePagingAnchor;
     private int refreshAction = View.NO_ID;
     private final LinearLayout content;
     private final SignInModel model;
@@ -84,7 +84,10 @@ final class SignInScreen {
         });
         refresh.setOnRefreshListener(this::refreshHome);
         scroll.setOnScrollChangeListener((NestedScrollView view, int x, int y, int oldX, int oldY) -> {
-            if (homePagingFooter != null && y > oldY && !view.canScrollVertically(1)) scheduleHomeBottomCheck();
+            if (homePagingAnchor != null && y > oldY && !view.canScrollVertically(1)) scheduleHomeBottomCheck();
+        });
+        scroll.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (homePagingAnchor != null) scheduleHomeBottomCheck();
         });
     }
 
@@ -95,7 +98,7 @@ final class SignInScreen {
     }
 
     private void loadHomeAtBottom() {
-        if (homePagingFooter != null && homePagingFooter.isLaidOut() && scroll.isShown()
+        if (homePagingAnchor != null && homePagingAnchor.isLaidOut() && !scroll.isLayoutRequested() && scroll.isShown()
                 && scroll.getWindowVisibility() == View.VISIBLE && !settings.isShown()
                 && canRefreshHome() && !model.homeFailed && !scroll.canScrollVertically(1)) {
             model.moreHome();
@@ -133,7 +136,10 @@ final class SignInScreen {
         }
     }
 
-    void setArtworkActive(boolean active) { thumbnails.setActive(active); }
+    void setFeedVisible(boolean visible) {
+        thumbnails.setActive(visible);
+        if (visible && homePagingAnchor != null) scheduleHomeBottomCheck();
+    }
 
     View miniCard(YouTubeAuth.Video video) {
         return new BrowseVideoCard(context, theme, thumbnails, video, true, true);
@@ -168,7 +174,7 @@ final class SignInScreen {
 
     void render(PhoneTabs.Page page) {
         scroll.removeCallbacks(checkHomeBottom);
-        homePagingFooter = null;
+        homePagingAnchor = null;
         var horizontalOffsets = new IdentityHashMap<YouTubeAuth.HomeShelf, Integer>();
         if (page == PhoneTabs.Page.Home && page == renderedPage && renderedFeed == model.selected) {
             homeRows.forEach((shelf, row) -> horizontalOffsets.put(shelf, row.savedScrollX()));
@@ -331,16 +337,13 @@ final class SignInScreen {
         }
         if (model.homeLoading || model.loading) {
             if (!refresh.isRefreshing()) progress(R.string.home_loading);
+        } else if (model.homeNext != null && model.homeFailed) {
+            inlineAction("homeMore", R.string.home_more_rows_retry, model::moreHome);
         } else if (model.homeNext != null) {
-            if (model.homeFailed) {
-                inlineAction("homeMore", R.string.home_more_rows_retry, model::moreHome);
-            } else {
-                homePagingFooter = addButton(content, "homeMore", context.getString(R.string.home_more_rows),
-                        false, false, model::moreHome);
-                // Short feeds and empty continuation pages may not produce any scroll events.
-                homePagingFooter.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
-                        scheduleHomeBottomCheck());
-            }
+            // Short feeds and empty continuation pages may not produce any scroll events.
+            homePagingAnchor = content.getChildAt(content.getChildCount() - 1);
+            homePagingAnchor.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
+                    scheduleHomeBottomCheck());
         }
     }
 

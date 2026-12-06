@@ -531,7 +531,7 @@ public final class MainActivity extends ComponentActivity {
         boolean browse = isBrowsing();
         boolean watch = local && !settingsOpen;
         findViewById(R.id.app_header).setVisibility(fullscreen ? View.GONE : View.VISIBLE);
-        if (accountScreen != null) accountScreen.setArtworkActive(!settingsOpen && !local);
+        if (accountScreen != null) accountScreen.setFeedVisible(!settingsOpen && !local);
         settingsButton.setVisibility(settingsOpen || local || browse || signIn == null ? View.VISIBLE : View.GONE);
         if (!local && !browse && source != null) {
             // The account flow owns the screen; don't leave transport running out of reach.

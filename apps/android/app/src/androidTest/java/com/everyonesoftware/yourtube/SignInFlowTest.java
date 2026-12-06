@@ -764,6 +764,8 @@ public final class SignInFlowTest {
                 await(scenario, "Recommended");
                 waitFor(scenario, activity -> activity.findViewById(R.id.account_scroll).canScrollVertically(1),
                         "scrollable Home feed");
+                scenario.onActivity(activity -> assertNull("Home must not offer a manual paging button before failure",
+                        activity.findViewById(R.id.account_content).findViewWithTag("homeMore")));
                 assertEquals(0, provider.homeMoreReads.get());
                 scenario.onActivity(activity -> activity.findViewById(R.id.account_scroll).scrollTo(0, Integer.MAX_VALUE));
                 await(scenario, "Couldn’t load Home. Try again.");
@@ -822,8 +824,8 @@ public final class SignInFlowTest {
                 await(scenario, "Appearance theme");
                 provider.release.countDown();
                 waitFor(scenario, activity -> {
-                    View footer = activity.findViewById(R.id.account_content).findViewWithTag("homeMore");
-                    return footer != null && footer.isLaidOut();
+                    View card = activity.findViewById(R.id.account_content).findViewWithTag("homeVideo:ZYXWVUTSRQP");
+                    return card != null && card.isLaidOut();
                 }, "Home page laid out behind Settings");
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync();
                 assertEquals(0, provider.homeMoreReads.get());
