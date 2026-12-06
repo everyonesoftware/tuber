@@ -19,6 +19,7 @@
     <string name="home_load_failed">Couldn’t load Home. Try again.</string>
     <string name="home_empty">YouTube didn’t return any recommendations.</string>
     <string name="home_more_rows">Load more rows</string>
+    <string name="home_more_rows_retry">Retry loading more rows</string>
     <string name="home_more_videos">More videos</string>
     <string name="nav_subscriptions_unavailable">Subscriptions aren’t available in Tuber for Android yet.</string>
 

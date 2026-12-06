@@ -755,23 +755,34 @@ public final class SignInFlowTest {
         });
     }
 
-    @Test public void homePagingCanRetryAndDoesNotReplaceHistory() throws Exception {
+    @Test public void scrollingHomeLoadsMoreRowsAndFailedPagesRequireExplicitRetry() throws Exception {
         Fake provider = new Fake(false);
         provider.pageHome = true;
         withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 await(scenario, "Recommended");
-                tap(scenario, "homeMore");
+                waitFor(scenario, activity -> activity.findViewById(R.id.account_scroll).canScrollVertically(1),
+                        "scrollable Home feed");
+                assertEquals(0, provider.homeMoreReads.get());
+                scenario.onActivity(activity -> activity.findViewById(R.id.account_scroll).scrollTo(0, Integer.MAX_VALUE));
                 await(scenario, "Couldn’t load Home. Try again.");
+                await(scenario, "Retry loading more rows");
                 await(scenario, "A recommendation");
-                scenario.onActivity(activity -> homeRecommendationRow(activity).scrollTo(40, 0));
+                scenario.onActivity(activity -> {
+                    View scroll = activity.findViewById(R.id.account_scroll);
+                    scroll.scrollTo(0, 0);
+                    homeRecommendationRow(activity).scrollTo(40, 0);
+                    scroll.scrollTo(0, Integer.MAX_VALUE);
+                });
                 waitFor(scenario, activity -> homeRecommendationRow(activity).getScrollX() == 40, "swiped Home shelf");
+                assertEquals(1, provider.homeMoreReads.get());
                 tap(scenario, "homeMore");
                 await(scenario, "A later recommendation");
                 await(scenario, "A recommendation");
                 waitFor(scenario, activity -> homeRecommendationRow(activity).getScrollX() == 40, "retained Home swipe position");
                 scenario.onActivity(activity -> assertNull(activity.findViewById(android.R.id.content).findViewWithTag("homeMore")));
+                assertEquals(2, provider.homeMoreReads.get());
                 assertEquals(0, provider.historyReads.get());
                 pullHome(scenario);
                 await(scenario, "Refreshed recommendation");
@@ -779,6 +790,48 @@ public final class SignInFlowTest {
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 assertEquals(1, provider.historyReads.get());
+            }
+        });
+    }
+
+    @Test public void shortHomeFeedContinuesThroughAnEmptyPage() throws Exception {
+        Fake provider = new Fake(false);
+        provider.pageHome = true;
+        provider.shortHome = true;
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "A later recommendation");
+                await(scenario, "A recommendation");
+                scenario.onActivity(activity -> assertNull(activity.findViewById(android.R.id.content).findViewWithTag("homeMore")));
+                assertEquals(2, provider.homeMoreReads.get());
+            }
+        });
+    }
+
+    @Test public void shortHomeResumesPagingAfterClosingSettings() throws Exception {
+        Fake provider = new Fake(false);
+        provider.pageHome = true;
+        provider.shortHome = true;
+        provider.holdInitialHome = true;
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                assertTrue(provider.started.await(5, TimeUnit.SECONDS));
+                tap(scenario, "settings");
+                await(scenario, "Appearance theme");
+                provider.release.countDown();
+                waitFor(scenario, activity -> {
+                    View footer = activity.findViewById(R.id.account_content).findViewWithTag("homeMore");
+                    return footer != null && footer.isLaidOut();
+                }, "Home page laid out behind Settings");
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertEquals(0, provider.homeMoreReads.get());
+                tap(scenario, "settings");
+                await(scenario, "A later recommendation");
+                assertEquals(2, provider.homeMoreReads.get());
+            } finally {
+                provider.release.countDown();
             }
         });
     }
@@ -1201,6 +1254,8 @@ public final class SignInFlowTest {
         final AtomicInteger homeReads = new AtomicInteger();
         final AtomicInteger homeMoreReads = new AtomicInteger();
         boolean pageHome;
+        boolean shortHome;
+        boolean holdInitialHome;
         String homeVideoId = "ZYXWVUTSRQP";
         boolean holdHomeRefresh;
         boolean holdHomeRenewal;
@@ -1262,27 +1317,36 @@ public final class SignInFlowTest {
         }
         @Override public HomePage homePage(Session session, Identity identity, String cursor) throws Failure {
             if (cursor != null) {
-                assertEquals("home-cursor", cursor);
                 assertEquals("brand-page", identity.pageId());
-                if (homeMoreReads.incrementAndGet() == 1) throw new Failure(Problem.NETWORK);
+                int reads = homeMoreReads.incrementAndGet();
+                assertEquals(shortHome && reads > 1 ? "home-next" : "home-cursor", cursor);
+                if (reads == 1) {
+                    if (shortHome) return new HomePage(java.util.Collections.emptyList(), "home-next");
+                    throw new Failure(Problem.NETWORK);
+                }
                 return new HomePage(java.util.Collections.singletonList(new HomeShelf("", java.util.Collections.singletonList(
                         new Video("lmnopqrstuv", "A later recommendation", "", null)))), cursor);
             }
             int reads = homeReads.incrementAndGet();
             if (expireHome && reads == 1) throw new Failure(Problem.AUTH_REQUIRED);
-            if (holdHomeRefresh && reads == 2) {
+            if ((holdInitialHome && reads == 1) || (holdHomeRefresh && reads == 2)) {
                 started.countDown();
                 try { release.await(5, TimeUnit.SECONDS); }
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             }
-            return new HomePage(java.util.Arrays.asList(
+            var shelves = new java.util.ArrayList<>(java.util.Arrays.asList(
                     new HomeShelf("Recommended", java.util.Arrays.asList(new Video(homeVideoId,
                             identity.pageId() == null ? "Owner recommendation" : pageHome && reads > 1
                                     ? "Refreshed recommendation" : "A recommendation", "Channel", null, "1 day ago", null),
                             new Video("01234567890", "Shared artwork control", "Channel", null))),
                     new HomeShelf("Shorts", java.util.Collections.singletonList(new Video("QWERTYUIOPA", "A short", "", null,
-                            null, java.time.LocalDate.now().minusWeeks(1))))),
-                    pageHome ? "home-cursor" : null);
+                            null, java.time.LocalDate.now().minusWeeks(1))))));
+            if (shortHome) shelves.remove(1);
+            else if (pageHome) {
+                for (int i = 0; i < 6; i++) shelves.add(new HomeShelf("Fixture row " + i,
+                        java.util.Collections.singletonList(new Video("abcdefghij" + i, "Fixture video " + i, "", null))));
+            }
+            return new HomePage(shelves, pageHome ? "home-cursor" : null);
         }
         @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure {
             if (cursor != null) {

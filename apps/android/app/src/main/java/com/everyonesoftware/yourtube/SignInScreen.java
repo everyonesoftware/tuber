@@ -46,6 +46,9 @@ final class SignInScreen {
     private final Context context;
     private final NestedScrollView scroll;
     private final SwipeRefreshLayout refresh;
+    private final View settings;
+    private final Runnable checkHomeBottom = this::loadHomeAtBottom;
+    private View homePagingFooter;
     private int refreshAction = View.NO_ID;
     private final LinearLayout content;
     private final SignInModel model;
@@ -66,6 +69,7 @@ final class SignInScreen {
         context = activity;
         scroll = activity.findViewById(R.id.account_scroll);
         refresh = activity.findViewById(R.id.account_refresh);
+        settings = activity.findViewById(R.id.theme_settings);
         content = activity.findViewById(R.id.account_content);
         this.model = model;
         this.launchBrowser = launchBrowser;
@@ -79,6 +83,23 @@ final class SignInScreen {
             refresh.setColorSchemeColors(p.accent);
         });
         refresh.setOnRefreshListener(this::refreshHome);
+        scroll.setOnScrollChangeListener((NestedScrollView view, int x, int y, int oldX, int oldY) -> {
+            if (homePagingFooter != null && y > oldY && !view.canScrollVertically(1)) scheduleHomeBottomCheck();
+        });
+    }
+
+    private void scheduleHomeBottomCheck() {
+        // Paging redraws the feed, so wait until the scroll/layout callback has returned.
+        scroll.removeCallbacks(checkHomeBottom);
+        scroll.post(checkHomeBottom);
+    }
+
+    private void loadHomeAtBottom() {
+        if (homePagingFooter != null && homePagingFooter.isLaidOut() && scroll.isShown()
+                && scroll.getWindowVisibility() == View.VISIBLE && !settings.isShown()
+                && canRefreshHome() && !model.homeFailed && !scroll.canScrollVertically(1)) {
+            model.moreHome();
+        }
     }
 
     private boolean canRefreshHome() {
@@ -146,6 +167,8 @@ final class SignInScreen {
     }
 
     void render(PhoneTabs.Page page) {
+        scroll.removeCallbacks(checkHomeBottom);
+        homePagingFooter = null;
         var horizontalOffsets = new IdentityHashMap<YouTubeAuth.HomeShelf, Integer>();
         if (page == PhoneTabs.Page.Home && page == renderedPage && renderedFeed == model.selected) {
             homeRows.forEach((shelf, row) -> horizontalOffsets.put(shelf, row.savedScrollX()));
@@ -308,7 +331,17 @@ final class SignInScreen {
         }
         if (model.homeLoading || model.loading) {
             if (!refresh.isRefreshing()) progress(R.string.home_loading);
-        } else if (model.homeNext != null) inlineAction("homeMore", R.string.home_more_rows, model::moreHome);
+        } else if (model.homeNext != null) {
+            if (model.homeFailed) {
+                inlineAction("homeMore", R.string.home_more_rows_retry, model::moreHome);
+            } else {
+                homePagingFooter = addButton(content, "homeMore", context.getString(R.string.home_more_rows),
+                        false, false, model::moreHome);
+                // Short feeds and empty continuation pages may not produce any scroll events.
+                homePagingFooter.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
+                        scheduleHomeBottomCheck());
+            }
+        }
     }
 
     private static final class HomeShelfRow extends HorizontalScrollView {
