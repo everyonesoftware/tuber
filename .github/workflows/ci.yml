@@ -8,11 +8,13 @@ permissions:
 jobs:
   release:
     if: github.repository == 'everyonesoftware/tuber' && github.ref == 'refs/heads/main'
-    uses: everyonesoftware/workflows-common/.github/workflows/release-v1.yml@21a071fdb747a8a652c88475ad71158af411c7eb
+    uses: everyonesoftware/workflows-common/.github/workflows/release-v1.yml@da81d13f5e3d7bb6d2384dcc806be5db6b0c3977
     permissions:
       contents: write
+      packages: read
     with:
       config: .github/release.json
+      windows-common-projects: apps/windows/YourTube.App/YourTube.App.csproj;apps/windows/YourTube.Playback.NativeValidation/YourTube.Playback.NativeValidation.csproj;apps/windows/YourTube.Settings.NativeValidation/YourTube.Settings.NativeValidation.csproj
       android-common-maven-mirror: ${{ vars.ANDROID_COMMON_MAVEN_MIRROR }}
     secrets:
       keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
