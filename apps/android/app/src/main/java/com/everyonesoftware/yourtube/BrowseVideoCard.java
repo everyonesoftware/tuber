@@ -89,7 +89,7 @@ final class BrowseVideoCard extends LinearLayout {
         theme.bind(title, p -> title.setTextColor(p.text));
         metadata.addView(title);
         var byline = new LinearLayout(context);
-        metadata.addView(byline);
+        metadata.addView(byline, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         var channel = new TextView(context);
         boolean hasChannel = video.channel() != null && !video.channel().trim().isEmpty();
         if (hasChannel) {
@@ -116,17 +116,19 @@ final class BrowseVideoCard extends LinearLayout {
         theme.bind(publication, p -> publication.setTextColor(p.muted));
         byline.addView(publication);
         String baseLabel = label;
-        java.util.function.Consumer<String> showAge = age -> {
+        java.util.function.Consumer<java.time.LocalDate> showAge = fallback -> {
+            String age = VideoPublication.age(context, video, fallback);
             separator.setVisibility(age != null && hasChannel ? VISIBLE : GONE);
             publication.setVisibility(age != null ? VISIBLE : GONE);
             publication.setText(age);
+            setTooltipText(VideoPublication.tooltip(context, video, age, fallback));
             String description = age == null ? baseLabel : context.getString(R.string.video_card_details, baseLabel, age);
             if (hasProgress) description = context.getString(R.string.video_card_details, description,
                     context.getString(R.string.auth_percent, percent));
             setContentDescription(description);
         };
-        showAge.accept(VideoPublication.age(context, video, null));
-        dates.bind(this, video, date -> showAge.accept(VideoPublication.age(context, video, date)));
+        showAge.accept(null);
+        dates.bind(this, video, showAge);
     }
 
     @Override public CharSequence getAccessibilityClassName() { return Button.class.getName(); }

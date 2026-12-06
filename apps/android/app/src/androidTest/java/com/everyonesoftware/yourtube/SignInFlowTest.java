@@ -656,9 +656,27 @@ public final class SignInFlowTest {
                     View shortVideo = root.findViewWithTag("homeVideo:QWERTYUIOPA");
                     assertTrue(recommended.getContentDescription().toString().contains("1 day ago"));
                     assertTrue(shortVideo.getContentDescription().toString().contains("1 week ago"));
+                    TextView channel = textWithin(recommended, "Channel");
+                    TextView age = textWithin(recommended, "1 day ago");
+                    assertEquals(channel.getTop(), age.getTop());
+                    assertTrue("Age should sit next to the channel, not at the far edge",
+                            age.getLeft() - channel.getLeft() <= channel.getPaint().measureText("Channel") + PhoneTheme.dp(channel, 20));
+                    assertNull(recommended.getTooltipText());
+                    assertNotNull(shortVideo.getTooltipText());
                 });
             }
         });
+    }
+
+    private static TextView textWithin(View root, String text) {
+        if (root instanceof TextView label && text.contentEquals(label.getText())) return label;
+        if (root instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                TextView found = textWithin(group.getChildAt(i), text);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     @Test public void publicationAgeFollowsTheVideoIntoBothPlayerViews() throws Exception {

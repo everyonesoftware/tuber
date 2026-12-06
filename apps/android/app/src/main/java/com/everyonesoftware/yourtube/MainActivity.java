@@ -582,10 +582,11 @@ public final class MainActivity extends ComponentActivity {
 
     private void renderOnlineByline() {
         TextView label = findViewById(R.id.online_channel);
-        String byline = onlineVideo == null ? null : VideoPublication.byline(this, onlineVideo,
-                VideoPublication.age(this, onlineVideo, onlinePublicationDate));
+        String age = onlineVideo == null ? null : VideoPublication.age(this, onlineVideo, onlinePublicationDate);
+        String byline = onlineVideo == null ? null : VideoPublication.byline(this, onlineVideo, age);
         label.setVisibility(byline == null ? View.GONE : View.VISIBLE);
         label.setText(byline);
+        label.setTooltipText(onlineVideo == null ? null : VideoPublication.tooltip(this, onlineVideo, age, onlinePublicationDate));
     }
 
     private void renderMiniCard() {

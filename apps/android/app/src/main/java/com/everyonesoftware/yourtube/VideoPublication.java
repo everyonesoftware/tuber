@@ -32,4 +32,14 @@ final class VideoPublication {
         if (channel == null || channel.trim().isEmpty()) return age;
         return age == null ? channel : context.getString(R.string.video_byline, channel, age);
     }
+
+    static String tooltip(Context context, YouTubeAuth.Video video, String age, LocalDate fallback) {
+        if (age == null) return null;
+        LocalDate date = video.publishedDate();
+        if (date == null || date.isAfter(LocalDate.now())) date = fallback;
+        if (date == null) return null;
+        var locale = context.getResources().getConfiguration().getLocales().get(0);
+        return context.getString(R.string.video_published_exact, date.format(java.time.format.DateTimeFormatter
+                .ofLocalizedDate(java.time.format.FormatStyle.LONG).withLocale(locale)));
+    }
 }

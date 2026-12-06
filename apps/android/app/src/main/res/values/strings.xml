@@ -96,6 +96,7 @@
     <string name="video_restore_player">Now playing: %1$s</string>
     <string name="video_age_separator">" · "</string>
     <string name="video_published_today">Today</string>
+    <string name="video_published_exact">Published %1$s</string>
     <plurals name="video_days_ago">
         <item quantity="one">%d day ago</item>
         <item quantity="other">%d days ago</item>
