@@ -642,6 +642,48 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void homeCardsShowPublicationAgesWhenKnown() throws Exception {
+        Fake provider = new Fake(false);
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "1 day ago");
+                await(scenario, "1 week ago");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    View recommended = root.findViewWithTag("homeVideo:" + provider.homeVideoId);
+                    View shortVideo = root.findViewWithTag("homeVideo:QWERTYUIOPA");
+                    assertTrue(recommended.getContentDescription().toString().contains("1 day ago"));
+                    assertTrue(shortVideo.getContentDescription().toString().contains("1 week ago"));
+                });
+            }
+        });
+    }
+
+    private static void pullHome(ActivityScenario<MainActivity> scenario) {
+        var origin = new int[2];
+        var distance = new AtomicInteger();
+        scenario.onActivity(activity -> {
+            View scroll = activity.findViewById(R.id.account_scroll);
+            scroll.scrollTo(0, 0);
+            scroll.getLocationOnScreen(origin);
+            origin[0] += scroll.getWidth() / 2;
+            origin[1] += PhoneTheme.dp(scroll, 24);
+            distance.set(Math.min(PhoneTheme.dp(scroll, 250), scroll.getHeight() / 2));
+        });
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        long down = SystemClock.uptimeMillis();
+        for (int step = 0; step <= 12; step++) {
+            int action = step == 0 ? MotionEvent.ACTION_DOWN : step == 12 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+            var event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    origin[0], origin[1] + distance.get() * step / 12f, 0);
+            event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            try { instrumentation.sendPointerSync(event); }
+            finally { event.recycle(); }
+            SystemClock.sleep(16);
+        }
+    }
+
     @Test public void homeRefreshResultDoesNotDetachHistorySearch() throws Exception {
         Fake provider = new Fake(false);
         provider.holdHomeRefresh = true;
@@ -652,8 +694,13 @@ public final class SignInFlowTest {
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 tap(scenario, "tab:Home");
-                tap(scenario, "homeRefresh");
+                pullHome(scenario);
                 assertTrue(provider.started.await(5, TimeUnit.SECONDS));
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    assertNull(root.findViewWithTag("homeRefresh"));
+                    assertTrue(visible(root, "A recommendation"));
+                });
                 tap(scenario, "tab:History");
                 var search = new AtomicReference<EditText>();
                 scenario.onActivity(activity -> {
@@ -691,7 +738,7 @@ public final class SignInFlowTest {
                 await(scenario, "Couldn’t load Home. Try again.");
                 assertTrue(blocked.mkdir());
                 assertTrue(obstruction.createNewFile());
-                tap(scenario, "homeRefresh");
+                pullHome(scenario);
                 await(scenario, "Couldn’t load Home. Try again.");
                 assertEquals(2, provider.refreshes.get());
                 assertEquals("refresh-fixture", store.load().refreshToken());
@@ -726,7 +773,7 @@ public final class SignInFlowTest {
                 waitFor(scenario, activity -> homeRecommendationRow(activity).getScrollX() == 40, "retained Home swipe position");
                 scenario.onActivity(activity -> assertNull(activity.findViewById(android.R.id.content).findViewWithTag("homeMore")));
                 assertEquals(0, provider.historyReads.get());
-                tap(scenario, "homeRefresh");
+                pullHome(scenario);
                 await(scenario, "Refreshed recommendation");
                 scenario.onActivity(activity -> assertFalse(visible(activity.findViewById(android.R.id.content), "A later recommendation")));
                 tap(scenario, "tab:History");
@@ -880,7 +927,7 @@ public final class SignInFlowTest {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 await(scenario, "Couldn’t load Home. Try again.");
-                tap(scenario, "homeRefresh");
+                pullHome(scenario);
                 assertTrue(provider.started.await(5, TimeUnit.SECONDS));
                 tap(scenario, "tab:Subscriptions");
                 tap(scenario, "settings");
@@ -1231,9 +1278,10 @@ public final class SignInFlowTest {
             return new HomePage(java.util.Arrays.asList(
                     new HomeShelf("Recommended", java.util.Arrays.asList(new Video(homeVideoId,
                             identity.pageId() == null ? "Owner recommendation" : pageHome && reads > 1
-                                    ? "Refreshed recommendation" : "A recommendation", "Channel", null),
+                                    ? "Refreshed recommendation" : "A recommendation", "Channel", null, "1 day ago", null),
                             new Video("01234567890", "Shared artwork control", "Channel", null))),
-                    new HomeShelf("Shorts", java.util.Collections.singletonList(new Video("QWERTYUIOPA", "A short", "", null)))),
+                    new HomeShelf("Shorts", java.util.Collections.singletonList(new Video("QWERTYUIOPA", "A short", "", null,
+                            null, java.time.LocalDate.now().minusWeeks(1))))),
                     pageHome ? "home-cursor" : null);
         }
         @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure {

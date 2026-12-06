@@ -14,6 +14,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 
 /** One native, focusable action for the artwork, metadata and optional watch progress. */
 final class BrowseVideoCard extends LinearLayout {
@@ -98,10 +100,39 @@ final class BrowseVideoCard extends LinearLayout {
             metadata.addView(channel);
             label = context.getString(R.string.video_card_details, label, video.channel());
         }
+        String age = mini ? null : publicationAge(context, video);
+        if (age != null) {
+            var publication = new TextView(context);
+            publication.setText(age);
+            publication.setTextSize(compact ? 13 : 14);
+            theme.bind(publication, p -> publication.setTextColor(p.muted));
+            metadata.addView(publication);
+            label = context.getString(R.string.video_card_details, label, age);
+        }
         if (hasProgress) {
             label = context.getString(R.string.video_card_details, label, context.getString(R.string.auth_percent, percent));
         }
         setContentDescription(label);
+    }
+
+    private static String publicationAge(Context context, YouTubeAuth.Video video) {
+        if (video.publishedAge() != null) return video.publishedAge();
+        LocalDate published = video.publishedDate();
+        if (published == null) return null;
+        LocalDate today = LocalDate.now();
+        long days = ChronoUnit.DAYS.between(published, today);
+        if (days < 0) return null;
+        if (days == 0) return context.getString(R.string.video_published_today);
+        long months = (today.getYear() - published.getYear()) * 12L + today.getMonthValue() - published.getMonthValue();
+        if (published.plusMonths(months).isAfter(today)) months--;
+        if (months >= 12) return ago(context, R.plurals.video_years_ago, months / 12);
+        if (months >= 1) return ago(context, R.plurals.video_months_ago, months);
+        if (days >= 7) return ago(context, R.plurals.video_weeks_ago, days / 7);
+        return ago(context, R.plurals.video_days_ago, days);
+    }
+
+    private static String ago(Context context, int resource, long count) {
+        return context.getResources().getQuantityString(resource, (int) count, count);
     }
 
     @Override public CharSequence getAccessibilityClassName() { return Button.class.getName(); }

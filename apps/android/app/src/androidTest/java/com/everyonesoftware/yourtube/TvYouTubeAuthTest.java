@@ -26,6 +26,40 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class TvYouTubeAuthTest {
+    @Test public void homeReadsPublicationMetadataButNotAgeLikeChannelNames() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, """
+                {"contents":{"gridRenderer":{"items":[
+                  {"videoRenderer":{"videoId":"abcdefghijk","title":"Video","publishedTimeText":{"runs":[{"text":"1 day"},{"text":" ago"}]}}},
+                  {"gridVideoRenderer":{"videoId":"01234567890","title":"Grid","shortBylineText":"4 days ago","publishDate":"2026-11-28"}},
+                  {"tileRenderer":{"contentType":"TILE_CONTENT_TYPE_VIDEO","onSelectCommand":{"watchEndpoint":{"videoId":"lmnopqrstuv"}},
+                    "metadata":{"tileMetadataRenderer":{"title":"Tile","lines":[
+                      {"lineRenderer":{"items":[{"lineItemRenderer":{"text":"8 days ago"}}]}},
+                      {"lineRenderer":{"items":[{"lineItemRenderer":{"text":"500 views"}},{"lineItemRenderer":{"text":"1 week ago"}}]}}
+                    ]}}}},
+                  {"lockupViewModel":{"contentType":"LOCKUP_CONTENT_TYPE_VIDEO","contentId":"ABCDEFGHIJK",
+                    "metadata":{"lockupMetadataViewModel":{"title":"Lockup","metadata":{"contentMetadataViewModel":{"metadataRows":[
+                      {"metadataParts":[{"text":{"content":"Studio"}}]}, {"metadataParts":[{"text":{"content":"2 weeks ago"}}]}
+                    ]}}}}}},
+                  {"shortsLockupViewModel":{"onTap":{"innertubeCommand":{"reelWatchEndpoint":{"videoId":"QWERTYUIOPA"}}},
+                    "overlayMetadata":{"primaryText":"Short"},"publishedTimeText":{"content":"3 hours ago"}}},
+                  {"videoRenderer":{"videoId":"ZYXWVUTSRQP","title":"Unknown","publishDate":"2026-02-30",
+                    "publishedTimeText":{"runs":false},"navigationEndpoint":{"publishedTimeText":"6 days ago"}}}
+                ]}}}
+                """);
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var owner = new YouTubeAuth.Identity("Owner", null, null);
+        var videos = f.client.homePage(session, owner, null).shelves().get(0).videos();
+        assertEquals("1 day ago", videos.get(0).publishedAge());
+        assertEquals(java.time.LocalDate.of(2026, 11, 28), videos.get(1).publishedDate());
+        assertNull(videos.get(1).publishedAge());
+        assertEquals("1 week ago", videos.get(2).publishedAge());
+        assertEquals("2 weeks ago", videos.get(3).publishedAge());
+        assertEquals("3 hours ago", videos.get(4).publishedAge());
+        assertNull(videos.get(5).publishedAge());
+        assertNull(videos.get(5).publishedDate());
+    }
+
     @Test public void homeAcceptsGridBodiesAndAnEmptyContinuationEnvelope() throws Exception {
         Fixture f = new Fixture();
         f.add(200, """

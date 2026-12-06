@@ -539,7 +539,7 @@ public final class MainActivity extends ComponentActivity {
             if (player != null) player.pause();
         }
         findViewById(R.id.local_player).setVisibility(local ? View.VISIBLE : View.GONE);
-        findViewById(R.id.account_scroll).setVisibility(local ? View.GONE : View.VISIBLE);
+        findViewById(R.id.account_refresh).setVisibility(local ? View.GONE : View.VISIBLE);
         TextView title = findViewById(R.id.brand_title);
         title.setTag(watch ? "nowPlayingTitle" : null);
         title.setText(watch ? R.string.nav_now_playing : !settingsOpen && browse && page != PhoneTabs.Page.Home ? page.label : R.string.app_name);

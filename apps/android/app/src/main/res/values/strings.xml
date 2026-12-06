@@ -15,6 +15,7 @@
     <string name="nav_pause">Pause</string>
     <string name="nav_view_history">View History</string>
     <string name="home_loading">Loading Home…</string>
+    <string name="home_refresh">Refresh Home</string>
     <string name="home_load_failed">Couldn’t load Home. Try again.</string>
     <string name="home_empty">YouTube didn’t return any recommendations.</string>
     <string name="home_more_rows">Load more rows</string>
@@ -91,6 +92,23 @@
     <string name="auth_history_open_error">No app could open this YouTube video.</string>
     <string name="auth_percent">%1$d%% watched</string>
     <string name="video_card_details">%1$s, %2$s</string>
+    <string name="video_published_today">Today</string>
+    <plurals name="video_days_ago">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <plurals name="video_weeks_ago">
+        <item quantity="one">%d week ago</item>
+        <item quantity="other">%d weeks ago</item>
+    </plurals>
+    <plurals name="video_months_ago">
+        <item quantity="one">%d month ago</item>
+        <item quantity="other">%d months ago</item>
+    </plurals>
+    <plurals name="video_years_ago">
+        <item quantity="one">%d year ago</item>
+        <item quantity="other">%d years ago</item>
+    </plurals>
     <string name="auth_switch">Switch identity</string>
     <string name="auth_signout">Sign out</string>
     <string name="auth_signout_wait">Signing out…</string>

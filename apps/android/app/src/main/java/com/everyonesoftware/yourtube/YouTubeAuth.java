@@ -18,7 +18,12 @@ interface YouTubeAuth {
         @Override public String toString() { return "Identity[redacted]"; }
     }
 
-    record Video(String videoId, String title, String channel, Integer percentWatched) {}
+    record Video(String videoId, String title, String channel, Integer percentWatched,
+                 String publishedAge, java.time.LocalDate publishedDate) {
+        Video(String videoId, String title, String channel, Integer percentWatched) {
+            this(videoId, title, channel, percentWatched, null, null);
+        }
+    }
 
     record HomeShelf(String title, List<Video> videos) {
         @Override public String toString() { return "HomeShelf[redacted]"; }

@@ -6,6 +6,8 @@ import java.net.ConnectException;
 import java.net.SocketException;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -520,11 +522,16 @@ final class TvYouTubeAuth implements YouTubeAuth {
         }
     }
 
+    private static final Pattern PUBLICATION_AGE = Pattern.compile(
+            "(?:(?:Streamed |Premiered )?[0-9]{1,6} (?:second|minute|hour|day|week|month|year)s? ago|Just now)",
+            Pattern.CASE_INSENSITIVE);
+
     private static Video readVideo(JSONObject item, boolean includeShortTiles) {
         Object card;
         String id;
         String title;
         String channel = "";
+        String statsAge = null;
         Object progress = null;
         if ((card = item.opt("tileRenderer")) instanceof JSONObject) {
             boolean shortTile = includeShortTiles && "TILE_CONTENT_TYPE_SHORTS".equals(at(card, "contentType"));
@@ -542,6 +549,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 Object parts = at(rows.opt(0), "lineRenderer", "items");
                 if (parts instanceof JSONArray entries) channel = text(at(entries.opt(0), "lineItemRenderer", "text"));
             }
+            statsAge = statsAge(lines, shortTile ? 0 : 1, "lineRenderer", "items");
             progress = overlayProgress(at(card, "header", "tileHeaderRenderer", "thumbnailOverlays"));
         } else if ((card = item.opt("lockupViewModel")) instanceof JSONObject) {
             if (!"LOCKUP_CONTENT_TYPE_VIDEO".equals(at(card, "contentType"))) return null;
@@ -553,6 +561,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 Object parts = at(entries.opt(0), "metadataParts");
                 if (parts instanceof JSONArray byline) channel = text(at(byline.opt(0), "text"));
             }
+            statsAge = statsAge(rows, 1, "metadataParts");
             progress = find(at(card, "contentImage"), "startPercent");
         } else if ((card = item.opt("shortsLockupViewModel")) instanceof JSONObject) {
             id = string(at(card, "onTap", "innertubeCommand", "reelWatchEndpoint", "videoId"));
@@ -572,7 +581,33 @@ final class TvYouTubeAuth implements YouTubeAuth {
             double value = number.doubleValue();
             if (Double.isFinite(value) && value == Math.rint(value)) watched = (int) Math.max(0, Math.min(100, value));
         }
-        return new Video(id, title, channel, watched);
+        String age = publicationAge(at(card, "publishedTimeText"));
+        return new Video(id, title, channel, watched, age != null ? age : statsAge, publicationDate(at(card, "publishDate")));
+    }
+
+    private static String statsAge(Object rows, int firstStatsRow, String... partsPath) {
+        if (!(rows instanceof JSONArray entries)) return null;
+        for (int i = firstStatsRow; i < entries.length(); i++) {
+            if (!(at(entries.opt(i), partsPath) instanceof JSONArray parts)) continue;
+            for (int j = 0; j < parts.length(); j++) {
+                Object part = parts.opt(j);
+                if (partsPath.length == 2) part = at(part, "lineItemRenderer");
+                String age = publicationAge(at(part, "text"));
+                if (age != null) return age;
+            }
+        }
+        return null;
+    }
+
+    private static String publicationAge(Object field) {
+        String label = text(field).trim();
+        return label.length() <= 64 && PUBLICATION_AGE.matcher(label).matches() ? label : null;
+    }
+
+    private static LocalDate publicationDate(Object field) {
+        if (!(field instanceof String date) || date.length() != 10) return null;
+        try { return LocalDate.parse(date); }
+        catch (DateTimeParseException ignored) { return null; }
     }
 
     private static Object overlayProgress(Object overlays) {

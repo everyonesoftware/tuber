@@ -29,9 +29,10 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.core.view.ViewCompat;
+import androidx.core.widget.NestedScrollView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import java.net.URI;
 import java.util.IdentityHashMap;
 import java.util.function.Consumer;
@@ -43,7 +44,9 @@ final class SignInScreen {
     private static final ToIntFunction<PhoneTheme.Palette> MUTED = p -> p.muted;
     private static final ToIntFunction<PhoneTheme.Palette> ACCENT = p -> p.accent;
     private final Context context;
-    private final ScrollView scroll;
+    private final NestedScrollView scroll;
+    private final SwipeRefreshLayout refresh;
+    private int refreshAction = View.NO_ID;
     private final LinearLayout content;
     private final SignInModel model;
     private final Consumer<URI> launchBrowser;
@@ -62,6 +65,7 @@ final class SignInScreen {
             Consumer<YouTubeAuth.Video> playVideo, Runnable local, PhoneTheme theme) {
         context = activity;
         scroll = activity.findViewById(R.id.account_scroll);
+        refresh = activity.findViewById(R.id.account_refresh);
         content = activity.findViewById(R.id.account_content);
         this.model = model;
         this.launchBrowser = launchBrowser;
@@ -70,6 +74,42 @@ final class SignInScreen {
 
         this.theme = theme;
         thumbnails = new VideoThumbnails(scroll);
+        theme.bind(refresh, p -> {
+            refresh.setProgressBackgroundColorSchemeColor(p.surface);
+            refresh.setColorSchemeColors(p.accent);
+        });
+        refresh.setOnRefreshListener(this::refreshHome);
+    }
+
+    private boolean canRefreshHome() {
+        return renderedPage == PhoneTabs.Page.Home && renderedFeed == model.selected
+                && renderedFeed != null && !model.hasSelectionSaveError() && !model.loading && !model.homeLoading
+                && (model.homeLoaded || model.homeFailed);
+    }
+
+    private void refreshHome() {
+        if (!refresh.isShown() || !canRefreshHome()) {
+            refresh.setRefreshing(false);
+            return;
+        }
+        refresh.setRefreshing(true);
+        model.refreshHome();
+    }
+
+    private void updateRefresh(boolean sameHome) {
+        if (!sameHome || !model.homeLoading) refresh.setRefreshing(false);
+        boolean available = canRefreshHome();
+        refresh.setEnabled(available || refresh.isRefreshing());
+        if (available && refreshAction == View.NO_ID) {
+            refreshAction = ViewCompat.addAccessibilityAction(scroll, context.getString(R.string.home_refresh), (v, args) -> {
+                if (!refresh.isShown() || !canRefreshHome()) return false;
+                refreshHome();
+                return true;
+            });
+        } else if (!available && refreshAction != View.NO_ID) {
+            ViewCompat.removeAccessibilityAction(scroll, refreshAction);
+            refreshAction = View.NO_ID;
+        }
     }
 
     void setArtworkActive(boolean active) { thumbnails.setActive(active); }
@@ -119,9 +159,12 @@ final class SignInScreen {
         var visibleFeed = (model.screen == SignInModel.Screen.HISTORY || model.screen == SignInModel.Screen.ERROR
                 && model.retry == SignInModel.Retry.HISTORY) && (page == PhoneTabs.Page.Home || page == PhoneTabs.Page.History)
                 ? model.selected : null;
+        boolean sameHome = page == PhoneTabs.Page.Home && page == renderedPage
+                && visibleFeed != null && visibleFeed == renderedFeed;
         if (visibleFeed == null || visibleFeed != renderedFeed || page != renderedPage) scroll.scrollTo(0, 0);
         renderedFeed = visibleFeed;
         renderedPage = page;
+        updateRefresh(sameHome);
         actionAtBottom = null;
         browserError = null;
         content.setPadding(dp(4), dp(visibleFeed != null ? 8 : 28), dp(4), dp(12));
@@ -248,10 +291,6 @@ final class SignInScreen {
             inlineAction("retry", R.string.auth_retry, model::retry);
             return;
         }
-        if (!model.homeLoading && !model.loading && (model.homeLoaded || model.homeFailed)) {
-            inlineAction("homeRefresh", model.homeFailed && !model.homeLoaded ? R.string.auth_retry : R.string.auth_history_refresh,
-                    model::refreshHome);
-        }
         if (model.homeFailed) body(R.string.home_load_failed).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         else if (model.homeLoaded && model.homeShelves.isEmpty() && !model.homeLoading) body(R.string.home_empty);
 
@@ -267,8 +306,9 @@ final class SignInScreen {
             content.addView(horizontal, params(dp(12)));
             for (var video : shelf.videos()) videoCard(cards, video, false);
         }
-        if (model.homeLoading || model.loading) progress(R.string.home_loading);
-        else if (model.homeNext != null) inlineAction("homeMore", R.string.home_more_rows, model::moreHome);
+        if (model.homeLoading || model.loading) {
+            if (!refresh.isRefreshing()) progress(R.string.home_loading);
+        } else if (model.homeNext != null) inlineAction("homeMore", R.string.home_more_rows, model::moreHome);
     }
 
     private static final class HomeShelfRow extends HorizontalScrollView {
