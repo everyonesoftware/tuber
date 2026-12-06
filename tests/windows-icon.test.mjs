@@ -29,8 +29,7 @@ test('Windows executable uses the Root Cellar launcher and the live window uses 
 test('Windows explicitly sets the running taskbar icon from the active theme', () => {
   const icons = read('apps/windows/YourTube.App/MainWindow.IconDiagnostics.cs');
   assert.match(icons, /var iconPath = Path\.Combine\(AppContext\.BaseDirectory, "Assets", asset\);/);
-  assert.match(icons, /windowIconResult = IconCall\(\(\) => AppWindow\.SetIcon\(iconPath\)\);/);
-  assert.match(icons, /taskbarIconResult = IconCall\(\(\) => AppWindow\.SetTaskbarIcon\(iconPath\)\);/);
+  assert.match(icons, /taskbarRelaunch\.Apply\(AppWindow, WinRT\.Interop\.WindowNative\.GetWindowHandle\(this\), iconPath\);/);
 });
 
 test('Appearance offers opt-in icon diagnostics and refreshes the report after theme changes', () => {
@@ -41,35 +40,23 @@ test('Appearance offers opt-in icon diagnostics and refreshes the report after t
   const icons = read('apps/windows/YourTube.App/MainWindow.IconDiagnostics.cs');
   assert.match(icons, /\.Expanding \+= .*RefreshIconDiagnostics\(\)/);
   assert.match(icons, /if \(C<Expander>\("IconDiagnostics"\)\.IsExpanded\) RefreshIconDiagnostics\(\);/);
-  assert.match(icons, /Taskbar API: \{taskbarIconResult\}/);
+  assert.match(icons, /Taskbar API: \{taskbarRelaunch\.TaskbarIconStatus\}/);
   assert.match(icons, /the icon actually drawn by the taskbar/);
   assert.match(icons, /SendMessageW\(hwnd, getIcon, size, \(nint\)dpi\)/);
   assert.match(icons, /notSetOnTestedWindows when id is null => "no explicit ID returned \(0x80004005; Windows may infer grouping\)"/);
 });
 
-test('the live window publishes a relaunch icon without replacing the installed process identity', () => {
+test('the live window delegates to WindowsCommon with Tuber’s installed identity and packaged theme icons', () => {
   const icons = read('apps/windows/YourTube.App/MainWindow.IconDiagnostics.cs');
-  const shell = read('apps/windows/YourTube.App/TaskbarRelaunch.cs');
-  assert.match(icons, /taskbarRelaunch\.Apply\(.*iconPath\)/);
+  assert.match(icons, /using EveryoneSoftware\.WindowsCommon;/);
   assert.match(icons, /Shell relaunch: \{taskbarRelaunch\.Status\}/);
-  assert.match(shell, /VelopackLocator\.Current/);
-  assert.match(shell, /Set\(store, RelaunchIcon, iconResource\);[\s\S]*?Set\(store, AppId, processId\);/);
-  assert.match(shell, /GetCurrentProcessExplicitAppUserModelID/);
-  const shortcut = read('apps/windows/YourTube.App/TaskbarRelaunch.Shortcut.cs');
-  assert.match(shortcut, /SpecialFolder\.Programs/);
-  assert.match(shortcut, /ExtendedProperty\("System\.AppUserModel\.ID"\)[\s\S]*?processId, StringComparison\.Ordinal/);
-  assert.match(shortcut, /SetIconLocation\(iconPath, 0\)[\s\S]*?Save\(path, true\)[\s\S]*?SHChangeNotify/);
-  assert.match(shortcut, /DeleteTab\(hwnd\)[\s\S]*?finally[\s\S]*?AddTab\(hwnd\)/);
-  assert.match(shortcut, /SHChangeNotify\(0x2000, 0x1005, path, 0\);[\s\S]*?ScheduleTaskbarRefresh\(hwnd\);/);
-  assert.match(shortcut, /timer\.Interval = TimeSpan\.FromSeconds\(1\);\s*timer\.IsRepeating = false;[\s\S]*?if \(!ReferenceEquals\(pendingRefresh, sender\)\) return;[\s\S]*?RefreshTaskbarButton\(hwnd\);/);
-  assert.match(shell, /public void Clear\(nint hwnd\)\s*\{\s*CancelTaskbarRefresh\(\);/);
-  assert.match(shell, /Path\.Combine\(AppContext\.BaseDirectory, "Assets", "Shell", hash \+ "\.dll"\)/);
+  assert.match(icons, /TaskbarRelaunch taskbarRelaunch = new\("Tuber", "Tuber\.exe",[\s\S]*?VelopackLocator\.Current;\s*return \(locator\.RootAppDir, locator\.AppUserModelId\);/);
   const project = read('apps/windows/YourTube.App/YourTube.App.csproj');
-  assert.match(project, /<Csc[^>]*Win32Icon="%\(ShellIconAsset\.FullPath\)"[^>]*TargetType="Library"/s);
+  assert.match(project, /<WindowsCommonShellIcon Include="Assets\/Tuber\.ico;Assets\/TuberEmberYam\.ico"/);
   const release = JSON.parse(read('.github/release.json'));
   assert.deepEqual(Object.entries(release.platforms).filter(([, platform]) =>
     platform.inputs.includes('scripts/verify-windows-icon-library.mjs')).map(([name]) => name), ['windows']);
-  assert.doesNotMatch(shell, /SetCurrentProcessExplicitAppUserModelID/);
+
   const window = read('apps/windows/YourTube.App/MainWindow.cs');
   assert.match(window, /OnWindowClosing\(sender, args\);\s*if \(!args\.Cancel\) ClearTaskbarRelaunch\(\);/);
   assert.match(window, /allowWindowClose = true;\s*if \(!closed\)\s*\{\s*ClearTaskbarRelaunch\(\);\s*Close\(\);/);

@@ -1,15 +1,19 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using EveryoneSoftware.WindowsCommon;
 using Microsoft.UI.Xaml.Controls;
+using Velopack.Locators;
 
 namespace YourTube.App;
 
 internal sealed partial class MainWindow
 {
-    private string windowIconResult = "not applied";
-    private string taskbarIconResult = "not applied";
-    private readonly TaskbarRelaunch taskbarRelaunch = new();
+    private readonly TaskbarRelaunch taskbarRelaunch = new("Tuber", "Tuber.exe", () =>
+    {
+        var locator = VelopackLocator.Current;
+        return (locator.RootAppDir, locator.AppUserModelId);
+    });
 
     private void InitializeIconDiagnostics()
     {
@@ -20,9 +24,7 @@ internal sealed partial class MainWindow
     private void ApplyThemeIcons(string asset)
     {
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", asset);
-        windowIconResult = IconCall(() => AppWindow.SetIcon(iconPath));
-        taskbarIconResult = IconCall(() => AppWindow.SetTaskbarIcon(iconPath));
-        taskbarRelaunch.Apply(WinRT.Interop.WindowNative.GetWindowHandle(this), iconPath);
+        taskbarRelaunch.Apply(AppWindow, WinRT.Interop.WindowNative.GetWindowHandle(this), iconPath);
         StartupDiagnostics.IconStatus(taskbarRelaunch.ShortcutStatus);
         if (C<Expander>("IconDiagnostics").IsExpanded) RefreshIconDiagnostics();
     }
@@ -49,8 +51,8 @@ internal sealed partial class MainWindow
             Windows: {Environment.OSVersion.Version}; window DPI: {dpi}
             Theme: {themeName}
             Asset: {asset} ({DescribeIconAsset(asset)})
-            Window API: {windowIconResult}
-            Taskbar API: {taskbarIconResult}
+            Window API: {taskbarRelaunch.WindowIconStatus}
+            Taskbar API: {taskbarRelaunch.TaskbarIconStatus}
             Shell relaunch: {taskbarRelaunch.Status}
             Start shortcut: {taskbarRelaunch.ShortcutStatus}
             Window icon handles: large {WindowIcon(1)}, small {WindowIcon(0)}, small fallback {WindowIcon(2)}
@@ -60,12 +62,6 @@ internal sealed partial class MainWindow
             """;
     }
 
-    private static string IconCall(Action apply)
-    {
-        try { apply(); return "returned successfully"; }
-        // Only show HRESULT, not exception messages, which may include full local paths.
-        catch (Exception error) { return $"failed (0x{error.HResult:X8})"; }
-    }
 
     private static string DescribeIconAsset(string asset)
     {
