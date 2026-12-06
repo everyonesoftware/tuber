@@ -17,7 +17,9 @@ namespace YourTube.App;
 internal sealed partial class MainWindow
 {
     private readonly LibraryThumbnails libraryThumbnails = new();
-    private readonly HistoryPublicationDates historyPublicationDates = new();
+    private readonly HistoryPublicationDates publicationDates = new();
+    private HistoryVideo? playerPublicationVideo;
+    private CancellationTokenSource? playerPublicationRequest;
     private readonly Dictionary<FrameworkElement, (FrameworkElement Feed, CancellationTokenSource Request)> libraryImages = new();
     private readonly ObservableCollection<HistoryVideo> libraryVideos = new();
     private HistoryVideo? libraryOrigin;
@@ -317,29 +319,17 @@ internal sealed partial class MainWindow
         host.Children.Add(cover);
         Grid.SetRow(labels, 1);
         host.Children.Add(labels);
-        var identity = shelfCaptionHeight is null && controller?.View == BrowseView.History ? controller.SelectedAccount : null;
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        SetPublication(video.PublishedAge ?? (video.PublishedDate is { } date ? HistoryPublicationDates.FormatAge(date, today) : null), video.PublishedDate);
+        var identity = controller?.SelectedAccount;
+        var age = video.PublishedAge ?? FormatPublicationAge(video.PublishedDate);
+        SetPublication(age, video.PublishedDate);
         var request = new CancellationTokenSource();
         libraryImages.Add(container, (feed, request));
         _ = LoadCardDetailsAsync();
 
-        void SetPublication(string? age, DateOnly? date)
+        void SetPublication(string? label, DateOnly? date)
         {
-            string? publication = null;
-            if (age is not null)
-            {
-                ageLabel.Text = age;
-                ageLabel.Visibility = Visibility.Visible;
-                if (hasChannel) separator.Visibility = Visibility.Visible;
-                publication = $"{(age.StartsWith("Streamed ", StringComparison.OrdinalIgnoreCase) || age.StartsWith("Premiered ", StringComparison.OrdinalIgnoreCase) ? "" : "Published ")}{age}";
-                if (date is { } published)
-                {
-                    var exact = $"Published {published:D}";
-                    ToolTipService.SetToolTip(ageLabel, exact);
-                    publication += $" ({exact})";
-                }
-            }
+            var publication = SetPublicationLabel(ageLabel, label, date);
+            separator.Visibility = ToVisibility(hasChannel && label is not null);
             var description = string.Join(", ", new[] { video.Title, video.Channel, publication, video.Duration, progress is int value ? $"{Math.Clamp(value, 0, 100)}% watched" : "" }.Where(part => !string.IsNullOrWhiteSpace(part)));
             AutomationProperties.SetName(container, $"{description}. Play video.");
         }
@@ -349,9 +339,8 @@ internal sealed partial class MainWindow
             try
             {
                 var thumbnail = LoadLibraryImageAsync(container, image, video.VideoId, request);
-                // History can lack the age even for public videos. Never use the watch date as a fallback.
-                var publication = identity is not null && video.PublishedAge is null && video.PublishedDate is null
-                    ? LoadPublicationAsync() : Task.CompletedTask;
+                // The feed may omit the age even for public videos. Never use a watch date.
+                var publication = identity is not null && age is null ? LoadPublicationAsync() : Task.CompletedTask;
                 await Task.WhenAll(thumbnail, publication);
             }
             catch (OperationCanceledException) { }
@@ -364,10 +353,62 @@ internal sealed partial class MainWindow
 
         async Task LoadPublicationAsync()
         {
-            var date = await historyPublicationDates.LoadAsync(video.VideoId, request.Token);
-            if (date is { } published && !closed && !request.IsCancellationRequested && controller?.View == BrowseView.History &&
+            var date = await publicationDates.LoadAsync(video.VideoId, request.Token);
+            if (date is { } published && !closed && !request.IsCancellationRequested &&
                 ReferenceEquals(identity, controller?.SelectedAccount) && libraryImages.TryGetValue(container, out var current) && ReferenceEquals(request, current.Request))
-                SetPublication(HistoryPublicationDates.FormatAge(published, DateOnly.FromDateTime(DateTime.Today)), published);
+                SetPublication(FormatPublicationAge(published), published);
+        }
+    }
+
+    private static string? FormatPublicationAge(DateOnly? date) => date is { } published
+        ? HistoryPublicationDates.FormatAge(published, DateOnly.FromDateTime(DateTime.Today)) : null;
+
+    private static string? SetPublicationLabel(TextBlock label, string? age, DateOnly? date)
+    {
+        label.Text = age ?? "";
+        label.Visibility = ToVisibility(age is not null);
+        var exact = age is not null && date is { } published ? $"Published {published:D}" : null;
+        ToolTipService.SetToolTip(label, exact);
+        if (age is null) return null;
+        var description = age.StartsWith("Streamed ", StringComparison.OrdinalIgnoreCase) ||
+            age.StartsWith("Premiered ", StringComparison.OrdinalIgnoreCase) ? age : $"Published {age}";
+        return exact is null ? description : $"{description} ({exact})";
+    }
+
+    private void BindPlayerPublication(HistoryVideo? video)
+    {
+        if (ReferenceEquals(playerPublicationVideo, video)) return;
+        playerPublicationVideo = video;
+        playerPublicationRequest?.Cancel();
+        playerPublicationRequest = null;
+        var label = C<TextBlock>("PlayerPublication");
+        var age = video?.PublishedAge ?? FormatPublicationAge(video?.PublishedDate);
+        SetLabel(age, video?.PublishedDate);
+        if (age is null && video is not null && controller?.SelectedAccount is { } identity)
+        {
+            var request = playerPublicationRequest = new();
+            _ = LoadAsync(request, video, identity);
+        }
+
+        void SetLabel(string? value, DateOnly? date) =>
+            AutomationProperties.SetName(label, SetPublicationLabel(label, value, date) ?? "");
+
+        async Task LoadAsync(CancellationTokenSource request, HistoryVideo video, YouTubeAccount identity)
+        {
+            try
+            {
+                var date = await publicationDates.LoadAsync(video.VideoId, request.Token);
+                if (date is { } published && !closed && !request.IsCancellationRequested &&
+                    ReferenceEquals(playerPublicationRequest, request) && ReferenceEquals(playback.Selected, video) &&
+                    ReferenceEquals(controller?.SelectedAccount, identity))
+                    SetLabel(FormatPublicationAge(published), published);
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                if (ReferenceEquals(playerPublicationRequest, request)) playerPublicationRequest = null;
+                request.Dispose();
+            }
         }
     }
 
@@ -417,6 +458,7 @@ internal sealed partial class MainWindow
         DisposeHome();
         CancelLibraryImages();
         libraryThumbnails.Dispose();
-        historyPublicationDates.Dispose();
+        playerPublicationRequest?.Cancel();
+        publicationDates.Dispose();
     }
 }

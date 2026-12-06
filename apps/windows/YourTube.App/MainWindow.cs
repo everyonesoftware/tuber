@@ -722,6 +722,7 @@ internal sealed partial class MainWindow : Window
         }
         C<TextBlock>("PlayerTitle").Text = source?.Media.Title ?? selected?.Title ?? "";
         C<TextBlock>("PlayerAuthor").Text = source is null ? selected?.Channel ?? "" : $"{source.Media.Author} · {source.Media.Duration:g}";
+        BindPlayerPublication(showTheater ? selected : null);
         RefreshCaptionCatalog(showTheater ? source?.Catalog : null);
         if (!ReferenceEquals(source?.Catalog, descriptionCatalog)) ResetDescription(source?.Catalog);
         if (source is { IsOpened: true } && descriptionRequest is null)

@@ -672,6 +672,7 @@
           </Button>
           <Button x:Name="PlayerSubscriptionButton" Grid.Column="1" Visibility="Collapsed" MinHeight="36"/>
         </Grid>
+        <TextBlock x:Name="PlayerPublication" Foreground="{ThemeResource TuberMuted}" Visibility="Collapsed" TextWrapping="Wrap"/>
         <Grid x:Name="PlayerSubscriptionNotice" ColumnSpacing="8" Visibility="Collapsed">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBlock x:Name="PlayerSubscriptionStatus" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>

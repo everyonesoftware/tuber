@@ -39,14 +39,15 @@ internal sealed class HistoryPublicationDates : IDisposable
         if (videoId.Length != 11 || !videoId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')) return null;
         lock (cache) if (cache.TryGetValue(videoId, out var cached)) return cached;
 
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-        budget.CancelAfter(TimeSpan.FromSeconds(8));
         try
         {
-            await slots.WaitAsync(budget.Token).ConfigureAwait(false);
+            await slots.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 lock (cache) if (cache.TryGetValue(videoId, out var cached)) return cached;
+                // A realized card may wait behind other cards; bound the HTTP work, not the queue wait.
+                using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+                budget.CancelAfter(TimeSpan.FromSeconds(8));
                 using var request = new HttpRequestMessage(HttpMethod.Get, Watch + videoId + "&hl=en");
                 request.Headers.UserAgent.ParseAdd("Mozilla/5.0");
                 using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token).ConfigureAwait(false);

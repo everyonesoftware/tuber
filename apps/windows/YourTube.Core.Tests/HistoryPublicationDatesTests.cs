@@ -113,6 +113,34 @@ public sealed class HistoryPublicationDatesTests
     }
 
     [Fact]
+    public async Task QueuedCardsStillDispatchAfterTwoSlowBatches()
+    {
+        var transport = new SlowPublicationTransport();
+        using var dates = new HistoryPublicationDates(transport);
+        var ids = new[] { Id, "abcdefghijk", "ABCDEFGHIJK", "01234567890", "abcdefghij1" };
+        var lookups = ids.Select(id => dates.LoadAsync(id, default)).ToArray();
+        var results = await Task.WhenAll(lookups);
+        Assert.All(results, date => Assert.Equal(new DateOnly(2026, 11, 24), date));
+        Assert.Equal(ids.Length, transport.Calls);
+    }
+
+    private sealed class SlowPublicationTransport : HttpMessageHandler
+    {
+        private int calls;
+        public int Calls => calls;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (Interlocked.Increment(ref calls) <= 4) await Task.Delay(TimeSpan.FromSeconds(5), token);
+            var url = request.RequestUri!.AbsoluteUri.Split('&')[0];
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"<head><link rel=\"canonical\" href=\"{url}\">{Published}</head>", Encoding.UTF8, "text/html")
+            };
+        }
+    }
+
+    [Fact]
     public async Task InvalidCompressedBodyStaysUnknown()
     {
         using var dates = new HistoryPublicationDates(new InvalidGzipTransport());
