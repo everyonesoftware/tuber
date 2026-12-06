@@ -512,7 +512,7 @@ public final class MainActivity extends ComponentActivity {
         }
         if (settings.isShown()) renderAccountSettings();
         if (page == PhoneTabs.Page.History) {
-            accountScreen.setHistoryActionsEnabled(!signIn.homeLoading);
+            accountScreen.updateHistoryControls();
             signIn.ensureHistory();
         }
     }

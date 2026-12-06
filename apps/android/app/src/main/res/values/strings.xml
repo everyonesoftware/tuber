@@ -77,7 +77,7 @@
     <string name="auth_history_denied">YouTube did not allow access to this identity’s History.</string>
     <string name="auth_history_empty">YouTube hasn’t returned any History videos yet.</string>
     <string name="auth_history_scope">Read only</string>
-    <string name="auth_history_refresh">Refresh</string>
+    <string name="auth_history_refresh">Refresh History</string>
     <string name="auth_history_refreshing">Refreshing History…</string>
     <string name="auth_history_refresh_failed">Couldn’t refresh History.</string>
     <string name="auth_history_older">Load older videos</string>

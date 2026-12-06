@@ -50,6 +50,7 @@ final class SignInScreen {
     private final Runnable checkHomeBottom = this::loadHomeAtBottom;
     private View homePagingAnchor;
     private int refreshAction = View.NO_ID;
+    private int refreshActionLabel;
     private final LinearLayout content;
     private final SignInModel model;
     private final Consumer<URI> launchBrowser;
@@ -82,7 +83,7 @@ final class SignInScreen {
             refresh.setProgressBackgroundColorSchemeColor(p.surface);
             refresh.setColorSchemeColors(p.accent);
         });
-        refresh.setOnRefreshListener(this::refreshHome);
+        refresh.setOnRefreshListener(this::requestRefresh);
         scroll.setOnScrollChangeListener((NestedScrollView view, int x, int y, int oldX, int oldY) -> {
             if (homePagingAnchor != null && y > oldY && !view.canScrollVertically(1)) scheduleHomeBottomCheck();
         });
@@ -111,28 +112,37 @@ final class SignInScreen {
                 && (model.homeLoaded || model.homeFailed);
     }
 
-    private void refreshHome() {
-        if (!refresh.isShown() || !canRefreshHome()) {
-            refresh.setRefreshing(false);
-            return;
-        }
-        refresh.setRefreshing(true);
-        model.refreshHome();
+    private int refreshLabel() {
+        if (canRefreshHome()) return R.string.home_refresh;
+        if (renderedPage == PhoneTabs.Page.History && renderedFeed != null && renderedFeed == model.selected
+                && model.screen == SignInModel.Screen.HISTORY && !model.loading && !model.homeLoading
+                && model.history.videos() != null) return R.string.auth_history_refresh;
+        return 0;
     }
 
-    private void updateRefresh(boolean sameHome) {
-        if (!sameHome || !model.homeLoading) refresh.setRefreshing(false);
-        boolean available = canRefreshHome();
-        refresh.setEnabled(available || refresh.isRefreshing());
-        if (available && refreshAction == View.NO_ID) {
-            refreshAction = ViewCompat.addAccessibilityAction(scroll, context.getString(R.string.home_refresh), (v, args) -> {
-                if (!refresh.isShown() || !canRefreshHome()) return false;
-                refreshHome();
-                return true;
-            });
-        } else if (!available && refreshAction != View.NO_ID) {
-            ViewCompat.removeAccessibilityAction(scroll, refreshAction);
-            refreshAction = View.NO_ID;
+    private boolean requestRefresh() {
+        if (!refresh.isShown() || settings.isShown() || refreshLabel() == 0) {
+            refresh.setRefreshing(false);
+            return false;
+        }
+        refresh.setRefreshing(true);
+        if (renderedPage == PhoneTabs.Page.History) model.refreshHistory();
+        else model.refreshHome();
+        return true;
+    }
+
+    private void updateRefresh() {
+        boolean loading = renderedPage == PhoneTabs.Page.Home && model.homeLoading
+                || renderedPage == PhoneTabs.Page.History && model.loading
+                && model.historyOperation == SignInModel.HistoryOperation.REFRESH;
+        if (!loading) refresh.setRefreshing(false);
+        int label = refreshLabel();
+        refresh.setEnabled(label != 0 || refresh.isRefreshing());
+        if (label != refreshActionLabel) {
+            if (refreshAction != View.NO_ID) ViewCompat.removeAccessibilityAction(scroll, refreshAction);
+            refreshAction = label == 0 ? View.NO_ID : ViewCompat.addAccessibilityAction(scroll,
+                    context.getString(label), (v, args) -> requestRefresh());
+            refreshActionLabel = label;
         }
     }
 
@@ -188,12 +198,14 @@ final class SignInScreen {
         var visibleFeed = (model.screen == SignInModel.Screen.HISTORY || model.screen == SignInModel.Screen.ERROR
                 && model.retry == SignInModel.Retry.HISTORY) && (page == PhoneTabs.Page.Home || page == PhoneTabs.Page.History)
                 ? model.selected : null;
-        boolean sameHome = page == PhoneTabs.Page.Home && page == renderedPage
-                && visibleFeed != null && visibleFeed == renderedFeed;
-        if (visibleFeed == null || visibleFeed != renderedFeed || page != renderedPage) scroll.scrollTo(0, 0);
+        boolean sameFeed = page == renderedPage && visibleFeed != null && visibleFeed == renderedFeed;
+        if (!sameFeed) {
+            scroll.scrollTo(0, 0);
+            refresh.setRefreshing(false);
+        }
         renderedFeed = visibleFeed;
         renderedPage = page;
-        updateRefresh(sameHome);
+        updateRefresh();
         actionAtBottom = null;
         browserError = null;
         content.setPadding(dp(4), dp(visibleFeed != null ? 8 : 28), dp(4), dp(12));
@@ -268,8 +280,9 @@ final class SignInScreen {
                     break;
                 }
                 var results = model.history.videos().isEmpty() ? null : buildHistoryResults();
-                if (!model.loading) inlineAction("historyRefresh", R.string.auth_history_refresh, model::refreshHistory);
-                else if (model.loading && model.historyOperation == SignInModel.HistoryOperation.REFRESH) progress(R.string.auth_history_refreshing);
+                if (model.loading && model.historyOperation == SignInModel.HistoryOperation.REFRESH && !refresh.isRefreshing()) {
+                    progress(R.string.auth_history_refreshing);
+                }
                 if (!model.historyAppendFailed) historyStatus();
                 if (results == null) body(R.string.auth_history_empty);
                 else content.addView(results, params(0));
@@ -280,7 +293,7 @@ final class SignInScreen {
                             model::loadOlderHistory);
                 }
                 if (model.history.limited()) body(R.string.auth_history_limit);
-                setHistoryActionsEnabled(!model.homeLoading);
+                setHistoryActionsEnabled();
             }
             case ERROR -> {
                 heading(R.string.auth_error_title);
@@ -291,7 +304,7 @@ final class SignInScreen {
                 error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                 int retryLabel = model.message == R.string.auth_expired ? R.string.auth_new_code : R.string.auth_retry;
                 action("retry", retryLabel, true, model::retry);
-                if (model.retry == SignInModel.Retry.HISTORY) setHistoryActionsEnabled(!model.homeLoading);
+                if (model.retry == SignInModel.Retry.HISTORY) setHistoryActionsEnabled();
                 if (model.retry == SignInModel.Retry.SIGN_OUT) action("local", R.string.auth_local, false, local);
                 else if (model.retry != SignInModel.Retry.HISTORY) cancel();
             }
@@ -302,10 +315,15 @@ final class SignInScreen {
         if (model.historyStatus != 0) body(model.historyStatus).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     }
 
-    void setHistoryActionsEnabled(boolean enabled) {
-        for (String tag : new String[] {"historyRefresh", "historyMore", "retry"}) {
+    void updateHistoryControls() {
+        updateRefresh();
+        setHistoryActionsEnabled();
+    }
+
+    private void setHistoryActionsEnabled() {
+        for (String tag : new String[] {"historyMore", "retry"}) {
             View action = content.findViewWithTag(tag);
-            if (action != null) action.setEnabled(enabled);
+            if (action != null) action.setEnabled(!model.homeLoading);
         }
     }
 

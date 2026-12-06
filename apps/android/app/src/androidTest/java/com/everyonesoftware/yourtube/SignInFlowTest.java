@@ -660,7 +660,7 @@ public final class SignInFlowTest {
         });
     }
 
-    private static void pullHome(ActivityScenario<MainActivity> scenario) {
+    private static void pullToRefresh(ActivityScenario<MainActivity> scenario) {
         var origin = new int[2];
         var distance = new AtomicInteger();
         scenario.onActivity(activity -> {
@@ -694,7 +694,7 @@ public final class SignInFlowTest {
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 tap(scenario, "tab:Home");
-                pullHome(scenario);
+                pullToRefresh(scenario);
                 assertTrue(provider.started.await(5, TimeUnit.SECONDS));
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(android.R.id.content);
@@ -711,10 +711,8 @@ public final class SignInFlowTest {
                     search.set(field);
                 });
                 provider.release.countDown();
-                waitFor(scenario, activity -> {
-                    View action = activity.findViewById(android.R.id.content).findViewWithTag("historyRefresh");
-                    return action != null && action.isEnabled();
-                }, "History refresh reenabled");
+                waitFor(scenario, activity -> activity.findViewById(R.id.account_refresh).isEnabled(),
+                        "History refresh reenabled");
                 scenario.onActivity(activity -> {
                     assertSame(search.get(), activity.findViewById(android.R.id.content).findViewWithTag("historySearch"));
                     assertTrue(search.get().isFocused());
@@ -738,7 +736,7 @@ public final class SignInFlowTest {
                 await(scenario, "Couldn’t load Home. Try again.");
                 assertTrue(blocked.mkdir());
                 assertTrue(obstruction.createNewFile());
-                pullHome(scenario);
+                pullToRefresh(scenario);
                 await(scenario, "Couldn’t load Home. Try again.");
                 assertEquals(2, provider.refreshes.get());
                 assertEquals("refresh-fixture", store.load().refreshToken());
@@ -786,7 +784,7 @@ public final class SignInFlowTest {
                 scenario.onActivity(activity -> assertNull(activity.findViewById(android.R.id.content).findViewWithTag("homeMore")));
                 assertEquals(2, provider.homeMoreReads.get());
                 assertEquals(0, provider.historyReads.get());
-                pullHome(scenario);
+                pullToRefresh(scenario);
                 await(scenario, "Refreshed recommendation");
                 scenario.onActivity(activity -> assertFalse(visible(activity.findViewById(android.R.id.content), "A later recommendation")));
                 tap(scenario, "tab:History");
@@ -982,7 +980,7 @@ public final class SignInFlowTest {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 await(scenario, "Couldn’t load Home. Try again.");
-                pullHome(scenario);
+                pullToRefresh(scenario);
                 assertTrue(provider.started.await(5, TimeUnit.SECONDS));
                 tap(scenario, "tab:Subscriptions");
                 tap(scenario, "settings");
@@ -1054,10 +1052,9 @@ public final class SignInFlowTest {
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(android.R.id.content);
                     EditText field = root.findViewWithTag("historySearch");
-                    View refresh = root.findViewWithTag("historyRefresh");
                     View row = root.findViewWithTag("historyVideo:01234567890");
                     assertNotNull(field.getCompoundDrawablesRelative()[0]);
-                    assertTrue(field.getTop() < refresh.getTop());
+                    assertNull(root.findViewWithTag("historyRefresh"));
                     assertEquals(android.widget.LinearLayout.HORIZONTAL, ((android.widget.LinearLayout) row).getOrientation());
                     previousRow.set(row);
                 });
@@ -1110,9 +1107,10 @@ public final class SignInFlowTest {
                 await(scenario, "Brand history");
                 await(scenario, "Load older videos");
                 search(scenario, "studio");
-                tap(scenario, "historyRefresh");
+                pullToRefresh(scenario);
                 await(scenario, "Couldn’t refresh History.");
                 await(scenario, "Another video");
+                scenario.onActivity(activity -> assertFalse(visible(activity.findViewById(R.id.account_content), "Refresh")));
                 assertEquals(0, provider.olderReads.get());
                 tap(scenario, "historyMore");
                 await(scenario, "Couldn’t load older videos.");
@@ -1123,18 +1121,28 @@ public final class SignInFlowTest {
                 await(scenario, "Another video");
                 assertEquals(2, provider.olderReads.get());
                 scenario.onActivity(activity -> assertNull(activity.findViewById(android.R.id.content).findViewWithTag("historyMore")));
-                tap(scenario, "historyRefresh");
+                pullToRefresh(scenario);
                 await(scenario, "Couldn’t refresh History.");
                 await(scenario, "Older studio video");
                 assertNotNull(store.load());
-                tap(scenario, "historyRefresh");
+                scenario.onActivity(activity -> {
+                    View scroll = activity.findViewById(R.id.account_scroll);
+                    var node = scroll.createAccessibilityNodeInfo();
+                    try {
+                        var action = node.getActionList().stream()
+                                .filter(entry -> "Refresh History".equals(String.valueOf(entry.getLabel())))
+                                .findFirst().orElseThrow(() -> new AssertionError("Missing Refresh History accessibility action"));
+                        assertTrue(scroll.performAccessibilityAction(action.getId(), null));
+                    } finally { node.recycle(); }
+                });
                 await(scenario, "Couldn’t refresh History.");
                 await(scenario, "Older studio video");
                 assertNotNull(store.load());
                 assertEquals(2, provider.refreshes.get());
-                tap(scenario, "historyRefresh");
+                pullToRefresh(scenario);
                 await(scenario, "New studio video");
                 assertEquals(3, provider.refreshes.get());
+                assertEquals(4, provider.historyReads.get());
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(android.R.id.content);
                     assertFalse(visible(root, "Older studio video"));
