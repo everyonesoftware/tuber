@@ -91,6 +91,8 @@ public final class MainActivity extends ComponentActivity {
     private ImageButton settingsButton;
     private LinearLayout settingsAccount;
     private YouTubeAuth.Video miniCardVideo;
+    private VideoPublicationDates publicationDates;
+    private java.time.LocalDate onlinePublicationDate;
     private ViewGroup destinations;
     private PhoneTabs tabs;
     private PhoneTabs.Page page = PhoneTabs.Page.Home;
@@ -195,7 +197,9 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         signIn = new ViewModelProvider(this).get(SignInModel.class);
-        accountScreen = new SignInScreen(this, signIn, this::openBrowser, this::openOnline, () -> setLocal(true), theme);
+        publicationDates = new VideoPublicationDates(root);
+        accountScreen = new SignInScreen(this, signIn, this::openBrowser, this::openOnline, () -> setLocal(true), theme,
+                publicationDates);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (fullscreen) { setFullscreen(false); return; }
@@ -532,6 +536,7 @@ public final class MainActivity extends ComponentActivity {
         boolean watch = local && !settingsOpen;
         findViewById(R.id.app_header).setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         if (accountScreen != null) accountScreen.setFeedVisible(!settingsOpen && !local);
+        if (publicationDates != null) publicationDates.setActive(started && !settingsOpen);
         settingsButton.setVisibility(settingsOpen || local || browse || signIn == null ? View.VISIBLE : View.GONE);
         if (!local && !browse && source != null) {
             // The account flow owns the screen; don't leave transport running out of reach.
@@ -559,9 +564,7 @@ public final class MainActivity extends ComponentActivity {
         TextView onlineTitle = findViewById(R.id.online_title);
         onlineTitle.setVisibility(onlineVideo == null ? View.GONE : View.VISIBLE);
         onlineTitle.setText(onlineVideo == null ? null : onlineVideo.title());
-        TextView onlineChannel = findViewById(R.id.online_channel);
-        onlineChannel.setVisibility(onlineVideo == null ? View.GONE : View.VISIBLE);
-        onlineChannel.setText(onlineVideo == null ? null : onlineVideo.channel());
+        renderOnlineByline();
         int recoveryVisibility = onlineVideo != null && onlineError != 0 ? View.VISIBLE : View.GONE;
         findViewById(R.id.playback_recovery).setVisibility(recoveryVisibility);
         tabs.render(page, !settingsOpen && !local && browse);
@@ -577,6 +580,14 @@ public final class MainActivity extends ComponentActivity {
         toggle.setEnabled(player != null);
     }
 
+    private void renderOnlineByline() {
+        TextView label = findViewById(R.id.online_channel);
+        String byline = onlineVideo == null ? null : VideoPublication.byline(this, onlineVideo,
+                VideoPublication.age(this, onlineVideo, onlinePublicationDate));
+        label.setVisibility(byline == null ? View.GONE : View.VISIBLE);
+        label.setText(byline);
+    }
+
     private void renderMiniCard() {
         ViewGroup host = findViewById(R.id.restore_player);
         if (host.getChildCount() != 0 && miniCardVideo == onlineVideo) return;
@@ -590,7 +601,6 @@ public final class MainActivity extends ComponentActivity {
             card = button;
         } else {
             card = accountScreen.miniCard(onlineVideo);
-            card.setContentDescription(getText(R.string.nav_now_playing) + ": " + onlineVideo.title());
         }
         card.setTag("restorePlayer");
         card.setMinimumHeight(PhoneTheme.dp(card, 54));
@@ -626,6 +636,11 @@ public final class MainActivity extends ComponentActivity {
         clearOnline();
         onlineVideo = video;
         onlineOwner = signIn.selected;
+        publicationDates.bind(findViewById(R.id.online_title), video, date -> {
+            if (onlineVideo != video) return;
+            onlinePublicationDate = date;
+            renderOnlineByline();
+        });
         resumePosition = 0;
         local = true;
         resolveOnline(true);
@@ -685,6 +700,8 @@ public final class MainActivity extends ComponentActivity {
 
     private void clearOnline() {
         retireOnlineAttempt();
+        if (publicationDates != null) publicationDates.unbind(findViewById(R.id.online_title));
+        onlinePublicationDate = null;
         onlineVideo = null;
         onlineOwner = null;
         onlineError = 0;
@@ -750,6 +767,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onStop() {
         started = false;
+        if (publicationDates != null) publicationDates.setActive(false);
         if (player != null) resumePosition = player.getCurrentPosition();
         playWhenAttached = false;
         if (onlineVideo != null) {

@@ -14,17 +14,15 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
-import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 
 /** One native, focusable action for the artwork, metadata and optional watch progress. */
 final class BrowseVideoCard extends LinearLayout {
-    BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails,
+    BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails, VideoPublicationDates dates,
             YouTubeAuth.Video video, boolean compact) {
-        this(context, theme, thumbnails, video, compact, false);
+        this(context, theme, thumbnails, dates, video, compact, false);
     }
 
-    BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails,
+    BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails, VideoPublicationDates dates,
             YouTubeAuth.Video video, boolean compact, boolean mini) {
         super(context);
         setOrientation(compact ? HORIZONTAL : VERTICAL);
@@ -62,7 +60,7 @@ final class BrowseVideoCard extends LinearLayout {
         artwork.addView(image, new FrameLayout.LayoutParams(-1, -1));
         addView(artwork, new LinearLayout.LayoutParams(mini ? dp(62) : compact ? dp(112) : -1, -2));
 
-        String label = context.getString(R.string.auth_history_open_video, video.title());
+        String label = context.getString(mini ? R.string.video_restore_player : R.string.auth_history_open_video, video.title());
         Integer percent = video.percentWatched();
         boolean hasProgress = !mini && percent != null && percent >= 0 && percent <= 100;
         if (hasProgress) {
@@ -90,49 +88,45 @@ final class BrowseVideoCard extends LinearLayout {
         title.setEllipsize(TextUtils.TruncateAt.END);
         theme.bind(title, p -> title.setTextColor(p.text));
         metadata.addView(title);
-        if (video.channel() != null && !video.channel().trim().isEmpty()) {
-            var channel = new TextView(context);
+        var byline = new LinearLayout(context);
+        metadata.addView(byline);
+        var channel = new TextView(context);
+        boolean hasChannel = video.channel() != null && !video.channel().trim().isEmpty();
+        if (hasChannel) {
             channel.setText(video.channel());
             channel.setTextSize(mini ? 11 : compact ? 13 : 14);
             channel.setMaxLines(1);
             channel.setEllipsize(TextUtils.TruncateAt.END);
             theme.bind(channel, p -> channel.setTextColor(p.muted));
-            metadata.addView(channel);
+            byline.addView(channel, new LayoutParams(-2, -2, 1));
             label = context.getString(R.string.video_card_details, label, video.channel());
         }
-        String age = mini ? null : publicationAge(context, video);
-        if (age != null) {
-            var publication = new TextView(context);
+        int size = mini ? 11 : compact ? 13 : 14;
+        var separator = new TextView(context);
+        if (hasChannel) {
+            separator.setText(R.string.video_age_separator);
+            separator.setTextSize(size);
+            theme.bind(separator, p -> separator.setTextColor(p.muted));
+            byline.addView(separator);
+        }
+        var publication = new TextView(context);
+        publication.setTextSize(size);
+        publication.setMaxLines(1);
+        publication.setEllipsize(TextUtils.TruncateAt.END);
+        theme.bind(publication, p -> publication.setTextColor(p.muted));
+        byline.addView(publication);
+        String baseLabel = label;
+        java.util.function.Consumer<String> showAge = age -> {
+            separator.setVisibility(age != null && hasChannel ? VISIBLE : GONE);
+            publication.setVisibility(age != null ? VISIBLE : GONE);
             publication.setText(age);
-            publication.setTextSize(compact ? 13 : 14);
-            theme.bind(publication, p -> publication.setTextColor(p.muted));
-            metadata.addView(publication);
-            label = context.getString(R.string.video_card_details, label, age);
-        }
-        if (hasProgress) {
-            label = context.getString(R.string.video_card_details, label, context.getString(R.string.auth_percent, percent));
-        }
-        setContentDescription(label);
-    }
-
-    private static String publicationAge(Context context, YouTubeAuth.Video video) {
-        if (video.publishedAge() != null) return video.publishedAge();
-        LocalDate published = video.publishedDate();
-        if (published == null) return null;
-        LocalDate today = LocalDate.now();
-        long days = ChronoUnit.DAYS.between(published, today);
-        if (days < 0) return null;
-        if (days == 0) return context.getString(R.string.video_published_today);
-        long months = (today.getYear() - published.getYear()) * 12L + today.getMonthValue() - published.getMonthValue();
-        if (published.plusMonths(months).isAfter(today)) months--;
-        if (months >= 12) return ago(context, R.plurals.video_years_ago, months / 12);
-        if (months >= 1) return ago(context, R.plurals.video_months_ago, months);
-        if (days >= 7) return ago(context, R.plurals.video_weeks_ago, days / 7);
-        return ago(context, R.plurals.video_days_ago, days);
-    }
-
-    private static String ago(Context context, int resource, long count) {
-        return context.getResources().getQuantityString(resource, (int) count, count);
+            String description = age == null ? baseLabel : context.getString(R.string.video_card_details, baseLabel, age);
+            if (hasProgress) description = context.getString(R.string.video_card_details, description,
+                    context.getString(R.string.auth_percent, percent));
+            setContentDescription(description);
+        };
+        showAge.accept(VideoPublication.age(context, video, null));
+        dates.bind(this, video, date -> showAge.accept(VideoPublication.age(context, video, date)));
     }
 
     @Override public CharSequence getAccessibilityClassName() { return Button.class.getName(); }

@@ -59,6 +59,7 @@ final class SignInScreen {
 
     private final PhoneTheme theme;
     private final VideoThumbnails thumbnails;
+    private final VideoPublicationDates publicationDates;
     private TextView browserError;
     private YouTubeAuth.Identity renderedFeed;
     private PhoneTabs.Page renderedPage;
@@ -66,7 +67,7 @@ final class SignInScreen {
     private YouTubeAuth.Identity thumbnailOwner;
 
     SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser,
-            Consumer<YouTubeAuth.Video> playVideo, Runnable local, PhoneTheme theme) {
+            Consumer<YouTubeAuth.Video> playVideo, Runnable local, PhoneTheme theme, VideoPublicationDates publicationDates) {
         context = activity;
         scroll = activity.findViewById(R.id.account_scroll);
         refresh = activity.findViewById(R.id.account_refresh);
@@ -78,6 +79,7 @@ final class SignInScreen {
         this.local = local;
 
         this.theme = theme;
+        this.publicationDates = publicationDates;
         thumbnails = new VideoThumbnails(scroll);
         theme.bind(refresh, p -> {
             refresh.setProgressBackgroundColorSchemeColor(p.surface);
@@ -152,7 +154,7 @@ final class SignInScreen {
     }
 
     View miniCard(YouTubeAuth.Video video) {
-        return new BrowseVideoCard(context, theme, thumbnails, video, true, true);
+        return new BrowseVideoCard(context, theme, thumbnails, publicationDates, video, true, true);
     }
 
     void renderAccountSettings(LinearLayout group, Runnable closeSettings, Runnable viewHistory) {
@@ -193,6 +195,7 @@ final class SignInScreen {
         content.removeAllViews();
         if (thumbnailOwner != model.selected) {
             thumbnails.clearCache();
+            publicationDates.clearCache();
             thumbnailOwner = model.selected;
         }
         var visibleFeed = (model.screen == SignInModel.Screen.HISTORY || model.screen == SignInModel.Screen.ERROR
@@ -440,7 +443,7 @@ final class SignInScreen {
 
     private void videoCard(LinearLayout parent, YouTubeAuth.Video video, boolean compact) {
         if (!HistoryResults.isVideoId(video.videoId())) return;
-        var card = new BrowseVideoCard(context, theme, thumbnails, video, compact);
+        var card = new BrowseVideoCard(context, theme, thumbnails, publicationDates, video, compact);
         card.setTag((compact ? "historyVideo:" : "homeVideo:") + video.videoId());
         var layout = params(dp(compact ? 4 : 12));
         if (!compact) {

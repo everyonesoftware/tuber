@@ -92,6 +92,9 @@
     <string name="auth_history_open_error">No app could open this YouTube video.</string>
     <string name="auth_percent">%1$d%% watched</string>
     <string name="video_card_details">%1$s, %2$s</string>
+    <string name="video_byline">%1$s · %2$s</string>
+    <string name="video_restore_player">Now playing: %1$s</string>
+    <string name="video_age_separator">" · "</string>
     <string name="video_published_today">Today</string>
     <plurals name="video_days_ago">
         <item quantity="one">%d day ago</item>

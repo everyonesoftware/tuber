@@ -23,6 +23,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import okhttp3.MediaType;
@@ -660,6 +661,97 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void publicationAgeFollowsTheVideoIntoBothPlayerViews() throws Exception {
+        Fake provider = new Fake(false);
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> null;
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "1 day ago");
+                tap(scenario, "homeVideo:" + provider.homeVideoId);
+                scenario.onActivity(activity -> {
+                    TextView byline = activity.findViewById(R.id.online_channel);
+                    assertTrue("Now playing should show the publication age",
+                            byline.getText().toString().contains("1 day ago"));
+                });
+                tap(scenario, "minimizePlayer");
+                scenario.onActivity(activity -> {
+                    View mini = activity.findViewById(R.id.restore_player).findViewWithTag("restorePlayer");
+                    assertTrue(visible(mini, "1 day ago"));
+                    assertTrue(mini.getContentDescription().toString().contains("1 day ago"));
+                });
+            }
+        });
+    }
+
+    @Test public void historyMissingDatesUsePublicMetadataAcrossSearchAndPlayback() throws Exception {
+        Fake provider = new Fake(false);
+        provider.sharedHomeVideoAge = "1 day ago";
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> null;
+            var requests = new AtomicInteger();
+            var unexpected = new AtomicBoolean();
+            var releaseDate = new CountDownLatch(1);
+            String date = java.time.LocalDate.now().minusWeeks(1).toString();
+            VideoPublicationDates.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> {
+                var request = chain.request();
+                String id = request.url().queryParameter("v");
+                if ("01234567890".equals(id)) {
+                    requests.incrementAndGet();
+                    if (!request.url().toString().equals("https://www.youtube.com/watch?v=01234567890&hl=en")
+                            || request.header("Authorization") != null || request.header("Cookie") != null
+                            || request.header("Referer") != null || !request.method().equals("GET")) unexpected.set(true);
+                    try {
+                        if (!releaseDate.await(5, TimeUnit.SECONDS)) throw new java.io.IOException("Date fixture timed out");
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new java.io.IOException(e);
+                    }
+                }
+                String canonical = "01234567890".equals(id) ? id : "ABCDEFGHIJK";
+                String html = "<head><link rel=\"canonical\" href=\"https://www.youtube.com/watch?v=" + canonical
+                        + "\"><meta itemprop=\"datePublished\" content=\"" + date + "\"></head>";
+                return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body(ResponseBody.create(html, MediaType.get("text/html"))).build();
+            }).build();
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:History");
+                await(scenario, "Brand history");
+                var originalCard = new AtomicReference<View>();
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    originalCard.set(root.findViewWithTag("historyVideo:01234567890"));
+                    assertFalse(visible(originalCard.get(), "1 week ago"));
+                });
+                waitFor(scenario, activity -> requests.get() == 1, "History publication request");
+                releaseDate.countDown();
+                await(scenario, "1 week ago");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    var card = root.findViewWithTag("historyVideo:01234567890");
+                    assertSame(originalCard.get(), card);
+                    assertTrue(visible(card, "1 week ago"));
+                    assertTrue(card.getContentDescription().toString().contains("1 week ago, 62% watched"));
+                    assertFalse(visible(root.findViewWithTag("historyVideo:abcdefghijk"), "1 week ago"));
+                });
+                search(scenario, "Brand");
+                await(scenario, "1 week ago");
+                tap(scenario, "historyVideo:01234567890");
+                scenario.onActivity(activity -> {
+                    TextView byline = activity.findViewById(R.id.online_channel);
+                    assertEquals("Channel · 1 week ago", byline.getText().toString());
+                });
+                tap(scenario, "minimizePlayer");
+                scenario.onActivity(activity -> assertTrue(visible(activity.findViewById(R.id.restore_player), "1 week ago")));
+                assertEquals(1, requests.get());
+                assertFalse(unexpected.get());
+            } finally {
+                releaseDate.countDown();
+            }
+        });
+    }
+
     private static void pullToRefresh(ActivityScenario<MainActivity> scenario) {
         var origin = new int[2];
         var distance = new AtomicInteger();
@@ -1196,12 +1288,16 @@ public final class SignInFlowTest {
         VideoThumbnails.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> {
             throw new java.io.IOException("No artwork fixture for this test");
         }).build();
+        VideoPublicationDates.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> {
+            throw new java.io.IOException("No publication fixture for this test");
+        }).build();
         try { run.run(store); }
         finally {
             fake.release.countDown();
             MainActivity.authForTest = null;
             MainActivity.browserForTest = null;
             VideoThumbnails.httpForTest = null;
+            VideoPublicationDates.httpForTest = null;
             MainActivity.resolverForTest = null;
             store.clear();
         }
@@ -1267,6 +1363,7 @@ public final class SignInFlowTest {
         boolean shortHome;
         boolean holdInitialHome;
         String homeVideoId = "ZYXWVUTSRQP";
+        String sharedHomeVideoAge;
         boolean holdHomeRefresh;
         boolean holdHomeRenewal;
         boolean expireHome;
@@ -1348,7 +1445,7 @@ public final class SignInFlowTest {
                     new HomeShelf("Recommended", java.util.Arrays.asList(new Video(homeVideoId,
                             identity.pageId() == null ? "Owner recommendation" : pageHome && reads > 1
                                     ? "Refreshed recommendation" : "A recommendation", "Channel", null, "1 day ago", null),
-                            new Video("01234567890", "Shared artwork control", "Channel", null))),
+                            new Video("01234567890", "Shared artwork control", "Channel", null, sharedHomeVideoAge, null))),
                     new HomeShelf("Shorts", java.util.Collections.singletonList(new Video("QWERTYUIOPA", "A short", "", null,
                             null, java.time.LocalDate.now().minusWeeks(1))))));
             if (shortHome) shelves.remove(1);
