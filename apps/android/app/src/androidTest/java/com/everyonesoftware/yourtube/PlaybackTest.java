@@ -325,9 +325,11 @@ public final class PlaybackTest {
             var instrumentation = InstrumentationRegistry.getInstrumentation();
             instrumentation.waitForIdleSync();
             var ui = instrumentation.getUiAutomation();
-            var progress = awaitWindow(ui, "Startup measured from attempt start");
-            Rect heading = new Rect();
+            var progress = awaitWindow(ui, "Milestones from attempt start");
+            Rect heading = new Rect(), total = new Rect();
             progress.findAccessibilityNodeInfosByText("Playback progress").get(0).getBoundsInScreen(heading);
+            progress.findAccessibilityNodeInfosByText("to start").get(0).getBoundsInScreen(total);
+            heading.union(total);
             assertTrue("Progress opens next to the hamburger, not at the bottom of the screen", heading.top >= launcher.bottom
                     && heading.top < picture.bottom && heading.left < launcher.right && heading.right > launcher.left);
             assertFalse(progress.findAccessibilityNodeInfosByText("Player ready").isEmpty());
@@ -362,6 +364,52 @@ public final class PlaybackTest {
 
     private static String activityString(int resource) {
         return InstrumentationRegistry.getInstrumentation().getTargetContext().getString(resource);
+    }
+
+    @Test public void progressFooterCanBeReachedInAWindowShorterThanItsHeaderAndFooter() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                View anchor = new View(activity) {
+                    @Override public void getWindowVisibleDisplayFrame(Rect frame) {
+                        super.getWindowVisibleDisplayFrame(frame);
+                        int[] location = new int[2];
+                        getLocationOnScreen(location);
+                        frame.top = location[1];
+                        frame.bottom = frame.top + PhoneTheme.dp(this, 132);
+                    }
+                };
+                var frame = new android.widget.FrameLayout.LayoutParams(48, PhoneTheme.dp(anchor, 24));
+                activity.addContentView(anchor, frame);
+                anchor.post(() -> {
+                    var flyout = new PlayerFlyout(anchor, new PhoneTheme(activity).current(),
+                            R.string.playback_progress_title, 328, true);
+                    flyout.header.addView(new View(activity), new android.widget.LinearLayout.LayoutParams(-1, PhoneTheme.dp(anchor, 75)));
+                    flyout.body.addView(new View(activity), new android.widget.LinearLayout.LayoutParams(-1, PhoneTheme.dp(anchor, 90)));
+                    var copy = new android.widget.Button(activity);
+                    copy.setText(R.string.playback_progress_copy);
+                    flyout.footer.addView(copy);
+                    assertTrue(flyout.open(false, () -> {}));
+                });
+            });
+            var instrumentation = InstrumentationRegistry.getInstrumentation();
+            var window = awaitWindow(instrumentation.getUiAutomation(), "Playback progress");
+            var scroller = window.findAccessibilityNodeInfosByText("Playback progress").get(0).getParent();
+            while (scroller != null && !scroller.isScrollable()) scroller = scroller.getParent();
+            assertNotNull("Short popup must scroll the header, checklist and footer together", scroller);
+            boolean reached = false;
+            for (int i = 0; i < 4; i++) {
+                var actions = instrumentation.getUiAutomation().getRootInActiveWindow()
+                        .findAccessibilityNodeInfosByText("Copy startup summary");
+                if (!actions.isEmpty() && actions.get(0).isVisibleToUser()) {
+                    reached = true;
+                    break;
+                }
+                if (!scroller.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) break;
+                SystemClock.sleep(300);
+            }
+            assertTrue("Copy must be reachable by scrolling the short popup", reached);
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ESCAPE);
+        }
     }
 
     @Test public void playbackErrorDismissesChoiceFlyoutButKeepsProgressAvailable() {
@@ -439,7 +487,7 @@ public final class PlaybackTest {
         }
     }
 
-    private static void clickFlyoutChoice(AccessibilityNodeInfo window, String label) {
+    static void clickFlyoutChoice(AccessibilityNodeInfo window, String label) {
         for (var node : window.findAccessibilityNodeInfosByText(label)) {
             if ((node.getText() != null && label.contentEquals(node.getText()))
                     || (node.getContentDescription() != null && label.contentEquals(node.getContentDescription()))) {
@@ -451,7 +499,7 @@ public final class PlaybackTest {
         fail("Missing clickable flyout choice: " + label);
     }
 
-    private static AccessibilityNodeInfo awaitWindow(android.app.UiAutomation ui, String text) {
+    static AccessibilityNodeInfo awaitWindow(android.app.UiAutomation ui, String text) {
         for (int tries = 0; tries < 50; tries++) {
             var window = ui.getRootInActiveWindow();
             if (window != null && !window.findAccessibilityNodeInfosByText(text).isEmpty()) return window;

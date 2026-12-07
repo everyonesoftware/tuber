@@ -523,6 +523,80 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void progressCopiesCollapsedDiscoveryAndRetryStartsFresh() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var calls = new AtomicInteger();
+            var release = new CountDownLatch(1);
+            MainActivity.resolverForTest = (id, attempt) -> {
+                if (calls.incrementAndGet() != 1) return OnlineMediaTest.fixture(id, attempt);
+                try {
+                    if (!release.await(10, TimeUnit.SECONDS)) throw new AssertionError("Progress never opened");
+                    return OnlineMediaTest.incompatibleFixture(id, attempt);
+                } catch (InterruptedException ignored) { return null; }
+            };
+            var instrumentation = InstrumentationRegistry.getInstrumentation();
+            var ui = instrumentation.getUiAutomation();
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                tap(scenario, "playbackProgress");
+                var starting = PlaybackTest.awaitWindow(ui, "Starting playback");
+                PlaybackTest.clickFlyoutChoice(starting, "Find video streams");
+                release.countDown();
+                PlaybackTest.awaitWindow(ui, "No compatible audio and video found");
+                PlaybackTest.awaitWindow(ui, "Compatible tracks: 0 video · 1 audio");
+                assertProgressEscape(scenario, "Retry playback");
+                tap(scenario, "playbackProgress");
+                PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Retry playback"), "Retry playback");
+                awaitOnlinePlayback(scenario);
+                assertEquals(2, calls.get());
+                // Retry opens the new attempt, not the old expanded panel.
+                var progress = PlaybackTest.awaitWindow(ui, "Copy startup summary");
+                assertTrue(progress.findAccessibilityNodeInfosByText("Prepare media source").isEmpty());
+                PlaybackTest.clickFlyoutChoice(progress, "Copy startup summary");
+                instrumentation.waitForIdleSync();
+                scenario.onActivity(activity -> {
+                    var clipboard = activity.getSystemService(android.content.ClipboardManager.class);
+                    var clip = clipboard.getPrimaryClip();
+                    assertNotNull(clip);
+                    String text = clip.getItemAt(0).getText().toString();
+                    assertTrue(text.contains("Playback started"));
+                    assertTrue(clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"));
+                    assertTrue(text.contains("Prepare media source:"));
+                    assertTrue(text.contains("Formats inspected: 2"));
+                    assertTrue(text.contains("Compatible tracks: 1 video · 1 audio"));
+                    assertFalse(text.contains("ZYXWVUTSRQP"));
+                    assertFalse(text.contains("googlevideo.com"));
+                    assertFalse(text.contains("Failed"));
+                });
+                PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Find video streams"), "Find video streams");
+                PlaybackTest.awaitWindow(ui, "Prepare media source");
+                assertFalse(PlaybackTest.awaitWindow(ui, "Copy startup summary")
+                        .findAccessibilityNodeInfosByText("Copy startup summary").isEmpty());
+                assertProgressEscape(scenario, "Copy startup summary");
+                scenario.onActivity(activity -> assertNotNull(
+                        ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer()));
+            } finally {
+                release.countDown();
+            }
+        });
+    }
+
+    private static void assertProgressEscape(ActivityScenario<MainActivity> scenario, String footerAction) {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var ui = instrumentation.getUiAutomation();
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_TAB);
+        var node = PlaybackTest.awaitWindow(ui, footerAction).findAccessibilityNodeInfosByText(footerAction).get(0);
+        if (!node.isFocused()) assertTrue(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS));
+        instrumentation.waitForIdleSync();
+        assertTrue(PlaybackTest.awaitWindow(ui, footerAction).findAccessibilityNodeInfosByText(footerAction).get(0).isFocused());
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ESCAPE);
+        instrumentation.waitForIdleSync();
+        assertTrue(ui.getRootInActiveWindow().findAccessibilityNodeInfosByText(footerAction).isEmpty());
+        scenario.onActivity(activity -> assertTrue(activity.findViewById(R.id.root)
+                .findViewWithTag("playbackProgress").isFocused()));
+    }
+
     @Test public void closingLoadingVideoCancelsItsAttemptBeforeAnotherCardPlays() throws Exception {
         withFixture(new Fake(false), store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));

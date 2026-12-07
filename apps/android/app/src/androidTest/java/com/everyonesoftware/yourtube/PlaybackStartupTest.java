@@ -49,6 +49,7 @@ public class PlaybackStartupTest {
         startup.mark(FIRST_FRAME);
         clock.set(3_000);
         assertEquals(21, startup.elapsedMillis());
+        assertEquals("Time to start stays at playback started, not the late first frame", 17, startup.totalMillis());
     }
 
     @Test public void failureFreezesElapsedAndKeepsOnlyMilestonesAlreadySeen() {

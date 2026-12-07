@@ -139,9 +139,7 @@ public final class MainActivity extends ComponentActivity {
         theme.bind(onlineTitle, p -> onlineTitle.setTextColor(p.text));
         Button retryOnline = findViewById(R.id.retry_online);
         bindAction(retryOnline, true);
-        retryOnline.setOnClickListener(v -> {
-            if (onlineVideo != null && started && onlineError != 0) resolveOnline(true);
-        });
+        retryOnline.setOnClickListener(v -> retryOnlinePlayback());
         Button openYouTube = findViewById(R.id.open_youtube);
         bindAction(openYouTube, false);
         openYouTube.setOnClickListener(v -> {
@@ -412,7 +410,16 @@ public final class MainActivity extends ComponentActivity {
     private void openPlaybackProgress(View anchor) {
         if (startup == null || !started || !local || !anchor.isShown()) return;
         dismissPlayerPanels();
-        startup.show(anchor, theme.current(), overlay::armHide);
+        var owner = startup;
+        owner.show(anchor, theme.current(), overlay::armHide, () -> startup == owner && onlineError != 0, () -> {
+            if (startup != owner) return;
+            owner.dismiss();
+            retryOnlinePlayback();
+            var retried = startup;
+            anchor.post(() -> {
+                if (retried != owner && startup == retried && !settings.isShown()) openPlaybackProgress(anchor);
+            });
+        });
     }
 
     private void openPlayerMenu(PlayerOverlay.Action action, View anchor) {
@@ -686,6 +693,10 @@ public final class MainActivity extends ComponentActivity {
         resolveOnline(true);
     }
 
+    private void retryOnlinePlayback() {
+        if (onlineVideo != null && started && onlineError != 0) resolveOnline(true);
+    }
+
     private void resolveOnline(boolean autoplay) {
         resetPlayerViewport();
         retireOnlineAttempt();
@@ -695,6 +706,7 @@ public final class MainActivity extends ComponentActivity {
         startup = timing;
         onlineError = 0;
         var attempt = new PublicVideoSource.Attempt();
+        timing.setDiscovery(attempt.discovery);
         onlineAttempt = attempt;
         PublicVideoSource.Resolver resolver = resolverForTest == null ? PublicVideoSource::resolve : resolverForTest;
         String id = onlineVideo.videoId();
@@ -704,6 +716,7 @@ public final class MainActivity extends ComponentActivity {
             MediaSource resolved = null;
             try { if (!attempt.cancelled()) resolved = resolver.resolve(id, attempt); }
             catch (Exception ignored) { /* Do not expose provider URLs or response details. */ }
+            if (resolved == null) attempt.discovery.fail();
             MediaSource result = resolved;
             runOnUiThread(() -> {
                 if (!started || onlineAttempt != attempt || attempt.cancelled()) return;
@@ -723,11 +736,11 @@ public final class MainActivity extends ComponentActivity {
 
     private void failOnline(int message) {
         setFullscreen(false);
-        if (startup != null) startup.failed();
         retireOnlineAttempt();
         onlineError = message;
+        if (startup != null) startup.failed();
         source = null;
-        releasePlayer();
+        releasePlayer(startup != null && startup.showing());
         status.setText(message);
         renderChrome();
     }
@@ -861,8 +874,8 @@ public final class MainActivity extends ComponentActivity {
             @Override public void onPlayerError(PlaybackException error) {
                 if (player != attached) return;
                 if (playerMenu != null) playerMenu.dismiss();
-                timing.failed();
                 if (onlineVideo == null) {
+                    timing.failed();
                     setFullscreen(false);
                     status.setText(R.string.playback_error);
                     renderChrome();
@@ -879,7 +892,11 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void releasePlayer() {
-        dismissPlayerPanels();
+        releasePlayer(false);
+    }
+
+    private void releasePlayer(boolean keepStartupFlyout) {
+        if (!keepStartupFlyout) dismissPlayerPanels();
         chaptersOpen = false;
         setChapters(Collections.emptyList());
         renderChapterVisibility();

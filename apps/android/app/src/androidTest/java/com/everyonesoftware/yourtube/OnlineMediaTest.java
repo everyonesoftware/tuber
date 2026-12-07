@@ -131,6 +131,14 @@ public final class OnlineMediaTest {
         return new DataSpec.Builder().setUri(uri).setPosition(position).setLength(length).build();
     }
 
+    static MediaSource incompatibleFixture(String id, PublicVideoSource.Attempt attempt) throws Exception {
+        var reply = player(id, 4096, 4096);
+        reply.getJSONObject("streamingData").getJSONArray("adaptiveFormats").remove(0);
+        return PublicVideoSource.assemble(id, reply, attempt, new OkHttpClient.Builder().addInterceptor(chain -> {
+            throw new AssertionError("Catalog validation does not make reachability requests");
+        }).build());
+    }
+
     static MediaSource fixture(String id, PublicVideoSource.Attempt attempt) throws Exception {
         var assets = InstrumentationRegistry.getInstrumentation().getContext().getAssets();
         byte[] video, audio;

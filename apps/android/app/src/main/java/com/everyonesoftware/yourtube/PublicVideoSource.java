@@ -34,6 +34,7 @@ final class PublicVideoSource {
     interface Resolver { MediaSource resolve(String videoId, Attempt attempt) throws Exception; }
 
     static final class Attempt {
+        final StreamDiscovery discovery = new StreamDiscovery();
         private final Set<Call> calls = new HashSet<>();
         private boolean cancelled;
         private List<VideoChapters.Chapter> chapters;
@@ -83,6 +84,7 @@ final class PublicVideoSource {
 
     static MediaSource resolve(String id, Attempt attempt) throws IOException, JSONException {
         if (!HistoryResults.isVideoId(id)) throw unavailable();
+        attempt.discovery.begin(StreamDiscovery.Step.STREAM_LIST);
         // Public bootstrap and VISIONOS profile from the repo-pinned YoutubeExplode VideoController.
         String bootstrap = fetch(new Request.Builder().url(YOUTUBE + "/sw.js_data")
                 .header("Accept", "application/json")
@@ -105,7 +107,9 @@ final class PublicVideoSource {
 
     static MediaSource assemble(String id, JSONObject player, Attempt attempt, OkHttpClient http)
             throws IOException, JSONException {
-        Catalog catalog = catalog(id, player);
+        attempt.discovery.begin(StreamDiscovery.Step.COMPATIBLE_TRACKS);
+        Catalog catalog = catalog(id, player, attempt.discovery);
+        attempt.discovery.begin(StreamDiscovery.Step.MEDIA_SOURCE);
         byte[] xml = catalog.manifest().getBytes(StandardCharsets.UTF_8);
         var manifest = new DashManifestParser().parse(MANIFEST_PATH, new ByteArrayInputStream(xml));
         var source = new DashMediaSource.Factory(() -> new PublicMediaDataSource(http, attempt, catalog.video(), catalog.audio()))
@@ -117,10 +121,15 @@ final class PublicVideoSource {
                 ? supplied : null;
         String display = text != null && text.length() <= 16_384 ? text : null;
         attempt.publishMetadata(VideoChapters.parse(text, catalog.duration()), display);
+        attempt.discovery.finish();
         return source;
     }
 
     static Catalog catalog(String id, JSONObject player) throws IOException, JSONException {
+        return catalog(id, player, null);
+    }
+
+    private static Catalog catalog(String id, JSONObject player, StreamDiscovery discovery) throws IOException, JSONException {
         var details = player.getJSONObject("videoDetails");
         if (!HistoryResults.isVideoId(id) || !id.equals(details.getString("videoId")) || details.optBoolean("isLiveContent")
                 || !"OK".equals(player.getJSONObject("playabilityStatus").getString("status"))) throw unavailable();
@@ -129,6 +138,7 @@ final class PublicVideoSource {
         var formats = player.getJSONObject("streamingData").getJSONArray("adaptiveFormats");
         if (formats.length() > 128) throw unavailable();
         Track video = null, audio = null;
+        int videoCount = 0, audioCount = 0;
         for (int index = 0; index < formats.length(); index++) {
             var format = formats.optJSONObject(index);
             if (format == null || format.has("drmFamilies") || format.has("licenseInfos") || format.has("signatureCipher")) continue;
@@ -141,10 +151,12 @@ final class PublicVideoSource {
             Track track;
             try { track = track(format, mime, isVideo); }
             catch (IOException | JSONException ignored) { continue; }
+            if (isVideo) videoCount++; else audioCount++;
             if (isVideo && (video == null || track.height() > video.height()
                     || track.height() == video.height() && track.bitrate() > video.bitrate())) video = track;
             if (isAudio && (audio == null || track.bitrate() > audio.bitrate())) audio = track;
         }
+        if (discovery != null) discovery.counts(formats.length(), videoCount, audioCount);
         if (video == null || audio == null || video.url().equals(audio.url())) throw unavailable();
         return new Catalog(duration, video, audio);
     }
