@@ -39,7 +39,7 @@ import androidx.media3.datasource.ContentDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
-import androidx.media3.common.TrackSelectionParameters;
+
 import androidx.media3.ui.PlayerView;
 import java.net.URI;
 import java.util.Collections;
@@ -65,6 +65,7 @@ public final class MainActivity extends ComponentActivity {
     private boolean chaptersOpen;
     private PlaybackStartup startup;
     private AlertDialog playerOptions;
+    private PlayerFlyout playerMenu;
     private boolean fullscreen;
     private int windowedOrientation;
     private WindowInsetsCompat latestInsets;
@@ -158,9 +159,9 @@ public final class MainActivity extends ComponentActivity {
         playerAction(R.id.dismiss_mini_player, this::closePlayer);
         playerAction(R.id.toggle_mini_player, this::toggleMiniPlayer);
         chapterPanel.bind(theme, this::seekChapter, () -> setChaptersOpen(false));
-        overlay.bind(stage, theme, anchor -> { if (startup != null) startup.show(this, anchor); },
+        overlay.bind(stage, theme, this::openPlaybackProgress,
                 this::closePlayer, this::toggleMiniPlayer, this::openPlayerAction, this::openPlayerVolume,
-                this::openWindowedOptions, this::openPlaybackSettings, () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
+                this::openWindowedOptions, () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
         View buffering = stage.findViewById(androidx.media3.ui.R.id.exo_buffering);
         if (buffering instanceof ProgressBar indicator) {
             theme.bind(indicator, p -> indicator.setIndeterminateTintList(ColorStateList.valueOf(p.accent)));
@@ -376,7 +377,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void dismissPlayerPanels() {
-        if (playbackSettings != null) playbackSettings.dismiss();
+        if (playerMenu != null) playerMenu.dismiss();
         if (startup != null) startup.dismiss();
         if (playerOptions != null) {
             var closing = playerOptions;
@@ -408,24 +409,27 @@ public final class MainActivity extends ComponentActivity {
         }));
     }
 
-    private android.widget.PopupWindow playbackSettings;
+    private void openPlaybackProgress(View anchor) {
+        if (startup == null || !started || !local || !anchor.isShown()) return;
+        dismissPlayerPanels();
+        startup.show(anchor, theme.current(), overlay::armHide);
+    }
 
-    private void openPlaybackSettings(View anchor) {
+    private void openPlayerMenu(PlayerOverlay.Action action, View anchor) {
         Player owner = player;
-        if (!ownsPlayer(owner) || fullscreen || !anchor.isShown()) return;
+        if (!ownsPlayer(owner) || owner.getPlayerError() != null || !anchor.isShown()) return;
         if (chaptersOpen) setChaptersOpen(false);
         dismissPlayerPanels();
-        var popup = PlayerOptions.settings(anchor, theme, owner, rate -> {
-            if (ownsPlayer(owner)) owner.setPlaybackSpeed(rate);
+        var menu = PlayerOptions.menu(action, anchor, theme.current(), owner, rate -> {
+            if (ownsPlayer(owner) && owner.getPlayerError() == null) owner.setPlaybackSpeed(rate);
         }, parameters -> {
-            if (ownsPlayer(owner)) owner.setTrackSelectionParameters(parameters);
+            if (ownsPlayer(owner) && owner.getPlayerError() == null) owner.setTrackSelectionParameters(parameters);
         });
-        playbackSettings = popup;
-        popup.setOnDismissListener(() -> {
-            if (playbackSettings == popup) playbackSettings = null;
-            if (anchor.isShown() && !anchor.isInTouchMode()) anchor.requestFocus();
-        });
-        popup.showAsDropDown(anchor, 0, 0, android.view.Gravity.END);
+        playerMenu = menu;
+        if (!menu.open(fullscreen, () -> {
+            if (playerMenu == menu) playerMenu = null;
+            overlay.armHide();
+        })) playerMenu = null;
     }
 
     private void openWindowedOptions(View anchor) {
@@ -479,17 +483,11 @@ public final class MainActivity extends ComponentActivity {
     private void openPlayerAction(PlayerOverlay.Action action, View anchor) {
         Player owner = player;
         if (!ownsPlayer(owner)) return;
-        Consumer<TrackSelectionParameters> select = parameters -> {
-            if (ownsPlayer(owner)) owner.setTrackSelectionParameters(parameters);
-        };
+
         switch (action) {
             case LIKE, SAVE -> showPlayerOptions(PlayerOptions.message(this, action.label, R.string.player_account_action_unavailable));
             case DOWNLOAD -> showPlayerOptions(PlayerOptions.message(this, action.label, R.string.player_export_unavailable));
-            case SPEED -> showPlayerOptions(PlayerOptions.speed(this, owner, rate -> {
-                if (ownsPlayer(owner)) owner.setPlaybackSpeed(rate);
-            }));
-            case QUALITY -> showPlayerOptions(PlayerOptions.quality(this, owner, select));
-            case CAPTIONS -> showPlayerOptions(PlayerOptions.captions(this, owner, select));
+            case SPEED, QUALITY, CAPTIONS -> openPlayerMenu(action, anchor);
             case SHARE -> shareVideo();
             case FULLSCREEN -> {
                 setFullscreen(!fullscreen);
@@ -862,6 +860,7 @@ public final class MainActivity extends ComponentActivity {
 
             @Override public void onPlayerError(PlaybackException error) {
                 if (player != attached) return;
+                if (playerMenu != null) playerMenu.dismiss();
                 timing.failed();
                 if (onlineVideo == null) {
                     setFullscreen(false);

@@ -8,13 +8,13 @@ import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.SystemClock;
-import android.view.Gravity;
+
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.widget.PopupWindow;
+
 import android.widget.RadioButton;
 import android.widget.TextView;
 import androidx.lifecycle.Lifecycle;
@@ -60,12 +60,21 @@ public final class PlaybackTest {
                     assertTrue(tag, control(root, tag).getGlobalVisibleRect(button));
                     assertTrue(tag + " must sit on the portrait video", button.top >= picture.top && button.bottom <= picture.bottom);
                 }
-                Rect gear = new Rect(), share = new Rect(), progress = new Rect(), close = new Rect();
-                assertTrue(control(root, "playerSettings").getGlobalVisibleRect(gear));
-                assertTrue(control(root, "playerAction:share").getGlobalVisibleRect(share));
+                Rect previous = new Rect(), progress = new Rect(), close = new Rect();
+                assertNull("Direct controls replace the gear", root.findViewWithTag("playerSettings"));
+                for (String action : new String[]{"speed", "quality", "captions", "share"}) {
+                    View button = control(root, "playerAction:" + action);
+                    Rect target = new Rect();
+                    assertTrue(action, button.getGlobalVisibleRect(target));
+                    assertTrue(action + " is below the picture", target.top >= picture.bottom);
+                    assertEquals(action + " hit width", PhoneTheme.dp(button, 48), target.width());
+                    assertEquals(action + " hit height", PhoneTheme.dp(button, 48), target.height());
+                    assertTrue(action + " order", previous.isEmpty() || target.top == previous.top && previous.right <= target.left);
+                    previous.set(target);
+                }
                 assertTrue(control(root, "playbackProgress").getGlobalVisibleRect(progress));
                 assertTrue(control(root, "closePlayer").getGlobalVisibleRect(close));
-                assertTrue(gear.top >= picture.bottom && gear.right <= share.left && gear.top == share.top);
+
                 assertTrue(progress.right <= close.left && progress.top == close.top);
                 assertFalse(root.findViewById(R.id.app_header).isShown());
                 assertTrue(stage(activity).isClickable());
@@ -111,6 +120,38 @@ public final class PlaybackTest {
                 assertEquals("Chapters: Ridgeline", control(root, "currentChapter").getContentDescription());
             });
             scenario.onActivity(activity -> assertSame(owned[0], stage(activity).getPlayer()));
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "currentChapter"), .5f, .5f);
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerAction:speed"), .5f, .5f);
+            var instrumentation = InstrumentationRegistry.getInstrumentation();
+            awaitWindow(instrumentation.getUiAutomation(), "1.5×");
+            scenario.onActivity(activity -> assertFalse(control(activity.findViewById(R.id.root), "chapterPanel").isShown()));
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        }
+    }
+
+    @Test public void compactPortraitKeepsChapterAndActionsReachable() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                View host = activity.findViewById(R.id.screen_host);
+                var size = host.getLayoutParams();
+                size.width = PhoneTheme.dp(host, 240);
+                host.setLayoutParams(size);
+                activity.openSource(fixture(), false, List.of(new VideoChapters.Chapter(0, "Trailhead"),
+                        new VideoChapters.Chapter(5, "Middle"), new VideoChapters.Chapter(10, "End")));
+            });
+            await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "compact portrait fixture ready");
+            scenario.onActivity(activity -> {
+                View root = activity.findViewById(R.id.root);
+                Rect chapter = new Rect();
+                assertTrue(control(root, "currentChapter").getGlobalVisibleRect(chapter));
+                assertTrue("Chapter title has room to be read", chapter.width() >= PhoneTheme.dp(root, 72));
+                for (String key : List.of("speed", "quality", "captions", "share")) {
+                    Rect action = new Rect();
+                    assertTrue(control(root, "playerAction:" + key).getGlobalVisibleRect(action));
+                    assertEquals(key, PhoneTheme.dp(root, 48), action.width());
+                    assertTrue(key, action.top >= chapter.bottom);
+                }
+            });
         }
     }
 
@@ -221,6 +262,28 @@ public final class PlaybackTest {
                 assertTrue(menu.top == close.top && menu.left < close.left && close.top < playback.top);
                 assertSame(original[0], activity);
                 assertSame(attached[0], stage(activity).getPlayer());
+            });
+            var instrumentation = InstrumentationRegistry.getInstrumentation();
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+            instrumentation.waitForIdleSync();
+            Rect speed = new Rect();
+            scenario.onActivity(activity -> {
+                View button = control(activity.findViewById(R.id.root), "playerAction:speed");
+                assertFalse("D-pad leaves touch mode", button.isInTouchMode());
+                assertTrue("Fullscreen speed accepts focus", button.requestFocus());
+                assertTrue(button.getGlobalVisibleRect(speed));
+            });
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+            var menu = awaitWindow(instrumentation.getUiAutomation(), "1×");
+            Rect option = new Rect();
+            menu.findAccessibilityNodeInfosByText("1×").get(0).getBoundsInScreen(option);
+            assertTrue("Fullscreen speed choices open above their button", option.bottom <= speed.top);
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ESCAPE);
+            instrumentation.waitForIdleSync();
+            scenario.onActivity(activity -> {
+                View root = activity.findViewById(R.id.root);
+                assertTrue("Closing the flyout restores keyboard focus", control(root, "playerAction:speed").hasFocus());
+                assertSame(attached[0], stage(activity).getPlayer());
                 assertTrue(control(root, "playerAction:fullscreen").performClick());
                 assertFalse(root.findViewWithTag("nowPlayingTitle").isShown());
             });
@@ -253,34 +316,77 @@ public final class PlaybackTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> activity.openSource(fixture(), true));
             await(scenario, player -> player.isPlaying() && player.getCurrentPosition() > 500, "reported startup");
+            Rect launcher = new Rect(), picture = new Rect();
+            scenario.onActivity(activity -> {
+                assertTrue(control(activity.findViewById(R.id.root), "playbackProgress").getGlobalVisibleRect(launcher));
+                assertTrue(stage(activity).getGlobalVisibleRect(picture));
+            });
             tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playbackProgress"), .5f, .5f);
             var instrumentation = InstrumentationRegistry.getInstrumentation();
             instrumentation.waitForIdleSync();
             var ui = instrumentation.getUiAutomation();
-            var sheet = awaitWindow(ui, "Startup measured from attempt start");
-            assertFalse(sheet.findAccessibilityNodeInfosByText("Playback progress").isEmpty());
-            assertFalse(sheet.findAccessibilityNodeInfosByText("Player ready").isEmpty());
-            assertFalse(sheet.findAccessibilityNodeInfosByText("Startup measured from attempt start").isEmpty());
-            assertTrue("A local file never contacts YouTube", sheet.findAccessibilityNodeInfosByText("Find video streams").isEmpty());
+            var progress = awaitWindow(ui, "Startup measured from attempt start");
+            Rect heading = new Rect();
+            progress.findAccessibilityNodeInfosByText("Playback progress").get(0).getBoundsInScreen(heading);
+            assertTrue("Progress opens next to the hamburger, not at the bottom of the screen", heading.top >= launcher.bottom
+                    && heading.top < picture.bottom && heading.left < launcher.right && heading.right > launcher.left);
+            assertFalse(progress.findAccessibilityNodeInfosByText("Player ready").isEmpty());
+            assertTrue("A local file never contacts YouTube", progress.findAccessibilityNodeInfosByText("Find video streams").isEmpty());
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             instrumentation.waitForIdleSync();
-            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerSettings"), .5f, .5f);
-            instrumentation.waitForIdleSync();
-            var panel = awaitWindow(ui, "Playback settings");
-            assertFalse(panel.findAccessibilityNodeInfosByText("Video quality").isEmpty());
-            assertFalse(panel.findAccessibilityNodeInfosByText("Closed captioning").isEmpty());
-            var options = panel.findAccessibilityNodeInfosByText("Playback speed").stream().filter(AccessibilityNodeInfo::isClickable).collect(java.util.stream.Collectors.toList());
-            assertEquals(1, options.size());
-            assertTrue(options.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK));
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerAction:speed"), .5f, .5f);
             var menu = awaitWindow(ui, "1.5×");
             var choices = menu.findAccessibilityNodeInfosByText("1.5×");
             assertEquals(1, choices.size());
             assertTrue(choices.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK));
             await(scenario, player -> player.getPlaybackParameters().speed == 1.5f, "speed choice reaches player");
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerAction:speed"), .5f, .5f);
+            assertTrue(awaitWindow(ui, "1.5×").findAccessibilityNodeInfosByText("1.5×").get(0).isChecked());
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerAction:quality"), .5f, .5f);
+            var quality = awaitWindow(ui, "Auto");
+            assertTrue(quality.findAccessibilityNodeInfosByText("Auto").get(0).isChecked());
+            var resolution = quality.findAccessibilityNodeInfosByText("p").stream()
+                    .filter(node -> node.isCheckable() && !node.isChecked()).findFirst().orElseThrow();
+            assertTrue(resolution.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+            await(scenario, player -> player.getTrackSelectionParameters().overrides.values().stream()
+                    .anyMatch(override -> override.getType() == C.TRACK_TYPE_VIDEO), "quality choice reaches player");
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerAction:captions"), .5f, .5f);
+            awaitWindow(ui, activityString(R.string.player_no_captions));
+            tapView(scenario, PlaybackTest::stage, .05f, .15f);
+            var playerWindow = awaitWindow(ui, activityString(R.string.player_share));
+            assertTrue(playerWindow.findAccessibilityNodeInfosByText(activityString(R.string.player_no_captions)).isEmpty());
+            scenario.onActivity(activity -> assertNotNull(stage(activity).getPlayer()));
         }
     }
 
-    @Test public void captionsCanBeRestoredWithoutClosingPlaybackSettings() {
+    private static String activityString(int resource) {
+        return InstrumentationRegistry.getInstrumentation().getTargetContext().getString(resource);
+    }
+
+    @Test public void playbackErrorDismissesChoiceFlyoutButKeepsProgressAvailable() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> activity.openSource(fixture(), false));
+            await(scenario, player -> player.getPlaybackState() == Player.STATE_READY, "before fixture failure");
+            var ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerAction:speed"), .5f, .5f);
+            awaitWindow(ui, "1.5×");
+            scenario.onActivity(activity -> {
+                var player = (androidx.media3.exoplayer.ExoPlayer) stage(activity).getPlayer();
+                var context = InstrumentationRegistry.getInstrumentation().getContext();
+                player.setMediaSource(new DashMediaSource.Factory(() -> new AssetDataSource(context))
+                        .setLoadErrorHandlingPolicy(new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(0))
+                        .createMediaSource(MediaItem.fromUri("asset:///missing-playback-fixture.mpd")));
+                player.prepare();
+            });
+            var window = awaitWindow(ui, activityString(R.string.playback_error));
+            assertTrue(window.findAccessibilityNodeInfosByText("1.5×").isEmpty());
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playbackProgress"), .5f, .5f);
+            awaitWindow(ui, "Playback progress");
+        }
+    }
+
+    @Test public void captionsCanBeRestoredFromTheReopenedFlyout() {
         String captionLabel = "Fixture subtitles";
         var format = new Format.Builder().setSampleMimeType(MimeTypes.TEXT_VTT).setLabel(captionLabel).build();
         var group = new TrackGroup("captions", format);
@@ -296,31 +402,33 @@ public final class PlaybackTest {
                 });
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         var offLabel = instrumentation.getTargetContext().getString(R.string.player_captions_off);
-        var settingsLabel = instrumentation.getTargetContext().getString(R.string.player_settings);
-        var captionsLabel = instrumentation.getTargetContext().getString(R.string.player_closed_captioning);
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            PopupWindow[] popup = {null};
+            PlayerFlyout[] popup = {null};
+
             scenario.onActivity(activity -> {
-                View anchor = activity.findViewById(R.id.root);
+                activity.openSource(fixture(), false);
                 assertTrue(player.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_TEXT));
-                popup[0] = PlayerOptions.settings(anchor, new PhoneTheme(activity), player,
-                        rate -> fail("Unexpected speed change"), parameters::set);
-                popup[0].showAtLocation(anchor, Gravity.CENTER, 0, 0);
             });
+            await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "captions launcher ready");
+            ActivityScenario.ActivityAction<MainActivity> openCaptions = activity -> {
+                View anchor = control(activity.findViewById(R.id.root), "playerAction:captions");
+                popup[0] = PlayerOptions.menu(PlayerOverlay.Action.CAPTIONS, anchor,
+                        new PhoneTheme(activity).current(), player, rate -> fail("Unexpected speed change"), parameters::set);
+                assertTrue(popup[0].open(false, () -> {}));
+            };
+            scenario.onActivity(openCaptions);
             try {
                 var ui = instrumentation.getUiAutomation();
-                clickSettingsChoice(awaitWindow(ui, settingsLabel), captionsLabel);
-                clickSettingsChoice(awaitWindow(ui, offLabel), offLabel);
-                awaitWindow(ui, settingsLabel);
+                clickFlyoutChoice(awaitWindow(ui, offLabel), offLabel);
                 instrumentation.waitForIdleSync();
                 assertFalse("Off must deselect the current caption snapshot",
                         player.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_TEXT));
 
-                clickSettingsChoice(awaitWindow(ui, settingsLabel), captionsLabel);
-                clickSettingsChoice(awaitWindow(ui, captionLabel), captionLabel);
-                awaitWindow(ui, settingsLabel);
+                scenario.onActivity(openCaptions);
+                assertTrue(awaitWindow(ui, offLabel).findAccessibilityNodeInfosByText(offLabel).get(0).isChecked());
+                clickFlyoutChoice(awaitWindow(ui, captionLabel), captionLabel);
                 instrumentation.waitForIdleSync();
-                assertTrue("The same popup must re-enable captions",
+                assertTrue("The reopened flyout must re-enable captions",
                         player.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_TEXT));
                 var override = parameters.get().overrides.get(group);
                 assertNotNull(override);
@@ -331,7 +439,7 @@ public final class PlaybackTest {
         }
     }
 
-    private static void clickSettingsChoice(AccessibilityNodeInfo window, String label) {
+    private static void clickFlyoutChoice(AccessibilityNodeInfo window, String label) {
         for (var node : window.findAccessibilityNodeInfosByText(label)) {
             if ((node.getText() != null && label.contentEquals(node.getText()))
                     || (node.getContentDescription() != null && label.contentEquals(node.getContentDescription()))) {
@@ -340,7 +448,7 @@ public final class PlaybackTest {
                 return;
             }
         }
-        fail("Missing clickable settings choice: " + label);
+        fail("Missing clickable flyout choice: " + label);
     }
 
     private static AccessibilityNodeInfo awaitWindow(android.app.UiAutomation ui, String text) {
