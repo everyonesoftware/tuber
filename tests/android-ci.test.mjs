@@ -135,3 +135,11 @@ test('GitHub runners use the Central mirror for plugins and dependencies without
   const settings = readFileSync(new URL('../apps/android/settings.gradle.kts', import.meta.url), 'utf8');
   assert.equal((settings.match(/if \(System.getenv\("GITHUB_ACTIONS"\) == "true"\) \{\s*maven \{ url = uri\("https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\/"\) \}\s*\} else \{\s*mavenCentral\(\)\s*\}/g) ?? []).length, 2);
 });
+
+test('the public Android Common mirror includes updater transfer without widening the icon candidate', () => {
+  const settings = readFileSync(new URL('../apps/android/settings.gradle.kts', import.meta.url), 'utf8');
+  const [candidate, mirror] = settings.split('val mirror =');
+  const includedModules = source => Array.from(source.matchAll(/includeModule\("net\.everyonesoftware\.android", "([^"]+)"\)/g), match => match[1]).sort();
+  assert.deepEqual(includedModules(candidate), ['launcher-icons']);
+  assert.deepEqual(includedModules(mirror), ['apk-transfer', 'launcher-icons', 'updates-ui']);
+});

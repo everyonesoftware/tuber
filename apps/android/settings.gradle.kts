@@ -31,6 +31,7 @@ dependencyResolutionManagement {
                     includeModule("net.everyonesoftware.android", "launcher-icons")
                 }
                 includeModule("net.everyonesoftware.android", "updates-ui")
+                includeModule("net.everyonesoftware.android", "apk-transfer")
             }
         }
         google()

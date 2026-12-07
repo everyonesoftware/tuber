@@ -18,7 +18,7 @@ Open **Settings → Appearance theme** from the top-right gear. **Root Cellar** 
 
 Use JDK 17 or newer and Android SDK Platform 36. The Gradle wrapper pins the tooling. Android application ID: `com.everyonesoftware.yourtube`; minimum API 26.
 
-Gradle resolves Android Common `updates-ui:0.1.14` and `launcher-icons:0.1.14` from its public Maven feed. If the default feed is unreachable, set `ANDROID_COMMON_MAVEN_MIRROR` to a public HTTPS mirror. Gradle uses that mirror only for Android Common's updater and launcher icon modules.
+Gradle resolves Android Common `updates-ui:0.1.15`, its transitive `apk-transfer:0.1.15` dependency, and `launcher-icons:0.1.15` from its public Maven feed. To override the default feed, set `ANDROID_COMMON_MAVEN_MIRROR` to a public HTTPS mirror. Gradle scopes that mirror to those three modules in both local and CI builds.
 
 ```sh
 bash apps/android/gradlew -p apps/android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
