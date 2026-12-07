@@ -3,6 +3,9 @@
     <string name="player_save">Save</string>
     <string name="player_download">Download video</string>
     <string name="player_speed">Playback speed</string>
+    <string name="player_settings">Playback settings</string>
+    <string name="player_closed_captioning">Closed captioning</string>
+    <string name="player_option_unavailable">Unavailable</string>
     <string name="player_quality">Video quality</string>
     <string name="player_captions">Subtitles / CC</string>
     <string name="player_share">Share video</string>

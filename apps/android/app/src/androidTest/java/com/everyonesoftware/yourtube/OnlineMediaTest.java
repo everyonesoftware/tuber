@@ -58,9 +58,16 @@ public final class OnlineMediaTest {
         assertTrue(attempt.chapters().isEmpty());
 
         assertNotNull(PublicVideoSource.assemble(ID, player, attempt, http));
+        assertEquals(description, attempt.description());
         assertEquals(Arrays.asList(new VideoChapters.Chapter(0, "Intro"),
                 new VideoChapters.Chapter(10, "Middle"), new VideoChapters.Chapter(20, "End")), attempt.chapters());
         assertThrows(UnsupportedOperationException.class, () -> attempt.chapters().clear());
+
+        var oversized = new PublicVideoSource.Attempt();
+        details.put("shortDescription", "x".repeat(16_384) + "\n" + description);
+        assertNotNull(PublicVideoSource.assemble(ID, player, oversized, http));
+        assertNull(oversized.description());
+        assertEquals(attempt.chapters(), oversized.chapters());
 
         // A top-level decoy and an optional field of the wrong type have no effect on playable media.
         player.put("shortDescription", description);
@@ -68,6 +75,7 @@ public final class OnlineMediaTest {
         var replacement = new PublicVideoSource.Attempt();
         assertNotNull(PublicVideoSource.assemble(ID, player, replacement, http));
         assertTrue(replacement.chapters().isEmpty());
+        assertNull(replacement.description());
         assertThrows(IOException.class, () -> PublicVideoSource.assemble(ID, player, attempt, http));
         assertEquals(3, attempt.chapters().size());
 

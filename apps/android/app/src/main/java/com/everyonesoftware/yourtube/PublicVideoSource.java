@@ -37,6 +37,7 @@ final class PublicVideoSource {
         private final Set<Call> calls = new HashSet<>();
         private boolean cancelled;
         private List<VideoChapters.Chapter> chapters;
+        private String description;
 
         synchronized boolean cancelled() { return cancelled; }
 
@@ -45,10 +46,13 @@ final class PublicVideoSource {
             return chapters == null ? Collections.emptyList() : chapters;
         }
 
-        private synchronized void publishChapters(List<VideoChapters.Chapter> result) throws IOException {
+        synchronized String description() { return description; }
+
+        private synchronized void publishMetadata(List<VideoChapters.Chapter> result, String description) throws IOException {
             // Each attempt owns one source; a retired or reused attempt cannot replace its metadata.
             if (cancelled || chapters != null) throw unavailable();
             chapters = result;
+            this.description = description;
         }
 
         synchronized void enter(Call call) throws IOException {
@@ -61,6 +65,7 @@ final class PublicVideoSource {
         synchronized void cancel() {
             cancelled = true;
             chapters = null;
+            description = null;
             for (Call call : calls) call.cancel();
             calls.clear();
         }
@@ -108,8 +113,10 @@ final class PublicVideoSource {
         // The same bounded player reply supplied both the streams and the optional creator description.
         var details = player.getJSONObject("videoDetails");
         Object description = details.opt("shortDescription");
-        attempt.publishChapters(VideoChapters.parse(
-                id.equals(details.opt("videoId")) && description instanceof String text ? text : null, catalog.duration()));
+        String text = id.equals(details.opt("videoId")) && description instanceof String supplied && !supplied.isBlank()
+                ? supplied : null;
+        String display = text != null && text.length() <= 16_384 ? text : null;
+        attempt.publishMetadata(VideoChapters.parse(text, catalog.duration()), display);
         return source;
     }
 

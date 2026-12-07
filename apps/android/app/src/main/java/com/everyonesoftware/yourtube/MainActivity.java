@@ -160,7 +160,7 @@ public final class MainActivity extends ComponentActivity {
         chapterPanel.bind(theme, this::seekChapter, () -> setChaptersOpen(false));
         overlay.bind(stage, theme, anchor -> { if (startup != null) startup.show(this, anchor); },
                 this::closePlayer, this::toggleMiniPlayer, this::openPlayerAction, this::openPlayerVolume,
-                this::openPortraitOptions, () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
+                this::openWindowedOptions, this::openPlaybackSettings, () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
         View buffering = stage.findViewById(androidx.media3.ui.R.id.exo_buffering);
         if (buffering instanceof ProgressBar indicator) {
             theme.bind(indicator, p -> indicator.setIndeterminateTintList(ColorStateList.valueOf(p.accent)));
@@ -207,7 +207,7 @@ public final class MainActivity extends ComponentActivity {
                 if (fullscreen) { setFullscreen(false); return; }
                 if (settings.isShown()) { setSettingsOpen(false); return; }
                 if (chaptersOpen) { setChaptersOpen(false); return; }
-                if (local) { setLocal(false); return; }
+                if (local) { closePlayer(); return; }
                 switch (signIn.screen) {
                     case REQUEST, CODE, BROWSER, APPROVAL, WAITING, ACCOUNTS, CHOOSE -> signIn.cancel();
                     case ERROR -> {
@@ -348,7 +348,7 @@ public final class MainActivity extends ComponentActivity {
         int types = WindowInsetsCompat.Type.displayCutout();
         if (!fullscreen) types |= WindowInsetsCompat.Type.systemBars();
         Insets insets = latestInsets == null ? Insets.NONE : latestInsets.getInsets(types);
-        int padding = fullscreen ? 0 : normalPadding;
+        int padding = fullscreen || local && !settings.isShown() && (source != null || onlineVideo != null) ? 0 : normalPadding;
         root.setPadding(padding + insets.left, padding + insets.top, padding + insets.right, padding + insets.bottom);
     }
 
@@ -376,6 +376,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void dismissPlayerPanels() {
+        if (playbackSettings != null) playbackSettings.dismiss();
         if (startup != null) startup.dismiss();
         if (playerOptions != null) {
             var closing = playerOptions;
@@ -407,7 +408,27 @@ public final class MainActivity extends ComponentActivity {
         }));
     }
 
-    private void openPortraitOptions(View anchor) {
+    private android.widget.PopupWindow playbackSettings;
+
+    private void openPlaybackSettings(View anchor) {
+        Player owner = player;
+        if (!ownsPlayer(owner) || fullscreen || !anchor.isShown()) return;
+        if (chaptersOpen) setChaptersOpen(false);
+        dismissPlayerPanels();
+        var popup = PlayerOptions.settings(anchor, theme, owner, rate -> {
+            if (ownsPlayer(owner)) owner.setPlaybackSpeed(rate);
+        }, parameters -> {
+            if (ownsPlayer(owner)) owner.setTrackSelectionParameters(parameters);
+        });
+        playbackSettings = popup;
+        popup.setOnDismissListener(() -> {
+            if (playbackSettings == popup) playbackSettings = null;
+            if (anchor.isShown() && !anchor.isInTouchMode()) anchor.requestFocus();
+        });
+        popup.showAsDropDown(anchor, 0, 0, android.view.Gravity.END);
+    }
+
+    private void openWindowedOptions(View anchor) {
         if (!ownsPlayer(player) || fullscreen) return;
         var actions = PlayerOverlay.Action.values();
         CharSequence[] names = new CharSequence[actions.length];
@@ -449,7 +470,10 @@ public final class MainActivity extends ComponentActivity {
     private void seekChapter(long startMs) {
         Player owner = player;
         if (chaptersOpen && ownsPlayer(owner) && overlay.canChooseChapter() && startMs < owner.getDuration()
-                && chapters.stream().anyMatch(chapter -> chapter.startMs() == startMs)) owner.seekTo(startMs);
+                && chapters.stream().anyMatch(chapter -> chapter.startMs() == startMs)) {
+            owner.seekTo(startMs);
+            setChaptersOpen(false);
+        }
     }
 
     private void openPlayerAction(PlayerOverlay.Action action, View anchor) {
@@ -537,7 +561,9 @@ public final class MainActivity extends ComponentActivity {
         boolean settingsOpen = settings.isShown();
         boolean browse = isBrowsing();
         boolean watch = local && !settingsOpen;
-        findViewById(R.id.app_header).setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        boolean hasMedia = source != null || onlineVideo != null;
+        findViewById(R.id.app_header).setVisibility(fullscreen || watch && hasMedia ? View.GONE : View.VISIBLE);
+        applyPlayerInsets(findViewById(R.id.root));
         if (accountScreen != null) accountScreen.setFeedVisible(!settingsOpen && !local);
         if (publicationDates != null) publicationDates.setActive(started && !settingsOpen);
         settingsButton.setVisibility(settingsOpen || local || browse || signIn == null ? View.VISIBLE : View.GONE);
@@ -552,8 +578,7 @@ public final class MainActivity extends ComponentActivity {
         title.setTag(watch ? "nowPlayingTitle" : null);
         title.setText(watch ? R.string.nav_now_playing : !settingsOpen && browse && page != PhoneTabs.Page.Home ? page.label : R.string.app_name);
         findViewById(R.id.brand_mark).setVisibility(!local && (!browse || page == PhoneTabs.Page.Home) ? View.VISIBLE : View.GONE);
-        findViewById(R.id.minimize_player).setVisibility(watch ? View.VISIBLE : View.GONE);
-        boolean hasMedia = source != null || onlineVideo != null;
+        findViewById(R.id.minimize_player).setVisibility(watch && !hasMedia ? View.VISIBLE : View.GONE);
         findViewById(R.id.open_video).setVisibility(onlineVideo == null ? View.VISIBLE : View.GONE);
         findViewById(R.id.local_hint).setVisibility(hasMedia ? View.GONE : View.VISIBLE);
         overlay.setVisibility(hasMedia ? View.VISIBLE : View.GONE);
@@ -568,6 +593,13 @@ public final class MainActivity extends ComponentActivity {
         onlineTitle.setVisibility(onlineVideo == null ? View.GONE : View.VISIBLE);
         onlineTitle.setText(onlineVideo == null ? null : onlineVideo.title());
         renderOnlineByline();
+        TextView description = findViewById(R.id.online_description);
+        String text = onlineAttempt == null ? null : onlineAttempt.description();
+        description.setText(text);
+        description.setVisibility(text == null || getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? View.GONE : View.VISIBLE);
+        int detailPadding = hasMedia ? normalPadding : 0;
+        findViewById(R.id.player_details).setPadding(detailPadding, 0, detailPadding, 0);
         int recoveryVisibility = onlineVideo != null && onlineError != 0 ? View.VISIBLE : View.GONE;
         findViewById(R.id.playback_recovery).setVisibility(recoveryVisibility);
         tabs.render(page, !settingsOpen && !local && browse);
@@ -581,6 +613,12 @@ public final class MainActivity extends ComponentActivity {
         toggle.setText(playing ? R.string.nav_pause_icon : R.string.nav_play_icon);
         toggle.setContentDescription(getString(playing ? R.string.nav_pause : R.string.nav_play));
         toggle.setEnabled(player != null);
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        dismissPlayerPanels();
+        renderChrome();
     }
 
     private void renderOnlineByline() {

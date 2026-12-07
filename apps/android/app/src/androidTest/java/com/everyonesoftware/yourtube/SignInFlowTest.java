@@ -464,9 +464,8 @@ public final class SignInFlowTest {
                 });
                 tap(scenario, "homeVideo:ZYXWVUTSRQP");
                 assertNull("Home playback must not launch a browser", opened.get());
-                await(scenario, "Now playing");
                 awaitOnlinePlayback(scenario);
-                tap(scenario, "minimizePlayer");
+                tap(scenario, "closePlayer");
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 scenario.onActivity(activity -> {
@@ -575,11 +574,12 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "homeVideo:ZYXWVUTSRQP");
                 assertTrue(entered.await(5, TimeUnit.SECONDS));
-                tap(scenario, "minimizePlayer");
+                tap(scenario, "closePlayer");
+                assertTrue("Closing must cancel the pending resolver", active.get().cancelled());
                 tap(scenario, "settings");
                 tap(scenario, "switch");
                 await(scenario, "Choose an identity");
-                assertTrue("The hidden player must retire before choosing the next identity", active.get().cancelled());
+                assertTrue(active.get().cancelled());
             } finally { release.countDown(); }
         });
     }
@@ -679,7 +679,7 @@ public final class SignInFlowTest {
         return null;
     }
 
-    @Test public void publicationAgeFollowsTheVideoIntoBothPlayerViews() throws Exception {
+    @Test public void publicationAgeFollowsTheVideoIntoThePlayerAndBackToHome() throws Exception {
         Fake provider = new Fake(false);
         withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
@@ -692,11 +692,10 @@ public final class SignInFlowTest {
                     assertTrue("Now playing should show the publication age",
                             byline.getText().toString().contains("1 day ago"));
                 });
-                tap(scenario, "minimizePlayer");
+                tap(scenario, "closePlayer");
                 scenario.onActivity(activity -> {
-                    View mini = activity.findViewById(R.id.restore_player).findViewWithTag("restorePlayer");
-                    assertTrue(visible(mini, "1 day ago"));
-                    assertTrue(mini.getContentDescription().toString().contains("1 day ago"));
+                    assertTrue(visible(activity.findViewById(R.id.account_content), "1 day ago"));
+                    assertFalse(activity.findViewById(R.id.mini_player).isShown());
                 });
             }
         });
@@ -760,8 +759,8 @@ public final class SignInFlowTest {
                     TextView byline = activity.findViewById(R.id.online_channel);
                     assertEquals("Channel · 1 week ago", byline.getText().toString());
                 });
-                tap(scenario, "minimizePlayer");
-                scenario.onActivity(activity -> assertTrue(visible(activity.findViewById(R.id.restore_player), "1 week ago")));
+                tap(scenario, "closePlayer");
+                scenario.onActivity(activity -> assertTrue(visible(activity.findViewById(R.id.account_content), "1 week ago")));
                 assertEquals(1, requests.get());
                 assertFalse(unexpected.get());
             } finally {
@@ -1059,7 +1058,7 @@ public final class SignInFlowTest {
         });
     }
 
-    @Test public void settingsViewHistoryMinimizesNowPlayingEvenWhenHistoryWasSelected() throws Exception {
+    @Test public void closingPlaybackRestoresHistoryAndItsSettingsShortcut() throws Exception {
         withFixture(new Fake(false), store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             MainActivity.resolverForTest = (id, attempt) -> PlaybackTest.fixture();
@@ -1069,14 +1068,15 @@ public final class SignInFlowTest {
                 await(scenario, "Brand history");
                 tap(scenario, "historyVideo:01234567890");
                 awaitOnlinePlayback(scenario);
-                var owner = new AtomicReference<androidx.media3.common.Player>();
-                scenario.onActivity(activity -> owner.set(((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer()));
+                scenario.onActivity(activity -> assertFalse(activity.findViewById(R.id.settings_button).isShown()));
+                tap(scenario, "closePlayer");
+                await(scenario, "Brand history");
                 tap(scenario, "settings");
                 tap(scenario, "viewHistory");
                 await(scenario, "Brand history");
                 scenario.onActivity(activity -> {
-                    assertTrue(activity.findViewById(R.id.mini_player).isShown());
-                    assertSame(owner.get(), ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer());
+                    assertFalse(activity.findViewById(R.id.mini_player).isShown());
+                    assertNull(((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer());
                 });
             }
         });
