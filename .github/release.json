@@ -13,9 +13,22 @@
       "baseline": "scripts/legacy-release-baseline.mjs",
       "inputs": [
         "apps/android/", "scripts/test-android-native.sh",
+        "apps/android/gradlew", "apps/android/gradle/wrapper/",
+        "apps/android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png",
         "apps/windows/YourTube.Playback.NativeValidation/Fixtures/manifest.mpd",
         "apps/windows/YourTube.Playback.NativeValidation/Fixtures/audio.mp4",
         "apps/windows/YourTube.Playback.NativeValidation/Fixtures/video.mp4"
+      ]
+    },
+    "android-tv": {
+      "label": "Android TV",
+      "script": "scripts/build-android-tv.sh",
+      "path": "artifacts/android-tv-ci",
+      "prepare": "scripts/prepare-android-tv-release.mjs",
+      "inputs": [
+        "apps/android-tv/", "scripts/test-android-tv-native.sh", "scripts/prepare-android-tv-release.mjs",
+        "apps/android/gradlew", "apps/android/gradle/wrapper/",
+        "apps/android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png"
       ]
     },
     "windows": {
@@ -35,7 +48,7 @@
   "ignoredInputs": [
     ".github/workflows/ci.yml", ".github/release.json", ".github/workflows/live-playback.yml", ".github/workflows/windows-fixtures.yml",
     "README.md", "AGENTS.md", "THIRD-PARTY-NOTICES.md", ".gitignore", "package.json", "package-lock.json",
-    "docs/", "mockups/", "tests/", "apps/web/", "apps/android-tv/",
+    "docs/", "mockups/", "tests/", "apps/web/",
     "apps/windows/YourTube.Playback.NativeValidation/", "apps/windows/YourTube.Settings.NativeValidation/",
     "scripts/test-windows-playback.ps1", "scripts/test-windows-settings.ps1", "scripts/verify-owner-playback.mjs", "scripts/verify-playback-proof.mjs",
     "scripts/verify-release.sh", "scripts/build-windows-release.ps1", "scripts/prepare-android-release.mjs", "scripts/prepare-windows-release.mjs", "scripts/legacy-release-baseline.mjs",

@@ -30,26 +30,20 @@ function Assert-Feed([string]$Path, [string]$ExpectedVersion) {
 }
 
 function Write-ReleaseInventory([string]$Releases, [string]$Version, [string]$SourceSha) {
-    $legacySetup = 'YourTubeWindows-win-x64-Setup.exe'
-    $assets = foreach ($name in @($legacySetup,"YourTubeWindows-$Version-win-x64-full.nupkg",'releases.win-x64.json')) {
+    # Rename Velopack's bootstrapper without altering its bytes or publishing a second EXE.
+    $setup = "Tuber-windows-x64-$Version.exe"
+    $setupPath = Join-Path $Releases $setup
+    [IO.File]::Move((Join-Path $Releases 'YourTubeWindows-win-x64-Setup.exe'), $setupPath)
+    $assets = foreach ($name in @("YourTubeWindows-$Version-win-x64-full.nupkg",'releases.win-x64.json')) {
         $path = Join-Path $Releases $name
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing packaged asset: $name" }
         $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
         "$digest  $name" | Set-Content -LiteralPath "$path.sha256" -Encoding utf8NoBOM
         @{name=$name;sha256=$digest}
     }
-    # Keep the original name and inventory shape for installed changelog readers.
-    $setup = "Tuber-$Version-win-x64-Setup.exe"
-    $setupPath = Join-Path $Releases $setup
-    [IO.File]::Copy((Join-Path $Releases $legacySetup), $setupPath)
-    $setupDigest = $assets[0].sha256
+    $setupDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $setupPath).Hash.ToLowerInvariant()
     "$setupDigest  $setup" | Set-Content -LiteralPath "$setupPath.sha256" -Encoding utf8NoBOM
-    $fullPackage = "Tuber-$Version-win-x64-full.nupkg"
-    $fullPath = Join-Path $Releases $fullPackage
-    [IO.File]::Copy((Join-Path $Releases $assets[1].name), $fullPath)
-    $fullDigest = $assets[1].sha256
-    "$fullDigest  $fullPackage" | Set-Content -LiteralPath "$fullPath.sha256" -Encoding utf8NoBOM
-    @{schemaVersion=1;platform='windows';packageId='YourTubeWindows';channel='win-x64';version=$Version;tag="v$Version";sourceSha=$SourceSha;assets=$assets;installer=@{name=$setup;sha256=$setupDigest};fullPackage=@{name=$fullPackage;sha256=$fullDigest}} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Releases 'yourtube-windows.json') -Encoding utf8NoBOM
+    @{schemaVersion=1;platform='windows';packageId='YourTubeWindows';channel='win-x64';version=$Version;tag="v$Version";sourceSha=$SourceSha;assets=$assets;installer=@{name=$setup;sha256=$setupDigest}} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Releases 'yourtube-windows.json') -Encoding utf8NoBOM
 }
 
 if (-not $IsWindows) { throw 'A distributable requires a real native Windows build; Linux compilation is not packaging.' }

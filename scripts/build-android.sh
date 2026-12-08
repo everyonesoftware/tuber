@@ -54,7 +54,7 @@ if [[ $RELEASE_SIGNING_ENABLED == true ]]; then
     trap 'rm -rf -- "$private"' EXIT
     printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$private/key.jks"
     unset RELEASE_KEYSTORE_BASE64
-    name="Tuber-$RELEASE_VERSION.apk"
+    name="Tuber-android-$RELEASE_VERSION.apk"
     "$sdk_bin/apksigner" sign --ks "$private/key.jks" --ks-type JKS --ks-key-alias "$RELEASE_KEY_ALIAS" \
         --ks-pass env:RELEASE_KEYSTORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD --out "$private/$name" "$apk"
     unset RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_PASSWORD RELEASE_KEY_ALIAS
@@ -69,11 +69,14 @@ if [[ $RELEASE_SIGNING_ENABLED == true ]]; then
     bash scripts/test-android-native.sh "$apk"
     umask 022
 fi
-mkdir -p -- "$RELEASE_ARTIFACT_DIR"
+[[ ! -L artifacts ]] || { printf 'Unsafe Android staging parent.\n' >&2; exit 1; }
+mkdir -p -- artifacts
+mkdir -- "$RELEASE_ARTIFACT_DIR"
 cp -- "$apk" "$RELEASE_ARTIFACT_DIR/$name"
 (
     cd -- "$RELEASE_ARTIFACT_DIR"
-    sha256sum "$name" > "$name.sha256"
+    sum=$(sha256sum --binary "$name")
+    printf '%s  %s\n' "${sum%% *}" "$name" > "$name.sha256"
     printf '{"platform":"android","packageId":"com.everyonesoftware.yourtube","version":"%s","versionCode":%s,"sourceSha":"%s","signed":%s,"signerSha256":%s}\n' \
         "$RELEASE_VERSION" "$version_code" "$source_sha" "$RELEASE_SIGNING_ENABLED" "$fingerprint" > build.json
 )

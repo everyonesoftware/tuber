@@ -195,6 +195,24 @@ public sealed class WindowsChangelogTests
         Assert.EndsWith("/YourTubeWindows-0.1.20-win-x64-full.nupkg", fixture.Requests[^1]);
     }
 
+    [Fact]
+    public async Task Reads_changelog_for_current_release_without_legacy_installer_alias()
+    {
+        using var fixture = new Fixture { CurrentInstaller = true };
+        var backend = fixture.Backend();
+        Assert.Equal(new Version(0, 1, 20), await backend.CheckAsync());
+        Assert.NotNull(await backend.LoadChangelogAsync(default));
+    }
+
+    [Fact]
+    public async Task Rejects_changelog_for_current_release_with_unverified_installer()
+    {
+        using var fixture = new Fixture { CurrentInstaller = true, Fault = "bad-current-installer" };
+        var backend = fixture.Backend();
+        Assert.Equal(new Version(0, 1, 20), await backend.CheckAsync());
+        Assert.Null(await backend.LoadChangelogAsync(default));
+    }
+
     private sealed class Fixture : HttpMessageHandler, IFileDownloader
     {
         internal const string Base = "1111111111111111111111111111111111111111";
@@ -203,6 +221,7 @@ public sealed class WindowsChangelogTests
         internal const string Head = "4444444444444444444444444444444444444444";
         private const string Setup = "YourTubeWindows-win-x64-Setup.exe";
         private const string VersionedSetup = "YourTubeWindows-0.1.20-win-x64-Setup.exe";
+        private const string CurrentSetup = "Tuber-windows-x64-0.1.20.exe";
         private const string Package = "YourTubeWindows-0.1.20-win-x64-full.nupkg";
         private const string Feed = "releases.win-x64.json";
         private const string Notes = "yourtube-windows.json";
@@ -215,6 +234,7 @@ public sealed class WindowsChangelogTests
         internal readonly List<string> Requests = [];
         internal string? Fault;
         internal bool VersionedInstaller;
+        internal bool CurrentInstaller;
         internal Task? HoldManifest;
         private HttpClient? http;
 
@@ -249,6 +269,11 @@ public sealed class WindowsChangelogTests
                 }
             })!.AsObject();
             if (VersionedInstaller) manifest["installer"] = JsonSerializer.SerializeToNode(new { name = VersionedSetup, sha256 = SetupHash });
+            if (CurrentInstaller)
+            {
+                manifest["assets"]!.AsArray().RemoveAt(0);
+                manifest["installer"] = JsonSerializer.SerializeToNode(new { name = CurrentSetup, sha256 = SetupHash });
+            }
             var log = manifest["changelog"]!;
             var releases = log["releases"]!;
             var commit = releases[1]!["commits"]![0]!;
@@ -307,10 +332,11 @@ public sealed class WindowsChangelogTests
             var bytes = Manifest();
             var assets = new List<object>();
             void Asset(string name, long size, string? hash = null, string? origin = null) => assets.Add(new { name, size, state = "uploaded", digest = hash is null ? null : "sha256:" + hash, browser_download_url = name == Notes && Fault == "malformed-manifest-url" ? (object)123 : (origin ?? Prefix) + name });
-            Asset(Setup, 200, SetupHash);
+            var setup = CurrentInstaller ? CurrentSetup : Setup;
+            Asset(setup, 200, Fault == "bad-current-installer" ? PackageHash : SetupHash);
             Asset(Package, Fault == "wrong-package-size" ? 99 : 100, PackageHash);
             Asset(Feed, FeedBytes.Length, Fault == "bad-feed-digest" ? SetupHash : Hash(FeedBytes));
-            Asset(Setup + ".sha256", 100);
+            Asset(setup + ".sha256", 100);
             if (VersionedInstaller)
             {
                 Asset(VersionedSetup, 200, SetupHash);

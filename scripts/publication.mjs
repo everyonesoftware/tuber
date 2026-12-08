@@ -77,7 +77,18 @@ export function discoverAndroidDownload({verifySource=false}={}) {
  const version=tagPattern.exec(tag)[1];
  const assets=[...pages(`releases/${id}/assets`)];
  const primary=`Tuber-${version}.apk`;
- const name=assets.some(asset=>asset.name===primary) ? primary : `YourTube-${version}.apk`;
+ const publicApk=`Tuber-android-${version}.apk`;
+ const isPublicPhoneName=name=>/^Tuber-android-\d[^/]*\.apk(?:\.sha256)?$/.test(name);
+ const platformQualified=assets.some(asset=>isPublicPhoneName(asset.name));
+ if(platformQualified) {
+  const expected=new Set([publicApk,`${publicApk}.sha256`,'build.json']);
+  // A suffixed shared release may also carry the shared index and changelog.
+  const phoneAssets=assets.filter(({name})=>name==='build.json' || isPublicPhoneName(name) ||
+   /^(?:Tuber|YourTube)-\d[^/]*\.apk(?:\.sha256)?$/.test(name));
+  for(const {name} of phoneAssets) if(!expected.delete(name)) throw new Error('Invalid published Android inventory');
+  if(expected.size) throw new Error('Incomplete published Android inventory');
+ }
+ const name=platformQualified ? publicApk : assets.some(asset=>asset.name===primary) ? primary : `YourTube-${version}.apk`;
  function requireAsset(filename,limit) {
   const matches=assets.filter(a=>a.name===filename), [asset]=matches;
   if(matches.length!==1 || !publishedAssetUrl(asset.browser_download_url,tag,filename) || asset.state!=='uploaded' || !Number.isSafeInteger(asset.size) || asset.size<1 || asset.size>limit || !/^sha256:[a-f0-9]{64}$/.test(asset.digest)) throw new Error(`Invalid published Android asset: ${filename}`);
@@ -92,10 +103,11 @@ export function discoverAndroidDownload({verifySource=false}={}) {
    if(bytes.length!==asset.size || `sha256:${sha256(bytes)}`!==asset.digest) throw new Error(`Android asset readback mismatch: ${asset.name}`);
    return bytes;
   }
-  if(readAsset(checksum).toString('utf8').trim()!==`${apk.digest.slice(7)}  ${name}`) throw new Error('Published Android checksum content mismatch');
+  const checksumText=readAsset(checksum).toString('utf8'), checksumLine=`${apk.digest.slice(7)}  ${name}`;
+  if(platformQualified ? checksumText!==checksumLine+'\n' : checksumText.trim()!==checksumLine) throw new Error('Published Android checksum content mismatch');
   readAsset(apk);
   const download={version,apkUrl:apk.browser_download_url,checksumUrl:checksum.browser_download_url};
-  if(!verifySource) return download;
+  if(!verifySource && !platformQualified) return download;
   const manifest=JSON.parse(readAsset(requireAsset('build.json',4096)));
   const sourceSha=resolveTagSource(tag);
   if(manifest.platform!=='android' || manifest.packageId!=='com.everyonesoftware.yourtube' || manifest.version!==version ||
@@ -103,6 +115,6 @@ export function discoverAndroidDownload({verifySource=false}={}) {
      manifest.signerSha256!=='a33a5795b34a59d9c7df53f787c2c112508cd7c81d5be78392a9e6a247ab21ee' || manifest.sourceSha!==sourceSha) {
    throw new Error('Android publication source or identity mismatch');
   }
-  return {...download,sourceSha};
+  return verifySource ? {...download,sourceSha} : download;
  } finally { rmSync(dir,{recursive:true,force:true}); }
 }

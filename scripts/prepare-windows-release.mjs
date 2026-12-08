@@ -1,8 +1,8 @@
-import { copyFileSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildChangelog } from './release-changelog.mjs';
 import { windowsPublications } from './publication.mjs';
-import { manifestName, maxManifestBytes, releaseAssets, sha256, validateManifest } from './release-tools.mjs';
+import { manifestName, maxManifestBytes, releaseAssets, sha256, unexpectedWindowsAsset, validateManifest } from './release-tools.mjs';
 
 const [first,second,version,sourceSha,tag] = process.argv.slice(2);
 const enrich = first === '--enrich';
@@ -14,9 +14,8 @@ function read(name, limit) {
   if (!stat.isFile() || !stat.size || stat.size > limit) throw new Error(`Invalid Windows staged file: ${name}`);
   return readFileSync(path);
 }
-const manifest = validateManifest(JSON.parse(read(manifestName,maxManifestBytes)),{requireVersionedInstaller:true});
+const manifest = validateManifest(JSON.parse(read(manifestName,maxManifestBytes)),{requireCurrentInstaller:true});
 if (manifest.version !== version || manifest.sourceSha !== sourceSha) throw new Error('Windows release source or version mismatch');
-if (!manifest.fullPackage) throw new Error('Branded Tuber Windows release assets are missing');
 const files = [];
 for (const {name,sha256:digest} of releaseAssets(manifest)) {
   if (sha256(read(name,1024*1024*1024)) !== digest || read(`${name}.sha256`,1024).toString('utf8').trim() !== `${digest}  ${name}`) {
@@ -24,6 +23,8 @@ for (const {name,sha256:digest} of releaseAssets(manifest)) {
   }
   files.push(name,`${name}.sha256`);
 }
+const unexpected = unexpectedWindowsAsset(readdirSync(input),files);
+if (unexpected) throw new Error(`Unexpected Windows staged asset: ${unexpected}`);
 if (enrich) {
   if (Object.hasOwn(manifest,'changelog')) throw new Error('Expected the original Windows package manifest');
   const publications = Array.from(windowsPublications(),({manifest:m})=>({version:m.version,sha:m.sourceSha}));

@@ -50,6 +50,8 @@ For an optional live provider check, add `-e publicPlayback true -e class 'com.e
 
 ## Android releases
 
+Download `Tuber-android-<version>.apk` from the **Android** row on [GitHub Releases](https://github.com/everyonesoftware/tuber/releases/latest). If you have a build from before the filename change, download the new phone APK and install it over the existing app once, without uninstalling. Older builds expect the old filename and cannot discover the renamed download. The package ID and signing key are unchanged.
+
 The main **Build and release** workflow calls the pinned `workflows-common` Android build. It compares Android sources, build tooling, the main workflow, and the shared playback fixture with the source of the newest verified public Android APK. A missing or unverified baseline selects a build. A docs-only push or dispatch does not rebuild an unchanged platform.
 
 For the trusted `main` branch, the Android job runs lint and the native fixture suite. It signs the release APK with the existing production key and installs and launches that exact APK on an API 29 emulator before staging the APK, checksum, and `build.json` as `android-signed-<source-sha>`. The emulator checks do not use a real YouTube account.

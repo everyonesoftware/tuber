@@ -28,6 +28,26 @@ test('Tuber opts into full Git commit-count release versions', () => {
   assert.equal(config.versionOffset ?? 0, 0);
 });
 
+test('Android TV has its own release input lane and notes label', () => {
+ const config = JSON.parse(read('.github/release.json'));
+ const tv = config.platforms['android-tv'];
+ assert.equal(tv?.label, 'Android TV');
+ assert.notEqual(tv.path, config.platforms.android.path);
+ assert.notEqual(tv.prepare, config.platforms.android.prepare);
+ assert.ok(tv.inputs.includes('apps/android-tv/'));
+ assert.ok(tv.inputs.includes('apps/android/gradlew'));
+ assert.ok(tv.inputs.includes('apps/android/gradle/wrapper/'));
+ assert.ok(tv.inputs.includes('apps/android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png'));
+ for (const path of ['apps/android/gradlew','apps/android/gradle/wrapper/',
+  'apps/android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png']) {
+  assert.ok(config.platforms.android.inputs.includes(path), `${path} must also select phone at TV's match length`);
+ }
+ assert.ok(!config.ignoredInputs.includes('apps/android-tv/'));
+ assert.ok(!config.platforms.android.inputs.includes('apps/android-tv/'));
+ assert.equal(config.androidOnlyTagSuffix, '-android');
+ assert.ok(!Object.hasOwn(config, 'androidTvOnlyTagSuffix'), 'published Android phone clients must be able to read a TV-only Latest index');
+});
+
 test('native Windows release must verify an in-place legacy upgrade and not package a stale target', () => {
   const build=read('scripts/build-windows-release.ps1');
   const pack=read('scripts/build-windows.ps1');

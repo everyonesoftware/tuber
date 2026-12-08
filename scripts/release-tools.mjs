@@ -70,18 +70,25 @@ export function selectsWindows(paths) {
     return true;
   });
 }
-export function validateManifest(manifest, {requireVersionedInstaller = false} = {}) {
+export function validateManifest(manifest, {requireVersionedInstaller = false, requireCurrentInstaller = false} = {}) {
   const m = manifest;
   if (m?.schemaVersion !== 1 || m.platform !== 'windows' || m.packageId !== 'YourTubeWindows' || m.channel !== 'win-x64' || !/^0\.1\.[1-9]\d{0,4}$/.test(m.version) || Number(m.version.split('.')[2]) > 65534 || m.tag !== `v${m.version}` || !/^[a-f0-9]{40}$/.test(m.sourceSha)) throw new Error('Invalid Windows publication identity');
-  const required = ['YourTubeWindows-win-x64-Setup.exe', `YourTubeWindows-${m.version}-win-x64-full.nupkg`, 'releases.win-x64.json'];
+  const name = m.installer?.name;
+  const current = name === `Tuber-windows-x64-${m.version}.exe`;
+  const legacySetup = 'YourTubeWindows-win-x64-Setup.exe';
+  const packageName = `YourTubeWindows-${m.version}-win-x64-full.nupkg`;
+  if (requireCurrentInstaller && !current) throw new Error('Invalid or missing versioned Windows installer');
+  const required = [...(current ? [] : [legacySetup]), packageName, 'releases.win-x64.json'];
   if (!Array.isArray(m.assets) || m.assets.length !== required.length || !required.every(name => m.assets.filter(a => a.name === name && /^[a-f0-9]{64}$/.test(a.sha256)).length === 1)) throw new Error('Incomplete Windows publication inventory');
-  // Keep the three-entry assets array intact for installed changelog readers.
-  if (requireVersionedInstaller || Object.hasOwn(m, 'installer')) {
-    const alias = m.assets.find(a => a.name === required[0]);
-    const branded = m.installer?.name === `Tuber-${m.version}-win-x64-Setup.exe`;
-    if ((!branded && m.installer?.name !== `YourTubeWindows-${m.version}-win-x64-Setup.exe`) || m.installer.sha256 !== alias.sha256) throw new Error('Invalid or missing versioned Windows installer');
+  if (current) {
+    if (!/^[a-f0-9]{64}$/.test(m.installer.sha256)) throw new Error('Invalid or missing versioned Windows installer');
+    if (Object.hasOwn(m, 'fullPackage')) throw new Error('Unexpected Windows package alias');
+  } else if (requireVersionedInstaller || Object.hasOwn(m, 'installer')) {
+    const alias = m.assets.find(a => a.name === legacySetup);
+    const branded = name === `Tuber-${m.version}-win-x64-Setup.exe`;
+    if ((!branded && name !== `YourTubeWindows-${m.version}-win-x64-Setup.exe`) || m.installer.sha256 !== alias.sha256) throw new Error('Invalid or missing versioned Windows installer');
     if (branded !== Object.hasOwn(m, 'fullPackage') || branded &&
-        (m.fullPackage?.name !== `Tuber-${m.version}-win-x64-full.nupkg` || m.fullPackage.sha256 !== m.assets.find(a => a.name === required[1]).sha256)) {
+        (m.fullPackage?.name !== `Tuber-${m.version}-win-x64-full.nupkg` || m.fullPackage.sha256 !== m.assets.find(a => a.name === packageName).sha256)) {
       throw new Error('Invalid or missing branded Windows package alias');
     }
   } else if (Object.hasOwn(m, 'fullPackage')) {
@@ -92,6 +99,12 @@ export function validateManifest(manifest, {requireVersionedInstaller = false} =
 export function releaseAssets(manifest) {
   return [...manifest.assets, ...[manifest.installer, manifest.fullPackage].filter(Boolean)];
 }
+// Shared releases can also carry Android payloads and the shared release index.
+export function unexpectedWindowsAsset(names, expected) {
+  const windowsPayload = /^(?:(?:Tuber|YourTubeWindows)-[^/]*\.(?:exe|nupkg)|releases\.win-x64\.json|yourtube-windows\.json)(?:\.sha256)?$/i;
+  const allowed = new Set([manifestName, ...expected]);
+  return names.find(name => windowsPayload.test(name) && !allowed.has(name));
+}
 export function sha256(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 export const repository = 'everyonesoftware/tuber';
 const previousRepository = 'everyonesoftware/yourtube';
@@ -99,7 +112,10 @@ export function publishedAssetUrl(url, tag, name) {
   return [repository, previousRepository].some(repo => url === `https://github.com/${repo}/releases/download/${tag}/${name}`);
 }
 export function verifyPublishedInventory(manifest, release) {
-  for(const item of releaseAssets(manifest)) {
+  const assets = releaseAssets(manifest);
+  const unexpected = unexpectedWindowsAsset(release.assets.map(a => a.name), assets.flatMap(({name}) => [name, name + '.sha256']));
+  if (unexpected) throw new Error(`Unexpected published Windows asset: ${unexpected}`);
+  for(const item of assets) {
     for(const name of [item.name,item.name+'.sha256']) {
       const matching=release.assets.filter(a=>a.name===name);
       if(matching.length!==1 || !publishedAssetUrl(matching[0].browser_download_url,manifest.tag,name) || matching[0].size<=0) throw new Error('Missing/ambiguous published asset or checksum');

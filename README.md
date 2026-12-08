@@ -34,7 +34,7 @@ All four platforms are in scope for both mockups and production builds:
 | Web | Existing interactive concept | Planned |
 | Windows | Existing interactive concept | Native history proof of concept |
 | Android (phone/tablet) | Existing phone concept; tablet adaptation planned | Native phone app for local video playback; tablet adaptation planned |
-| Android TV | Interactive keyboard-only TV concept | [Native Living Room development build](docs/ANDROID-TV.md); not released |
+| Android TV | Interactive keyboard-only TV concept | [Native Living Room](docs/ANDROID-TV.md); separate Android TV APK |
 
 Android TV requires its own TV-oriented mockup and interface, designed for remote/D-pad navigation, visible focus, readable viewing-distance typography, video browsing, playback, and account sign-in. Do not treat the phone mockup as the TV design.
 
@@ -46,6 +46,6 @@ Android TV requires its own TV-oriented mockup and interface, designed for remot
 
 The current artifact covers web, Windows, Android phone, and Android TV. Select **Android TV** in the viewer, or append `?view=tv` to open directly on the TV. Use arrow keys to navigate, Enter to select/play/pause, Escape or Backspace to go back, and Tab to leave the TV focus area. Mouse, touch, and wheel input do not operate the TV screen. Search includes a D-pad keyboard; playback and account pairing are simulated.
 
-Browser checks: `npm ci && npm run test:mockups` with the mockup server running. The tests use Playwright; set `CHROMIUM_PATH` to a local Chromium executable when needed. Web and a public Android TV release remain planned.
+Browser checks: `npm ci && npm run test:mockups` with the mockup server running. The tests use Playwright; set `CHROMIUM_PATH` to a local Chromium executable when needed. A production web client remains planned.
 
 All accounts, feeds, video metadata, and playback in the mockups are illustrative. History represents activity watched in this client, not an imported YouTube watch-history feed. Saved items are client-managed.

@@ -75,20 +75,34 @@ internal static class WindowsChangelogReader
 
     private static void ValidateInventory(JsonElement root, JsonElement publication, VelopackAsset offer, string feedSha, long feedSize)
     {
-        string[] names = [$"{WindowsGithubSource.PackageId}-{WindowsGithubSource.Channel}-Setup.exe", $"releases.{WindowsGithubSource.Channel}.json", offer.FileName];
         var assets = root.GetProperty("assets");
+        string legacySetup = $"{WindowsGithubSource.PackageId}-{WindowsGithubSource.Channel}-Setup.exe";
+        string feed = $"releases.{WindowsGithubSource.Channel}.json";
+        string setup = $"Tuber-windows-x64-{offer.Version}.exe";
+        bool current = root.TryGetProperty("installer", out var installer) && Text(installer, "name") == setup;
+        string[] names = current ? [feed, offer.FileName] : [legacySetup, feed, offer.FileName];
         Require(assets.GetArrayLength() == names.Length);
         foreach (string name in names)
         {
             var artifact = assets.EnumerateArray().Single(a => Text(a, "name") == name);
-            string hash = Text(artifact, "sha256");
-            var asset = PublishedAsset(publication, name);
-            long size = asset.GetProperty("size").GetInt64();
-            Require(IsLowerHex(hash, 64) && Text(asset, "digest") == "sha256:" + hash);
-            _ = PublishedAsset(publication, name + ".sha256");
+            var (hash, size) = ValidateArtifact(publication, artifact, name);
             if (name == offer.FileName) Require(size == offer.Size && string.Equals(hash, offer.SHA256, StringComparison.OrdinalIgnoreCase));
-            if (name == names[1]) Require(size == feedSize && hash == feedSha);
+            if (name == feed) Require(size == feedSize && hash == feedSha);
         }
+        if (current)
+        {
+            Require(!root.TryGetProperty("fullPackage", out _));
+            _ = ValidateArtifact(publication, installer, setup);
+        }
+    }
+
+    private static (string Hash, long Size) ValidateArtifact(JsonElement publication, JsonElement artifact, string name)
+    {
+        string hash = Text(artifact, "sha256");
+        var asset = PublishedAsset(publication, name);
+        Require(IsLowerHex(hash, 64) && Text(asset, "digest") == "sha256:" + hash);
+        _ = PublishedAsset(publication, name + ".sha256");
+        return (hash, asset.GetProperty("size").GetInt64());
     }
 
     internal static JsonElement PublishedAsset(JsonElement publication, string name)

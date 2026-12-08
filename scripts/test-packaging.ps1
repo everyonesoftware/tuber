@@ -55,23 +55,27 @@ try {
  $rejected=$false; try {Assert-Feed $feed '0.1.2'}catch{$rejected=$true}
  if(-not $rejected){throw 'Wrong package version accepted'}
  $legacySetup='YourTubeWindows-win-x64-Setup.exe'
- $setup='Tuber-0.1.27-win-x64-Setup.exe'
- foreach($name in @($legacySetup,'YourTubeWindows-0.1.27-win-x64-full.nupkg','releases.win-x64.json')) {
+ $setup='Tuber-windows-x64-0.1.27.exe'
+ $package='YourTubeWindows-0.1.27-win-x64-full.nupkg'
+ $feedName='releases.win-x64.json'
+ foreach($name in @($legacySetup,$package,$feedName)) {
   [IO.File]::WriteAllText((Join-Path $root $name),"fixture $name")
  }
+ $installerHash=(Get-FileHash -LiteralPath (Join-Path $root $legacySetup) -Algorithm SHA256).Hash.ToLowerInvariant()
  Write-ReleaseInventory $root '0.1.27' ('a'*40)
+ foreach($retired in @($legacySetup,'Tuber-0.1.27-win-x64-Setup.exe','Tuber-0.1.27-win-x64-full.nupkg')) {
+  foreach($name in @($retired,"$retired.sha256")) {
+   if(Test-Path -LiteralPath (Join-Path $root $name)) {throw "Retired alias emitted: $name"}
+  }
+ }
  $manifest=Get-Content -LiteralPath (Join-Path $root 'yourtube-windows.json') -Raw | ConvertFrom-Json
- $digest=(Get-FileHash -LiteralPath (Join-Path $root $legacySetup) -Algorithm SHA256).Hash.ToLowerInvariant()
- if($manifest.version -cne '0.1.27' -or $manifest.installer.name -cne $setup -or $manifest.installer.sha256 -cne $digest) {throw 'Versioned installer manifest entry incorrect'}
- if($manifest.assets.Count -ne 3 -or $legacySetup -cnotin $manifest.assets.name) {throw 'Legacy changelog inventory changed'}
- if((Get-FileHash -LiteralPath (Join-Path $root $setup) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest) {throw 'Installer alias bytes differ'}
- $full='Tuber-0.1.27-win-x64-full.nupkg'
- $originalHash=(Get-FileHash -LiteralPath (Join-Path $root 'YourTubeWindows-0.1.27-win-x64-full.nupkg') -Algorithm SHA256).Hash.ToLowerInvariant()
- if($manifest.fullPackage.name -cne $full -or $manifest.fullPackage.sha256 -cne $originalHash -or
-    (Get-FileHash -LiteralPath (Join-Path $root $full) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $originalHash -or
-    (Get-Content -LiteralPath (Join-Path $root "$full.sha256") -Raw).Trim() -cne "$originalHash  $full") {throw 'Branded full package must alias exact feed bytes'}
- foreach($name in @($legacySetup,$setup)) {
-  if((Get-Content -LiteralPath (Join-Path $root "$name.sha256") -Raw).Trim() -cne "$digest  $name") {throw "Wrong installer checksum: $name"}
+ if($manifest.version -cne '0.1.27' -or $manifest.installer.name -cne $setup -or $manifest.installer.sha256 -cne $installerHash) {throw 'Versioned installer manifest entry incorrect'}
+ if($manifest.assets.Count -ne 2 -or $package -cnotin $manifest.assets.name -or $feedName -cnotin $manifest.assets.name -or
+    $manifest.PSObject.Properties.Name -ccontains 'fullPackage') {throw 'Current release must retain only the canonical Velopack feed and package'}
+ foreach($entry in @($manifest.installer)+@($manifest.assets)) {
+  $path=Join-Path $root $entry.name
+  $digest=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+  if($digest -cne $entry.sha256 -or (Get-Content -LiteralPath "$path.sha256" -Raw).Trim() -cne "$digest  $($entry.name)") {throw "Wrong bytes or checksum: $($entry.name)"}
  }
  'Packaging validators passed accepted and rejected fixtures.'
 }finally{Remove-Item $root -Recurse -Force}

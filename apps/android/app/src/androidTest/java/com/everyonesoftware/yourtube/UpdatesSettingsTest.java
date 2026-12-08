@@ -49,7 +49,7 @@ import org.junit.runner.RunWith;
 public class UpdatesSettingsTest {
     private static final String VERSION = "0.1.999999997";
     private static final String TAG = "v" + VERSION + "-android";
-    private static final String APK_NAME = "Tuber-" + VERSION + ".apk";
+    private static final String APK_NAME = "Tuber-android-" + VERSION + ".apk";
     private static final String APK_BYTES = "Not an Android package";
     private static final String SHA256 = "3d1b1a6faa85c76f7ff5ed17253d0d7ce0c2dae95e1e37f146aea2db17e3fd2a";
     private static final String CHECKSUM_BODY = SHA256 + "  " + APK_NAME + "\n";
@@ -72,7 +72,7 @@ public class UpdatesSettingsTest {
             {"schema":1,"tag":"v0.1.999999998","sourceSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","platforms":{
               "windows":{"version":"0.1.999999998"},
               "android":{"version":"0.1.999999997","tag":"v0.1.999999997-android","sourceSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                "download":"Tuber-0.1.999999997.apk","checksum":"Tuber-0.1.999999997.apk.sha256"}}}
+                "download":"Tuber-android-0.1.999999997.apk","checksum":"Tuber-android-0.1.999999997.apk.sha256"}}}
             """;
 
     @Before @After public void resetFixtures() {
@@ -83,7 +83,7 @@ public class UpdatesSettingsTest {
     }
 
     @Test public void settingsShowsInstalledVersionAndCheckAction() {
-        MainActivity.updateClientForTest = new GitHubApkClient("everyonesoftware", "tuber", "Tuber", true,
+        MainActivity.updateClientForTest = new GitHubApkClient("everyonesoftware", "tuber", "Tuber-android", true,
                 url -> connection(url, 503, Map.of(), ""));
         try (var scenario = ActivityScenario.launch(MainActivity.class)) {
             openSettings(scenario);
@@ -303,7 +303,7 @@ public class UpdatesSettingsTest {
     }
 
     private static GitHubApkClient retryClient(int code, String header, List<String> requests) {
-        return new GitHubApkClient("everyonesoftware", "tuber", "Tuber", true, url -> {
+        return new GitHubApkClient("everyonesoftware", "tuber", "Tuber-android", true, url -> {
             requests.add(url.toString());
             return connection(url, code, Map.of("rEtRy-AfTeR", List.of(header)), "");
         });
@@ -319,7 +319,7 @@ public class UpdatesSettingsTest {
 
         GitHubApkClient client() {
             // Kotlin-internal connection seam; production uses the public constructor and HTTPS.
-            return new GitHubApkClient("everyonesoftware", "tuber", "Tuber", true, url -> {
+            return new GitHubApkClient("everyonesoftware", "tuber", "Tuber-android", true, url -> {
                 String target = url.toString();
                 requests.add(target);
                 if (target.equals(LATEST)) {

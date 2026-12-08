@@ -74,7 +74,7 @@ public final class AndroidUpdateModel extends AndroidViewModel {
 
     void checkOnLaunch(GitHubApkClient testClient, InstallSupport testInstaller) {
         if (client != null || cleared || installedBuild < 0) return;
-        client = testClient != null ? testClient : new GitHubApkClient("everyonesoftware", "tuber", "Tuber", true);
+        client = testClient != null ? testClient : new GitHubApkClient("everyonesoftware", "tuber", "Tuber-android", true);
         var app = getApplication();
         installer = testInstaller != null ? testInstaller : new InstallSupport() {
             private final UpdateApkVerifier verifier = new UpdateApkVerifier(app);

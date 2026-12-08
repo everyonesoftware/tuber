@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { constants, copyFileSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -105,8 +105,8 @@ function verifyRemoteBytes(assets,expected) {
  }
 }
 
-export function stageAndroid(dir,workspace,sourceSha,run) {
- const version=`0.1.${run}`, apk=`Tuber-${version}.apk`, checksum=apk+'.sha256';
+function snapshotAndroid(dir,workspace,sourceSha,run,prefix) {
+ const version=`0.1.${run}`, apk=`${prefix}-${version}.apk`, checksum=apk+'.sha256';
  const limits=new Map([[apk,maxApkBytes],[checksum,1024],['build.json',4096]]);
  const names=lstatSync(dir).isDirectory()?readdirSync(dir):[];
  if(names.length!==limits.size || names.some(name=>!limits.has(name))) throw new Error('Expected exactly the signed Android APK, checksum, and build.json');
@@ -136,13 +136,35 @@ export function stageAndroid(dir,workspace,sourceSha,run) {
  return {version,apk,expected};
 }
 
+// Production hook: verify the exact new inventory before exposing any asset to
+// the shared publisher.
+export function stageAndroidRelease(dir,target,sourceSha,run) {
+ if(!lstatSync(target).isDirectory()) throw new Error('Android staging target must be a real directory');
+ const workspace=mkdtempSync(join(tmpdir(),'tuber-android-prepare-'));
+ const created=[];
+ try {
+  const {apk,expected}=snapshotAndroid(dir,workspace,sourceSha,run,'Tuber-android');
+  for(const [name,{path}] of expected) {
+   const destination=join(target,name);
+   copyFileSync(path,destination,constants.COPYFILE_EXCL);
+   created.push(destination);
+  }
+  return {apk};
+ } catch(error) {
+  for(const path of created) rmSync(path);
+  throw error;
+ } finally { rmSync(workspace,{recursive:true,force:true}); }
+}
+
 function releaseNotes(body,version,apk,downloadBase) {
  const apkUrl=downloadBase+apk;
  return withDownloadTable(body,discoverWindows()?.manifest,{version,apkUrl,checksumUrl:apkUrl+'.sha256'});
 }
 
 function publish(dir,workspace,sourceSha,run) {
- const {version,apk,expected}=stageAndroid(dir,workspace,sourceSha,run);
+ // Historical standalone CLI has its own exact three-file format; the shared
+ // production workflow never calls this publisher, and it cannot take new inputs.
+ const {version,apk,expected}=snapshotAndroid(dir,workspace,sourceSha,run,'Tuber');
  const tag=`v${version}-android`, title=`Tuber ${version} for Android`;
  const downloadBase=`https://github.com/${repository}/releases/download/${tag}/`;
  let current=existingRelease(tag);

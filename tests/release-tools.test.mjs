@@ -80,8 +80,10 @@ test('only exact canonical complete publication manifests are trusted', () => {
   }
 });
 
-test('Tuber ships branded Windows files without changing Velopack discovery', () => {
+test('historical Windows manifests retain their original installer aliases', () => {
  const manifest=valid();
+ manifest.installer={...manifest.assets[0],name:'YourTubeWindows-0.1.1-win-x64-Setup.exe'};
+ assert.equal(validateManifest(manifest).installer.name,manifest.installer.name);
  manifest.installer={...manifest.assets[0],name:'Tuber-0.1.1-win-x64-Setup.exe'};
  manifest.fullPackage={...manifest.assets[1],name:'Tuber-0.1.1-win-x64-full.nupkg'};
  assert.equal(validateManifest(manifest,{requireVersionedInstaller:true}).packageId,'YourTubeWindows');
@@ -92,18 +94,18 @@ test('Tuber ships branded Windows files without changing Velopack discovery', ()
  assert.throws(()=>validateManifest(invalid));
 });
 
-test('shared release preparation stages the branded installer and package with the unchanged feed inventory', () => {
+test('shared release preparation stages only the current Windows installer inventory', () => {
  const dir=mkdtempSync(join(tmpdir(),'tuber-release-preparation-'));
  const stage=join(dir,'stage'), output=join(dir,'output');
  mkdirSync(stage); mkdirSync(output);
  const manifest=valid();
- manifest.installer={...manifest.assets[0],name:'Tuber-0.1.1-win-x64-Setup.exe'};
- manifest.fullPackage={...manifest.assets[1],name:'Tuber-0.1.1-win-x64-full.nupkg'};
+ const [legacySetup]=manifest.assets.splice(0,1);
+ manifest.installer={...legacySetup,name:'Tuber-windows-x64-0.1.1.exe'};
  manifest.changelog={schema:1,platform:'windows',head:{version:manifest.version,sha:manifest.sourceSha}};
  const sourceScript=new URL('../scripts/prepare-windows-release.mjs',import.meta.url);
  const prepare=()=>execFileSync(process.execPath,[fileURLToPath(sourceScript),stage,output,manifest.version,manifest.sourceSha,manifest.tag],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
  try {
-  const bytes=['setup','package','feed','setup','package'];
+  const bytes=['package','feed','setup'];
   releaseAssets(manifest).forEach(({name,sha256:digest},i)=>{
    writeFileSync(join(stage,name),bytes[i]);
    writeFileSync(join(stage,name+'.sha256'),`${digest}  ${name}\n`);
@@ -111,7 +113,16 @@ test('shared release preparation stages the branded installer and package with t
   writeFileSync(join(stage,'yourtube-windows.json'),JSON.stringify(manifest));
   assert.deepEqual(JSON.parse(prepare()),{download:manifest.installer.name,checksum:manifest.installer.name+'.sha256'});
   assert.deepEqual(readdirSync(output).sort(),['yourtube-windows.json',...releaseAssets(manifest).flatMap(a=>[a.name,a.name+'.sha256'])].sort());
-  writeFileSync(join(stage,manifest.fullPackage.name),'wrong bytes');
+  for(const retired of [legacySetup.name,'Tuber-0.1.1-win-x64-Setup.exe','Tuber-0.1.1-win-x64-full.nupkg.sha256']) {
+   writeFileSync(join(stage,retired),'retired alias');
+   assert.throws(prepare,/Unexpected Windows staged asset/);
+   rmSync(join(stage,retired));
+  }
+  const historical={...manifest,assets:valid().assets,installer:{...legacySetup,name:'Tuber-0.1.1-win-x64-Setup.exe'},fullPackage:{...manifest.assets[0],name:'Tuber-0.1.1-win-x64-full.nupkg'}};
+  writeFileSync(join(stage,'yourtube-windows.json'),JSON.stringify(historical));
+  assert.throws(prepare,/Invalid or missing versioned Windows installer/);
+  writeFileSync(join(stage,'yourtube-windows.json'),JSON.stringify(manifest));
+  writeFileSync(join(stage,manifest.assets[0].name),'wrong bytes');
   assert.throws(prepare,/digest mismatch/);
  } finally { rmSync(dir,{recursive:true,force:true}); }
 });
@@ -127,4 +138,20 @@ test('publication requires real digests and every advertised checksum sidecar',(
  assert.throws(()=>verifyPublishedInventory(manifest,missingChecksum));
  const wrongOrigin=structuredClone(release);wrongOrigin.assets[0].browser_download_url='https://attacker.invalid/setup';
  assert.throws(()=>verifyPublishedInventory(manifest,wrongOrigin));
+});
+
+test('published Windows inventory rejects mixed installer formats but allows sibling assets',()=>{
+ for(const [installer,branded] of [[null,false],['YourTubeWindows-0.1.1-win-x64-Setup.exe',false],['Tuber-0.1.1-win-x64-Setup.exe',true],['Tuber-windows-x64-0.1.1.exe',false]]) {
+  const manifest=valid();
+  if(installer) manifest.installer={...manifest.assets[0],name:installer};
+  if(branded) manifest.fullPackage={...manifest.assets[1],name:'Tuber-0.1.1-win-x64-full.nupkg'};
+  if(installer?.startsWith('Tuber-windows-')) manifest.assets.shift();
+  const asset=(name,digest)=>({name,browser_download_url:`https://github.com/everyonesoftware/tuber/releases/download/${manifest.tag}/${name}`,size:100,digest:'sha256:'+digest});
+  const release={assets:releaseAssets(manifest).flatMap(a=>[asset(a.name,a.sha256),asset(a.name+'.sha256',a.sha256)])};
+  for(const name of ['Tuber-0.1.1.apk','Tuber-0.1.1.apk.sha256','release-index.json']) release.assets.push(asset(name,'0'.repeat(64)));
+  assert.equal(verifyPublishedInventory(validateManifest(manifest),release),true);
+  const stray=installer?.startsWith('Tuber-windows-')?'Tuber-0.1.1-win-x64-Setup.exe':'Tuber-windows-x64-0.1.1.exe.sha256';
+  release.assets.push(asset(stray,manifest.assets[0].sha256));
+  assert.throws(()=>verifyPublishedInventory(manifest,release),/Unexpected published Windows asset/);
+ }
 });

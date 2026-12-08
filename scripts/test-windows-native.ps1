@@ -16,7 +16,7 @@ Setup --silent suppresses first launch; launch the installed current\Tuber.exe o
 Uninstall returns success even when some removals fail; independently verify removal.
 A scheduled self-delete can leave Update.exe briefly; poll, never manually delete to pass.
 .EXAMPLE
-pwsh -File scripts/test-windows-native.ps1 -InstallerPath artifacts/windows/releases/Tuber-0.1.1-win-x64-Setup.exe -EvidenceDirectory artifacts/native-smoke
+pwsh -File scripts/test-windows-native.ps1 -InstallerPath artifacts/windows/releases/Tuber-windows-x64-0.1.1.exe -EvidenceDirectory artifacts/native-smoke
 #>
 [CmdletBinding()]
 param(
@@ -280,7 +280,7 @@ try {
     if (-not $IsWindows) { throw 'Native Windows is required; WSL/Linux is not a desktop acceptance environment' }
     $installer = (Resolve-Path -LiteralPath $InstallerPath).Path
     if (-not (Test-Path -LiteralPath $installer -PathType Leaf) -or [IO.Path]::GetExtension($installer) -ine '.exe') {
-        throw 'InstallerPath must identify the actual provided Setup.exe file'
+        throw 'InstallerPath must identify the actual provided installer .exe file'
     }
     $summary.installer = $installer
     $summary.installerSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash

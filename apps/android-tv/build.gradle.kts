@@ -9,8 +9,12 @@ android {
         applicationId = "com.everyonesoftware.tuber.tv"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        val ciVersion = providers.gradleProperty("tuberTvBuildVersion").orNull
+        if (ciVersion != null) {
+            require(Regex("0\\.1\\.[1-9][0-9]{0,8}").matches(ciVersion)) { "Invalid Android TV build version" }
+        }
+        versionCode = ciVersion?.substringAfterLast('.')?.toInt() ?: 1
+        versionName = ciVersion ?: "0.1.0-dev"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
