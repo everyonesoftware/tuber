@@ -3,6 +3,7 @@ package com.everyonesoftware.yourtube;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.os.PersistableBundle;
 import android.view.Gravity;
@@ -11,7 +12,9 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
@@ -77,6 +80,7 @@ final class PlaybackProgressFlyout {
     private final Context context;
     private final PhoneTheme.Palette palette;
     private final TextView status, total, counts, tracks, copyError;
+    private final TextView rangeFailureDetails;
     private final LinearLayout branch, readyBranch;
     private final Button copy, retryButton;
     private final BooleanSupplier canRetry;
@@ -130,6 +134,8 @@ final class PlaybackProgressFlyout {
             readyMetrics.put(metric, row);
             readyBranch.addView(row.layout);
         }
+        rangeFailureDetails = caption(readyBranch, 12, 0);
+        rangeFailureDetails.setVisibility(View.GONE);
 
         var actions = new LinearLayout(context);
         actions.setGravity(Gravity.CENTER_VERTICAL);
@@ -183,6 +189,12 @@ final class PlaybackProgressFlyout {
         for (var entry : milestones.entrySet()) entry.getValue().render(milestone(entry.getKey(), elapsed));
         for (var entry : steps.entrySet()) entry.getValue().render(step(entry.getKey(), discovery));
         for (var entry : readyMetrics.entrySet()) entry.getValue().render(entry.getKey().measure(ready));
+        var failures = rangeFailureLines(ready);
+        String failureText = failures.isEmpty() ? "" : context.getString(R.string.playback_progress_range_failures)
+                + "\n" + String.join("\n", failures);
+        boolean failuresChanged = !failureText.contentEquals(rangeFailureDetails.getText());
+        setText(rangeFailureDetails, failureText);
+        rangeFailureDetails.setVisibility(failures.isEmpty() ? View.GONE : View.VISIBLE);
         var observed = discovery == null ? null : discovery.counts;
         int visibility = observed == null ? View.GONE : View.VISIBLE;
         boolean resized = counts.getVisibility() != visibility;
@@ -199,7 +211,7 @@ final class PlaybackProgressFlyout {
             copy.setLayoutParams(new LinearLayout.LayoutParams(retryVisibility == View.VISIBLE ? 0 : -2, -2,
                     retryVisibility == View.VISIBLE ? 1 : 0));
         }
-        if (retryChanged || resized && startup.discoveryExpanded) window.resize();
+        if (retryChanged || resized && startup.discoveryExpanded || failuresChanged && startup.readyExpanded) window.resize();
         if (window.isShowing() && startup.isStarting()) window.body.postDelayed(tick, 200);
     }
 
@@ -252,7 +264,14 @@ final class PlaybackProgressFlyout {
         String totalText = invariantSeconds(elapsed);
         if (startup.isStarting()) totalText = context.getString(R.string.playback_progress_step_status,
                 totalText, context.getString(State.RUNNING.label));
-        var text = new StringBuilder(title).append('\n')
+        var text = new StringBuilder(title);
+        try {
+            var version = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
+            if (version != null && version.matches("0\\.1\\.[0-9]{1,9}(-dev)?")) {
+                text.append('\n').append(context.getString(R.string.playback_progress_app_version, version));
+            }
+        } catch (PackageManager.NameNotFoundException ignored) { /* Version is optional. */ }
+        text.append('\n')
                 .append(context.getString(R.string.playback_progress_summary_result, context.getString(startup.resultLabel(discovery))))
                 .append('\n').append(context.getString(R.string.playback_progress_summary_total, totalText))
                 .append("\n\n").append(context.getString(R.string.playback_progress_milestones));
@@ -272,7 +291,48 @@ final class PlaybackProgressFlyout {
             }
             append(text, metric.label, metric.measure(ready), "  ");
         }
+        var failures = rangeFailureLines(ready);
+        if (!failures.isEmpty()) text.append('\n').append(context.getString(R.string.playback_progress_range_failures));
+        for (String line : failures) text.append("\n  ").append(line);
         return text.toString();
+    }
+
+    private List<String> rangeFailureLines(PlayerReadyTiming.Snapshot ready) {
+        var lines = new ArrayList<String>(4);
+        addFailureLines(lines, ready.video(), R.string.playback_progress_video_first_failure,
+                R.string.playback_progress_video_latest_failure);
+        addFailureLines(lines, ready.audio(), R.string.playback_progress_audio_first_failure,
+                R.string.playback_progress_audio_latest_failure);
+        return lines;
+    }
+
+    private void addFailureLines(List<String> lines, PlayerReadyTiming.Media media, int first, int latest) {
+        if (media.firstFailure() == null) return;
+        lines.add(failureLine(first, media.firstFailure()));
+        if (!media.firstFailure().equals(media.latestFailure())) lines.add(failureLine(latest, media.latestFailure()));
+    }
+
+    private String failureLine(int label, PlayerReadyTiming.Failure failure) {
+        int reason = switch (failure.kind()) {
+            case HTTP -> 0;
+            case REDIRECT -> R.string.playback_progress_failure_redirect;
+            case EXPIRED -> R.string.playback_progress_failure_expired;
+            case RESPONSE_HEADERS -> R.string.playback_progress_failure_headers;
+            case BYTE_RANGE -> R.string.playback_progress_failure_range;
+            case BODY_LENGTH -> R.string.playback_progress_failure_length;
+            case DNS -> R.string.playback_progress_failure_dns;
+            case TIMEOUT -> R.string.playback_progress_failure_timeout;
+            case TLS -> R.string.playback_progress_failure_tls;
+            case CONNECT -> R.string.playback_progress_failure_connect;
+            case REQUEST_IO -> R.string.playback_progress_failure_request_io;
+            case BODY_IO -> R.string.playback_progress_failure_body_io;
+        };
+        String detail = reason == 0 ? context.getString(R.string.playback_progress_failure_request_io) : context.getString(reason);
+        if (failure.status() != 0) {
+            String http = context.getString(R.string.playback_progress_http_status, Integer.toString(failure.status()));
+            detail = reason == 0 ? http : context.getString(R.string.playback_progress_step_status, detail, http);
+        }
+        return context.getString(R.string.playback_progress_summary_line, context.getString(label), detail);
     }
 
     private void append(StringBuilder text, int label, Measure measure, String indent) {

@@ -931,6 +931,13 @@ public final class MainActivity extends ComponentActivity {
         attached.setAudioAttributes(AudioAttributes.DEFAULT, true);
         attached.setHandleAudioBecomingNoisy(true);
         attached.addAnalyticsListener(new AnalyticsListener() {
+            @Override public void onLoadError(EventTime eventTime, androidx.media3.exoplayer.source.LoadEventInfo info,
+                    androidx.media3.exoplayer.source.MediaLoadData data, java.io.IOException error, boolean wasCanceled) {
+                // Media3 reports ordinary cancellations separately; this also includes errors it won't retry.
+                if (player == attached && startup == timing && error instanceof PublicMediaDataSource.RangeException range)
+                    timing.readyTiming.failed(range.track, range.kind, range.status);
+            }
+
             @Override public void onAudioDecoderInitialized(EventTime eventTime, String decoderName,
                     long initializedTimestampMs, long initializationDurationMs) {
                 if (player == attached && startup == timing)

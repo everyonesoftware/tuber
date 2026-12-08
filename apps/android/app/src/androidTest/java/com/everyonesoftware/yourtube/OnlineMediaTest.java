@@ -163,9 +163,13 @@ public final class OnlineMediaTest {
         byte[] bytes = new byte[4];
         var audio = spec(PublicMediaDataSource.AUDIO, 100, 4);
         data.open(audio);
-        assertThrows(IOException.class, () -> data.read(bytes, 0, 4));
+        var failure = assertThrows(PublicMediaDataSource.RangeException.class, () -> data.read(bytes, 0, 4));
+        assertEquals(PlayerReadyTiming.FailureKind.BODY_IO, failure.kind);
+        assertEquals(200, failure.status);
+        assertNull(failure.getCause());
         data.close();
         var failedRead = timing.snapshot().audio();
+        assertNull(failedRead.firstFailure()); // Only Media3's load-error callback confirms a failure for the UI.
         assertEquals(20, failedRead.firstByte());
         assertEquals(-1, failedRead.complete());
         assertEquals(0, failedRead.retries());
@@ -211,6 +215,7 @@ public final class OnlineMediaTest {
         assertFalse(retired.bufferingActive());
         assertFalse(retired.ready());
         now.set(100);
+        timing.failed(PlayerReadyTiming.Track.AUDIO, PlayerReadyTiming.FailureKind.DNS, 0);
         timing.complete(PlayerReadyTiming.Track.AUDIO);
         timing.decoder(PlayerReadyTiming.Track.AUDIO, 100, 25);
         startup.failed();
@@ -250,6 +255,45 @@ public final class OnlineMediaTest {
             return response(request, 200, Arrays.copyOfRange(bytes, start, end + 1)).build();
         }).build();
         return PublicVideoSource.assemble(id, player(id, video.length, audio.length), attempt, http);
+    }
+
+    static MediaSource rejectedRangeFixture(String id, PublicVideoSource.Attempt attempt) throws Exception {
+        var videoRequests = new AtomicInteger();
+        var http = new OkHttpClient.Builder().addInterceptor(chain -> {
+            var request = chain.request();
+            if ("video".equals(request.url().queryParameter("track"))) {
+                int code = videoRequests.getAndIncrement() == 0 ? 403 : 429;
+                return response(request, code, new byte[0]).message("private-response-phrase").build();
+            }
+            var range = request.url().queryParameter("range");
+            var bounds = range.split("-");
+            int size = Integer.parseInt(bounds[1]) - Integer.parseInt(bounds[0]) + 1;
+            return response(request, 206, new byte[size]).header("Content-Range", "bytes " + range + "/8192").build();
+        }).build();
+        return PublicVideoSource.assemble(id, player(id, 4096, 4096), attempt, http);
+    }
+
+    static MediaSource interruptedSiblingFixture(String id, PublicVideoSource.Attempt attempt,
+            java.util.concurrent.CountDownLatch interrupted) throws Exception {
+        var audioReading = new java.util.concurrent.CountDownLatch(1);
+        var http = new OkHttpClient.Builder().addInterceptor(chain -> {
+            var request = chain.request();
+            if ("audio".equals(request.url().queryParameter("track"))) {
+                audioReading.countDown();
+                try {
+                    if (!new java.util.concurrent.CountDownLatch(1).await(20, java.util.concurrent.TimeUnit.SECONDS))
+                        throw new AssertionError("Media3 never canceled the audio load");
+                } catch (InterruptedException e) {
+                    interrupted.countDown();
+                    throw new java.io.InterruptedIOException("fixture audio was canceled");
+                }
+            }
+            try {
+                if (!audioReading.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("Audio did not start");
+            } catch (InterruptedException e) { throw new java.io.InterruptedIOException(); }
+            return response(request, 403, new byte[0]).build();
+        }).build();
+        return PublicVideoSource.assemble(id, player(id, 4096, 4096), attempt, http);
     }
 
     private static Response.Builder response(okhttp3.Request request, int code, byte[] bytes) {

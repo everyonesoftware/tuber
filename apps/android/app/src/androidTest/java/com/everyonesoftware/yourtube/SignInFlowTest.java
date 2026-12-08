@@ -768,6 +768,67 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void progressCopiesSanitizedReadFailuresByTrackAndClearsThemOnRetry() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var calls = new AtomicInteger();
+            MainActivity.resolverForTest = (id, attempt) -> calls.incrementAndGet() == 1
+                    ? OnlineMediaTest.rejectedRangeFixture(id, attempt) : OnlineMediaTest.fixture(id, attempt);
+            var ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                tap(scenario, "playbackProgress");
+                PlaybackTest.awaitWindow(ui, "Retry playback");
+                String failed = copyPlaybackSummary(scenario, ui);
+                assertTrue(failed.matches("(?s).*App version: 0\\.1\\.[0-9]+(-dev)?\\n.*"));
+                assertTrue("Missing video HTTP failure", failed.contains("Video first range failure: HTTP 403"));
+                assertTrue("Missing changed retry failure", failed.contains("Video latest range failure: HTTP 429"));
+                assertTrue("Missing audio range rejection", failed.contains("Audio first range failure: Unexpected byte range (HTTP 206)"));
+                assertFalse(failed.contains("googlevideo.com"));
+                assertFalse(failed.contains("ZYXWVUTSRQP"));
+                assertFalse(failed.contains("private-response-phrase"));
+                assertFalse(failed.contains("/8192"));
+
+                PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Retry playback"), "Retry playback");
+                awaitOnlinePlayback(scenario);
+                String next = copyPlaybackSummary(scenario, ui);
+                assertFalse(next.contains("range failure"));
+                assertEquals(2, calls.get());
+            }
+        });
+    }
+
+    @Test public void progressDoesNotReportTheAudioLoadCanceledByAVideoFailure() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var interrupted = new CountDownLatch(1);
+            MainActivity.resolverForTest = (id, attempt) -> OnlineMediaTest.interruptedSiblingFixture(id, attempt, interrupted);
+            var ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                tap(scenario, "playbackProgress");
+                PlaybackTest.awaitWindow(ui, "Retry playback");
+                assertTrue("The failing video must interrupt a pending audio read", interrupted.await(5, TimeUnit.SECONDS));
+                String result = copyPlaybackSummary(scenario, ui);
+                assertTrue(result.contains("Video first range failure: HTTP 403"));
+                assertFalse(result.contains("Audio first range failure"));
+            }
+        });
+    }
+
+    private static String copyPlaybackSummary(ActivityScenario<MainActivity> scenario, android.app.UiAutomation ui) {
+        PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Copy startup summary"), "Copy startup summary");
+        var copied = new AtomicReference<String>();
+        scenario.onActivity(activity -> {
+            var clipboard = activity.getSystemService(android.content.ClipboardManager.class);
+            var clip = clipboard.getPrimaryClip();
+            assertNotNull(clip);
+            assertTrue(clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"));
+            copied.set(clip.getItemAt(0).getText().toString());
+        });
+        return copied.get();
+    }
+
     private static void assertProgressEscape(ActivityScenario<MainActivity> scenario, String footerAction) {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         var ui = instrumentation.getUiAutomation();

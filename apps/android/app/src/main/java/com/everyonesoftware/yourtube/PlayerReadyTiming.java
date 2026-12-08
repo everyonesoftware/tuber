@@ -2,11 +2,21 @@ package com.everyonesoftware.yourtube;
 
 import java.util.function.LongSupplier;
 
-/** Attempt-owned values shared by the two media loaders and the UI thread. No request or codec data. */
+/** Attempt-owned measurements and fixed failure categories shared by the loaders and UI. */
 final class PlayerReadyTiming {
     enum Track { VIDEO, AUDIO }
 
-    record Media(long firstByte, long complete, int retries, long retryWait) {}
+    enum FailureKind {
+        EXPIRED, HTTP, REDIRECT, RESPONSE_HEADERS, BYTE_RANGE, BODY_LENGTH,
+        DNS, TIMEOUT, TLS, CONNECT, REQUEST_IO, BODY_IO
+    }
+
+    record Failure(FailureKind kind, int status) {
+        Failure { if (status < 100 || status > 599) status = 0; }
+    }
+
+    record Media(long firstByte, long complete, int retries, long retryWait,
+            Failure firstFailure, Failure latestFailure) {}
     record Snapshot(Media video, Media audio, long videoDecoder, long audioDecoder,
             long buffering, boolean bufferingActive, boolean ready) {}
 
@@ -15,7 +25,11 @@ final class PlayerReadyTiming {
         long firstByte = -1, complete = -1, retryWait = -1;
         int retries;
 
-        Media snapshot() { return new Media(firstByte, complete, dispatched ? retries : -1, retryWait); }
+        Failure firstFailure, latestFailure;
+
+        Media snapshot() {
+            return new Media(firstByte, complete, dispatched ? retries : -1, retryWait, firstFailure, latestFailure);
+        }
     }
 
     private final LongSupplier clock;
@@ -51,6 +65,13 @@ final class PlayerReadyTiming {
     }
 
     synchronized long failureTime() { return active() ? clock.getAsLong() : -1; }
+
+    synchronized void failed(Track type, FailureKind kind, int status) {
+        if (!active()) return;
+        var read = read(type);
+        read.latestFailure = new Failure(kind, status);
+        if (read.firstFailure == null) read.firstFailure = read.latestFailure;
+    }
 
     synchronized void firstByte(Track type) {
         if (!active()) return;
