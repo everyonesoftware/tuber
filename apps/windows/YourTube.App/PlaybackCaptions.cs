@@ -141,8 +141,7 @@ internal sealed partial class MainWindow
     private void UpdateCaptionPlacement()
     {
         // Reserve space for transport even during its fade so text never crosses or jumps over the controls.
-        var caption = C<Border>("PlayerCaptionOverlay");
-        var margin = new Thickness(16, 0, 16, C<StackPanel>("PlayerTransport").ActualHeight + 8);
-        if (caption.Margin != margin) caption.Margin = margin;
+        SponsorBlockActionLayout.Place(C<Button>("SponsorBlockAction"), C<Border>("PlayerCaptionOverlay"),
+            C<StackPanel>("PlayerTransport").ActualHeight);
     }
 }

@@ -1,7 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
 using Windows.Media.Playback;
 using YourTube.Playback;
 
@@ -38,8 +38,10 @@ internal sealed partial class MainWindow
             };
         }
         master.Toggled += (_, _) => { if (!rendering && !closed) Save(sponsorPreference with { Enabled = master.IsOn }); };
-        C<Button>("SponsorBlockAction").Click += (_, _) => ApplySponsorPrompt(undo: false);
-        C<Button>("SponsorBlockUndo").Click += (_, _) => ApplySponsorPrompt(undo: true);
+        var action = C<Button>("SponsorBlockAction");
+        action.Click += (_, _) => ApplySponsorPrompt();
+        action.SizeChanged += (_, _) => UpdateCaptionPlacement();
+        action.GotFocus += (_, _) => UpdatePlayerControlsVisibility();
         RenderSettings();
 
         void RenderSettings()
@@ -78,7 +80,7 @@ internal sealed partial class MainWindow
         sponsorDuration = 0;
         sponsorSeekQuietUntil = 0;
         ShowSponsorPrompt(null);
-        UpdateSponsorMarks();
+        UpdateChapterTrack();
     }
 
     private bool CanUseSponsorBlock(NativePlaybackSession active) => sponsorPreference.Enabled && !downloadsVisible &&
@@ -102,7 +104,7 @@ internal sealed partial class MainWindow
         if (sponsorDuration != duration)
         {
             sponsorDuration = duration;
-            UpdateSponsorMarks();
+            if (sponsorVisit.Segments.Count > 0) UpdateChapterTrack();
         }
         long now = Environment.TickCount64;
         bool undo = sponsorVisit.CanUndo(now);
@@ -126,30 +128,35 @@ internal sealed partial class MainWindow
     private async Task LoadSponsorSegmentsAsync(PlaybackMedia catalog, double duration, string[] categories)
     {
         if (await sponsorVisit.LoadAsync(catalog, token => sponsorBlock.FetchAsync(catalog.VideoId, duration, categories, token)) && !closed)
-            UpdateSponsorMarks();
+            UpdateChapterTrack();
     }
 
     private void ShowSponsorPrompt((NativePlaybackSession Owner, SponsorSegment? Ask, bool Undo)? prompt)
     {
+        // One action at a time. Keep the current Undo reachable until used or expired.
+        if (prompt is { Undo: true } undo) prompt = (undo.Owner, null, true);
         if (sponsorPrompt == prompt) return;
         sponsorPrompt = prompt;
-        C<Border>("SponsorBlockNotice").Visibility = ToVisibility(prompt is not null);
-        if (prompt is not { } current) return;
         var action = C<Button>("SponsorBlockAction");
-        action.Visibility = ToVisibility(current.Ask is not null);
-        C<Button>("SponsorBlockUndo").Visibility = ToVisibility(current.Undo);
-        string text = "SponsorBlock skipped a segment.";
-        if (current.Ask is { } segment)
+        if (prompt is not { } current)
         {
-            var label = SponsorBlockClient.Categories.First(c => c.Id == segment.Category).Label;
-            text = $"SponsorBlock · {label}";
-            AutomationProperties.SetName(action, $"Skip segment: {label}");
+            if (action.FocusState == FocusState.Keyboard && InteractivePlayer is not null)
+                C<Button>("PlayerPlay").Focus(FocusState.Keyboard);
+            action.Visibility = Visibility.Collapsed;
+            UpdateCaptionPlacement();
+            return;
         }
-        var notice = C<TextBlock>("SponsorBlockNoticeText");
-        if (notice.Text != text) notice.Text = text;
+        string text = SponsorBlockVisit.ActionText(current.Undo ? null : current.Ask?.Category);
+        C<SymbolIcon>("SponsorBlockActionIcon").Symbol = current.Undo ? Symbol.Undo : Symbol.Next;
+        C<TextBlock>("SponsorBlockActionText").Text = text;
+        AutomationProperties.SetName(action, text);
+        action.Visibility = Visibility.Visible;
+        UpdateCaptionPlacement();
+        if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            FrameworkElementAutomationPeer.CreatePeerForElement(action)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
-    private void ApplySponsorPrompt(bool undo)
+    private void ApplySponsorPrompt()
     {
         if (sponsorPrompt is not { } prompt || seekPointer is not null || !CanUseSponsorBlock(prompt.Owner)) return;
         var active = prompt.Owner;
@@ -158,10 +165,10 @@ internal sealed partial class MainWindow
             var view = active.Player.PlaybackSession;
             if (!view.CanSeek || view.NaturalDuration <= TimeSpan.Zero) return;
             long now = Environment.TickCount64;
-            if (undo)
+            if (prompt.Undo)
             {
-                if (prompt.Undo && sponsorVisit.Undo(now) is { } target && target < view.NaturalDuration.TotalSeconds)
-                    SetUserPlaybackPosition(active, view, TimeSpan.FromSeconds(target));
+                if (sponsorVisit.Undo(now) is { } target && target < view.NaturalDuration)
+                    SetUserPlaybackPosition(active, view, target);
                 ShowSponsorPrompt(null);
             }
             else if (prompt.Ask is { } segment && sponsorPreference.Mode(segment.Category) == SponsorMode.Ask)
@@ -171,29 +178,9 @@ internal sealed partial class MainWindow
 
     private void SkipSponsorSegment(NativePlaybackSession active, MediaPlaybackSession view, SponsorSegment segment, long now)
     {
-        if (sponsorVisit.TrySkip(segment, view.Position.TotalSeconds, view.NaturalDuration.TotalSeconds, now) is not { } end) return;
+        if (sponsorVisit.TrySkip(segment, view.Position, view.NaturalDuration, now) is not { } end) return;
         bool issued = NativePlaybackSource.Attempt(() => SetUserPlaybackPosition(active, view, TimeSpan.FromSeconds(end)));
         if (!issued) sponsorVisit.ClearUndo();
         ShowSponsorPrompt(issued ? (active, null, true) : null);
-    }
-
-    private void UpdateSponsorMarks()
-    {
-        var canvas = C<Canvas>("SponsorBlockMarks");
-        canvas.Children.Clear();
-        double width = C<Border>("PlayerSeekHitArea").ActualWidth;
-        if (width > 0 && sponsorDuration > 0)
-        {
-            var slider = C<Slider>("PlayerSeek");
-            foreach (var segment in sponsorVisit.Segments)
-            {
-                if (segment.End > sponsorDuration) continue;
-                var mark = new Border { Width = width * (segment.End - segment.Start) / sponsorDuration, Height = canvas.Height };
-                mark.SetBinding(Border.BackgroundProperty, new Binding { Source = slider, Path = new PropertyPath(nameof(slider.Foreground)) });
-                Canvas.SetLeft(mark, width * segment.Start / sponsorDuration);
-                canvas.Children.Add(mark);
-            }
-        }
-        canvas.Visibility = ToVisibility(canvas.Children.Count > 0);
     }
 }

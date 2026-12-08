@@ -7,7 +7,7 @@ internal sealed class SponsorBlockVisit
     private object? owner;
     private CancellationTokenSource? request;
     private readonly HashSet<SponsorSegment> consumed = [];
-    private SponsorSegment? lastSkip;
+    private (SponsorSegment Segment, TimeSpan Origin)? lastSkip;
     private long undoUntil;
 
     public IReadOnlyList<SponsorSegment> Segments { get; private set; } = [];
@@ -60,25 +60,39 @@ internal sealed class SponsorBlockVisit
     private bool Eligible(SponsorSegment segment, double position, double duration) =>
         position >= segment.Start && position < segment.End && segment.End <= duration && !consumed.Contains(segment);
 
-    public double? TrySkip(SponsorSegment segment, double position, double duration, long now)
+    public double? TrySkip(SponsorSegment segment, TimeSpan position, TimeSpan duration, long now)
     {
-        if (!Segments.Contains(segment) || !Eligible(segment, position, duration)) return null;
+        if (!Segments.Contains(segment) || !Eligible(segment, position.TotalSeconds, duration.TotalSeconds)) return null;
         consumed.Add(segment);
-        lastSkip = segment;
+        lastSkip = (segment, position);
         undoUntil = now + 7_000;
         return segment.End;
     }
 
     public bool CanUndo(long now) => lastSkip is not null && now < undoUntil;
 
-    public double? Undo(long now)
+    public static string ActionText(string? category) => category switch
+    {
+        null => "Undo skip",
+        "sponsor" => "Skip sponsor",
+        "intro" => "Skip intro",
+        "outro" => "Skip outro",
+        "selfpromo" => "Skip self-promotion",
+        "interaction" => "Skip interaction reminder",
+        "preview" => "Skip preview or recap",
+        "filler" => "Skip filler",
+        "music_offtopic" => "Skip non-music section",
+        _ => "Skip segment"
+    };
+
+    public TimeSpan? Undo(long now)
     {
         if (!CanUndo(now) || lastSkip is not { } skipped) return null;
         ClearUndo();
         // Suppress other active overlaps for this visit so Undo cannot immediately skip again.
         foreach (var segment in Segments)
-            if (segment.Start < skipped.End && segment.End > skipped.Start) consumed.Add(segment);
-        return skipped.Start;
+            if (segment.Start < skipped.Segment.End && segment.End > skipped.Segment.Start) consumed.Add(segment);
+        return skipped.Origin;
     }
 
     public void ClearUndo() => lastSkip = null;

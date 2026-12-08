@@ -29,7 +29,7 @@ final class SponsorBlockPlayback {
     private BooleanSupplier current, visible;
     private List<SponsorBlock.Segment> segments = Collections.emptyList();
     private List<SponsorBlock.Segment> eligible = Collections.emptyList();
-    private long evaluatedDuration = -1, undoUntil, undoPosition;
+    private long evaluatedDuration = -1, undoUntil, undoPosition, pendingSkipEnd = -1;
     private SponsorBlock.Segment displaySegment, undo;
     private boolean displayUndo, sponsorSeeking;
 
@@ -60,6 +60,7 @@ final class SponsorBlockPlayback {
         player = null;
         current = visible = null;
         undo = null;
+        pendingSkipEnd = -1;
         segments = eligible = Collections.emptyList();
         evaluatedDuration = -1;
         consumed.clear();
@@ -73,7 +74,8 @@ final class SponsorBlockPlayback {
 
     void positionDiscontinuity(Player owner, int reason) {
         // The seek adjustment may arrive later for either source of seek. Only the initiating event counts.
-        if (player == owner && reason == Player.DISCONTINUITY_REASON_SEEK && !sponsorSeeking && undo != null) {
+        if (player == owner && reason == Player.DISCONTINUITY_REASON_SEEK && !sponsorSeeking) {
+            pendingSkipEnd = -1;
             undo = null;
             if (displayUndo) show(null, false);
         }
@@ -105,10 +107,12 @@ final class SponsorBlockPlayback {
         SponsorBlock.Segment ask = null;
         if (showing && player.getPlaybackState() == Player.STATE_READY && canSeek()) {
             long position = player.getCurrentPosition();
+            // A native seek adjusted backwards isn't a landing in the next overlapping segment.
+            if (position >= pendingSkipEnd) pendingSkipEnd = -1;
             for (var segment : eligible) {
                 if (!segment.contains(position) || consumed.contains(segment)) continue;
                 var mode = settings.mode(segment.category());
-                if (mode == SponsorBlockSettings.Mode.AUTO && player.isPlaying()) {
+                if (mode == SponsorBlockSettings.Mode.AUTO && pendingSkipEnd < 0 && player.isPlaying()) {
                     skip(segment, position);
                     break;
                 }
@@ -142,6 +146,7 @@ final class SponsorBlockPlayback {
             if (undo != segment || SystemClock.uptimeMillis() >= undoUntil) return;
             long restore = undoPosition;
             undo = null;
+            pendingSkipEnd = -1;
             // Suppress overlapping segments as well, so Undo cannot immediately trigger a different auto-skip.
             for (var candidate : eligible) if (candidate.startMs() < segment.endMs() && candidate.endMs() > restore)
                 consumed.add(candidate);
@@ -157,11 +162,11 @@ final class SponsorBlockPlayback {
 
     private void skip(SponsorBlock.Segment segment, long position) {
         consumed.add(segment);
-        // Preserve the original entry position when adjacent skips chain before playback advances.
-        if (undo == null || position > undo.endMs() + 200) undoPosition = segment.startMs();
+        undoPosition = position;
         undo = segment;
         undoUntil = SystemClock.uptimeMillis() + UNDO_MS;
-        jump(segment.endMs());
+        pendingSkipEnd = segment.endMs();
+        jump(pendingSkipEnd);
     }
 
     private void jump(long position) {

@@ -3,13 +3,18 @@ package com.everyonesoftware.yourtube;
 import static org.junit.Assert.*;
 
 import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.Switch;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.ui.PlayerView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -17,6 +22,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.net.URI;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import okhttp3.Protocol;
@@ -86,20 +92,100 @@ public final class SponsorBlockPlaybackTest {
 
     @Test public void nativeAutoSkipOffersUndoWithoutLooping() throws Exception {
         seedHome();
+        useResponse("{\"actionType\":\"skip\",\"category\":\"sponsor\",\"segment\":[2, 5]}");
         context.getSharedPreferences("sponsor_block", 0).edit().putBoolean("enabled", true)
                 .putString("mode:sponsor", "AUTO").commit();
         try (var scenario = ActivityScenario.launch(MainActivity.class)) {
             openVideo(scenario);
+            var origin = new AtomicLong(-1);
+            await(scenario, a -> player(a) != null && player(a).getPlaybackState() == Player.STATE_READY,
+                    "native player ready");
+            scenario.onActivity(a -> {
+                Player owned = player(a);
+                owned.pause();
+                owned.seekTo(2750);
+                owned.addListener(new Player.Listener() {
+                    @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,
+                            Player.PositionInfo newPosition, int reason) {
+                        if (reason == Player.DISCONTINUITY_REASON_SEEK && newPosition.positionMs == 5000)
+                            origin.set(oldPosition.positionMs);
+                    }
+                });
+                owned.play();
+            });
             await(scenario, a -> player(a) != null && player(a).getCurrentPosition() >= 5000 && actionVisible(a),
                     "native skip with Undo");
             scenario.onActivity(a -> {
                 Button action = tagged(a, "sponsorBlockAction");
-                assertEquals("Undo", action.getText().toString());
+                assertEquals("Undo skip", action.getText().toString());
+                assertTrue("Fixture must auto-skip from inside the segment", origin.get() >= 2750);
                 action.performClick();
+                assertEquals("Undo must seek to the Auto skip's exact origin", origin.get(), player(a).getCurrentPosition());
             });
-            await(scenario, a -> player(a).isPlaying() && player(a).getCurrentPosition() > 700
-                    && player(a).getCurrentPosition() < 4000, "native playback in restored range");
+            await(scenario, a -> player(a).isPlaying() && player(a).getCurrentPosition() > origin.get() + 150
+                    && player(a).getCurrentPosition() < 5000, "native playback in restored range");
             assertEquals(1, lookups.get());
+        }
+    }
+
+    @Test public void chainedAutoUndoReturnsToTheImmediatelyPrecedingPosition() throws Exception {
+        assertChainedAutoUndo(false);
+    }
+
+    @Test public void aBouncedFirstSeekDoesNotChainBeforeItsIntendedLanding() throws Exception {
+        assertChainedAutoUndo(true);
+    }
+
+    private void assertChainedAutoUndo(boolean bounce) throws Exception {
+        seedHome();
+        useResponse("{\"actionType\":\"skip\",\"category\":\"sponsor\",\"segment\":[2,5]},"
+                + "{\"actionType\":\"skip\",\"category\":\"intro\",\"segment\":["
+                + (bounce ? "3.9" : "4.9") + ",8]}");
+        context.getSharedPreferences("sponsor_block", 0).edit().putBoolean("enabled", true)
+                .putString("mode:sponsor", "AUTO").putString("mode:intro", "AUTO").commit();
+        try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+            openVideo(scenario);
+            var first = new AtomicLong(-1);
+            var adjusted = new AtomicLong(-1);
+            var second = new AtomicLong(-1);
+            await(scenario, a -> player(a) != null && player(a).getPlaybackState() == Player.STATE_READY,
+                    "native player ready");
+            scenario.onActivity(a -> {
+                ExoPlayer owner = (ExoPlayer) player(a);
+                owner.pause();
+                owner.seekTo(2750);
+                owner.addListener(new Player.Listener() {
+                    @Override public void onPositionDiscontinuity(Player.PositionInfo before,
+                            Player.PositionInfo after, int reason) {
+                        if (reason == Player.DISCONTINUITY_REASON_SEEK && after.positionMs == 5000)
+                            first.set(before.positionMs);
+                        if (reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT && first.get() >= 0
+                                && second.get() == -1 && after.positionMs < 5000) adjusted.set(after.positionMs);
+                        if (reason == Player.DISCONTINUITY_REASON_SEEK && after.positionMs == 8000)
+                            second.set(before.positionMs);
+                    }
+                });
+            });
+            await(scenario, a -> player(a).getPlaybackState() == Player.STATE_READY && player(a).getCurrentPosition() == 2750,
+                    "paused interior seek settled");
+            scenario.onActivity(a -> {
+                ExoPlayer owner = (ExoPlayer) player(a);
+                if (bounce) owner.setSeekParameters(SeekParameters.PREVIOUS_SYNC);
+                owner.play();
+            });
+            await(scenario, a -> second.get() >= 0 && player(a).getCurrentPosition() >= 8000 && actionVisible(a),
+                    "second Auto skip with Undo");
+            scenario.onActivity(a -> {
+                if (bounce) assertEquals("First native seek really bounced into the overlap", 4000, adjusted.get());
+                assertTrue("First skip starts inside the first segment", first.get() >= 2750 && first.get() < 4000);
+                assertTrue("Second skip must wait for the first target", second.get() >= 5000 && second.get() < 5400);
+                ExoPlayer owner = (ExoPlayer) player(a);
+                owner.setSeekParameters(SeekParameters.EXACT);
+                assertTrue(tagged(a, "sponsorBlockAction").performClick());
+                assertEquals("Undo targets the second seek's own origin", second.get(), owner.getCurrentPosition());
+            });
+            await(scenario, a -> player(a).isPlaying() && player(a).getCurrentPosition() > second.get() + 150
+                    && player(a).getCurrentPosition() < 8000, "native playback advances without repeating either skip");
         }
     }
 
@@ -111,15 +197,25 @@ public final class SponsorBlockPlaybackTest {
             await(scenario, a -> player(a) != null && player(a).isPlaying() && player(a).getCurrentPosition() > 300
                     && actionVisible(a), "Ask visible during native playback");
             var owned = new AtomicReference<Player>();
+            var origin = new AtomicLong();
             scenario.onActivity(a -> {
                 owned.set(player(a));
+                player(a).pause();
+                origin.set(player(a).getCurrentPosition());
                 assertTrue(player(a).getCurrentPosition() < 5000);
                 Button action = tagged(a, "sponsorBlockAction");
-                assertEquals("Skip", action.getText().toString());
+                assertEquals("Skip sponsor", action.getText().toString());
                 action.performClick();
             });
-            await(scenario, a -> player(a) == owned.get() && player(a).isPlaying() && player(a).getCurrentPosition() >= 5000,
+            await(scenario, a -> player(a) == owned.get() && !player(a).getPlayWhenReady()
+                    && player(a).getCurrentPosition() == 5000 && actionVisible(a)
+                    && "Undo skip".contentEquals(((Button) tagged(a, "sponsorBlockAction")).getText()),
                     "native skip after explicit click");
+            scenario.onActivity(a -> {
+                assertTrue(tagged(a, "sponsorBlockAction").performClick());
+                assertEquals("Undo must seek to the Ask skip's exact origin", origin.get(), player(a).getCurrentPosition());
+                assertFalse(player(a).getPlayWhenReady());
+            });
             assertEquals(1, lookups.get());
             assertEquals("[\"sponsor\"]", categories.get());
         }
@@ -133,7 +229,7 @@ public final class SponsorBlockPlaybackTest {
         try (var scenario = ActivityScenario.launch(MainActivity.class)) {
             openVideo(scenario);
             await(scenario, a -> actionVisible(a), "Ask survives 128 disabled rows");
-            scenario.onActivity(a -> assertEquals("Skip", ((Button) tagged(a, "sponsorBlockAction")).getText().toString()));
+            scenario.onActivity(a -> assertEquals("Skip sponsor", ((Button) tagged(a, "sponsorBlockAction")).getText().toString()));
         }
     }
 
@@ -149,7 +245,7 @@ public final class SponsorBlockPlaybackTest {
                 Player owned = player(a);
                 owned.pause();
                 Button action = tagged(a, "sponsorBlockAction");
-                assertEquals("Undo", action.getText().toString());
+                assertEquals("Undo skip", action.getText().toString());
                 View seek = tagged(a, "playerSeek");
                 assertTrue(seek.isShown());
                 scrub(seek, MotionEvent.ACTION_CANCEL);
@@ -159,6 +255,131 @@ public final class SponsorBlockPlaybackTest {
                 assertTrue("Scrub must actually move the same native player", owned.getCurrentPosition() > before + 500);
                 assertFalse("A newer scrub must retire the old Undo", actionVisible(a));
             });
+        }
+    }
+
+    @Test public void actionPillStaysAtThePicturesLowerRightInBothPresentations() throws Exception {
+        seedHome();
+        context.getSharedPreferences("sponsor_block", 0).edit().putBoolean("enabled", true).commit();
+        try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+            openVideo(scenario);
+            await(scenario, SponsorBlockPlaybackTest::actionVisible, "Ask pill in portrait");
+            var owned = new AtomicReference<Player>();
+            scenario.onActivity(a -> {
+                owned.set(player(a));
+                owned.get().pause();
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(a -> {
+                assertPill(a, "Skip sponsor");
+                assertTrue(tagged(a, "playerAction:fullscreen").performClick());
+            });
+            await(scenario, a -> {
+                View volume = tagged(a, "playerVolume");
+                View stage = a.findViewById(R.id.player);
+                return actionVisible(a) && volume != null && volume.isShown() && stage.getWidth() > stage.getHeight()
+                        && a.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+            }, "Ask pill in fullscreen");
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            var actionBounds = new AtomicReference<Rect>();
+            scenario.onActivity(a -> {
+                assertSame(owned.get(), player(a));
+                assertPill(a, "Skip sponsor");
+                View action = tagged(a, "sponsorBlockAction");
+                int[] screen = new int[2];
+                action.getLocationOnScreen(screen);
+                actionBounds.set(new Rect(screen[0], screen[1], screen[0] + action.getWidth(), screen[1] + action.getHeight()));
+            });
+            tap(actionBounds.get());
+            await(scenario, a -> actionVisible(a) && "Undo skip".contentEquals(
+                    ((Button) tagged(a, "sponsorBlockAction")).getText()), "Undo pill");
+            scenario.onActivity(a -> {
+                assertPill(a, "Undo skip");
+                assertTrue(tagged(a, "closePlayer").performClick());
+                assertFalse(actionVisible(a));
+                assertNull(player(a));
+            });
+        }
+    }
+
+    @Test public void compactPillDoesNotBlockCornerOrPausedTransportTargets() throws Exception {
+        seedHome();
+        context.getSharedPreferences("sponsor_block", 0).edit().putBoolean("enabled", true).commit();
+        try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> {
+                View host = a.findViewById(R.id.screen_host);
+                var params = host.getLayoutParams();
+                params.width = PhoneTheme.dp(host, 240);
+                host.setLayoutParams(params);
+            });
+            openVideo(scenario);
+            await(scenario, SponsorBlockPlaybackTest::actionVisible, "compact Ask pill");
+            scenario.onActivity(a -> player(a).pause());
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            var forward = new AtomicReference<Rect>();
+            var close = new AtomicReference<Rect>();
+            scenario.onActivity(a -> {
+                View stage = a.findViewById(R.id.player);
+                assertEquals(PhoneTheme.dp(stage, 240), stage.getWidth());
+                assertPill(a, "Skip sponsor");
+                String[] controls = {"playerRewind", "playerPlay", "playerForward", "playbackProgress", "closePlayer", "sponsorBlockAction"};
+                Rect[] hits = new Rect[controls.length];
+                for (int i = 0; i < controls.length; i++) {
+                    hits[i] = bounds(tagged(a, controls[i]));
+                    assertTrue(controls[i] + " is a full-size hit target", hits[i].width() >= PhoneTheme.dp(stage, 48)
+                            && hits[i].height() >= PhoneTheme.dp(stage, 48));
+                    for (int j = 0; j < i; j++) assertFalse(controls[i] + " overlaps " + controls[j],
+                            Rect.intersects(hits[i], hits[j]));
+                }
+                forward.set(screenBounds(tagged(a, "playerForward")));
+                close.set(screenBounds(tagged(a, "closePlayer")));
+            });
+            tap(forward.get());
+            await(scenario, a -> player(a) != null && player(a).getCurrentPosition() >= 5000, "Forward touch seeks the native player");
+            tap(close.get());
+            await(scenario, a -> player(a) == null && !actionVisible(a), "Close touch retires the player and pill");
+        }
+    }
+
+    private static Rect screenBounds(View view) {
+        int[] location = new int[2];
+        view.getLocationOnScreen(location);
+        return new Rect(location[0], location[1], location[0] + view.getWidth(), location[1] + view.getHeight());
+    }
+
+    private static void assertPill(MainActivity activity, String label) {
+        Button action = tagged(activity, "sponsorBlockAction");
+        assertEquals(label, action.getText().toString());
+        assertNotNull("Pill has a leading action icon", action.getCompoundDrawablesRelative()[0]);
+        assertSame("Pill has no adjoining explanatory panel", activity.findViewById(R.id.player_overlay), action.getParent());
+        var stage = (PlayerView) activity.findViewById(R.id.player);
+        Rect picture = bounds(stage), pill = bounds(action), seek = bounds(tagged(activity, "playerSeek"));
+        int margin = PhoneTheme.dp(action, 8);
+        assertTrue("The full pill hit target is visible", pill.height() >= PhoneTheme.dp(action, 48));
+        assertTrue("Pill sits inside the picture at the right edge", picture.contains(pill)
+                && picture.right - pill.right <= 2 * margin && pill.centerX() > picture.centerX());
+        assertTrue("Pill sits above the seek and transport", pill.bottom + margin <= seek.top);
+        View forward = tagged(activity, "playerForward");
+        assertTrue("Paused transport remains clear of the pill", forward == null || !forward.isShown()
+                || !Rect.intersects(pill, bounds(forward)));
+        var subtitles = stage.getSubtitleView();
+        assertNotNull(subtitles);
+        assertTrue("Caption drawing area stays clear of the pill", bounds(subtitles.getChildAt(0)).bottom <= pill.top);
+    }
+
+    private static Rect bounds(View view) {
+        var result = new Rect();
+        assertTrue(view.getGlobalVisibleRect(result));
+        return result;
+    }
+
+    private static void tap(Rect rect) {
+        long now = SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent event = MotionEvent.obtain(now, now, action, rect.centerX(), rect.centerY(), 0);
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            try { InstrumentationRegistry.getInstrumentation().sendPointerSync(event); }
+            finally { event.recycle(); }
         }
     }
 

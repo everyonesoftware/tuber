@@ -13,7 +13,7 @@ internal sealed partial class MainWindow
 {
     private IReadOnlyList<VideoChapter> seekChapters = [];
     private const double ChapterHeight = 4; // Match the native volume track at rest.
-    private readonly List<(VideoChapter? Chapter, ChapterTrackLayout.Segment Span, Border Remaining, Border Played)> chapterSegments = [];
+    private readonly List<(VideoChapter? Chapter, ChapterTrackLayout.Segment Span, Border Remaining, Border Played, Border? Marks)> chapterSegments = [];
     private int hoveredChapterIndex = -1;
     private double chapterTrackScale;
     private double seekPreviewFraction;
@@ -88,7 +88,16 @@ internal sealed partial class MainWindow
                 Canvas.SetTop(part, (track.Height - ChapterHeight) / 2);
                 segments.Children.Add(part);
             }
-            chapterSegments.Add((layout.Length > 1 ? seekChapters[i] : null, span, remaining, played));
+            Border? marks = null;
+            var bands = SponsorTrackMarks.Create(sponsorVisit.Segments, span, chapterTrackScale, sponsorDuration);
+            if (SponsorTrackBrush.Create(bands, span) is { } brush)
+            {
+                marks = new Border { Width = span.Width, Height = ChapterHeight, CornerRadius = remaining.CornerRadius, Background = brush };
+                Canvas.SetLeft(marks, span.Left);
+                Canvas.SetTop(marks, (track.Height - ChapterHeight) / 2);
+                segments.Children.Add(marks);
+            }
+            chapterSegments.Add((layout.Length > 1 ? seekChapters[i] : null, span, remaining, played, marks));
         }
         UpdateChapterProgress(slider.Value);
         if (seekPreviewMouseHover)
@@ -112,11 +121,16 @@ internal sealed partial class MainWindow
         void SetHeight(int segmentIndex, double height)
         {
             if (segmentIndex < 0) return;
-            var (_, _, remaining, played) = chapterSegments[segmentIndex];
+            var (_, _, remaining, played, marks) = chapterSegments[segmentIndex];
             double top = (C<Canvas>("PlayerChapterTrack").Height - height) / 2;
             remaining.Height = played.Height = height;
             Canvas.SetTop(remaining, top);
             Canvas.SetTop(played, top);
+            if (marks is not null)
+            {
+                marks.Height = height;
+                Canvas.SetTop(marks, top);
+            }
         }
     }
 
@@ -124,7 +138,7 @@ internal sealed partial class MainWindow
     {
         if (chapterSegments.Count == 0) return;
         double x = seconds * chapterTrackScale;
-        foreach (var (_, span, _, played) in chapterSegments)
+        foreach (var (_, span, _, played, _) in chapterSegments)
         {
             double width = span.PlayedWidth(x);
             if (played.Width != width) played.Width = width;

@@ -4,9 +4,11 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Rect;
 
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.Gravity;
@@ -60,9 +62,9 @@ public final class PlayerOverlay extends FrameLayout {
     private final ChapterTimeBar seek;
     private final TextView time;
     private final Button chapter;
-    private LinearLayout sponsorNotice;
-    private TextView sponsorMessage;
     private Button sponsorAction;
+    private int subtitleBottomPadding;
+    private final Rect subtitleBounds = new Rect();
     private final int target;
     private PlayerView stage;
     private Player player, scrubOwner;
@@ -157,7 +159,7 @@ public final class PlayerOverlay extends FrameLayout {
         bringChildToFront(portraitTransport);
         bringChildToFront(corner);
         bringChildToFront(findViewById(R.id.loading_video));
-        bindSponsorNotice(theme);
+        bindSponsorAction(theme);
         stage.setOnClickListener(v -> {
             if (active && full) setControls(!shown);
             else if (active && playable) { togglePlay.run(); flashWindowTransport(); }
@@ -278,36 +280,89 @@ public final class PlayerOverlay extends FrameLayout {
         if (replaced) armHide();
     }
 
-    private void bindSponsorNotice(PhoneTheme theme) {
-        sponsorNotice = layout(false, Gravity.CENTER_VERTICAL);
-        sponsorNotice.setPaddingRelative(dp(10), 0, dp(4), 0);
-        sponsorMessage = new TextView(getContext());
-        sponsorMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        sponsorMessage.setMaxWidth(dp(190));
-        sponsorNotice.addView(sponsorMessage, new LinearLayout.LayoutParams(-2, -2));
+    private void bindSponsorAction(PhoneTheme theme) {
+        var subtitles = stage.getSubtitleView();
+        if (subtitles != null) subtitleBottomPadding = subtitles.getPaddingBottom();
         sponsorAction = new Button(getContext());
         sponsorAction.setTag("sponsorBlockAction");
+        sponsorAction.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         sponsorAction.setAllCaps(false);
+        sponsorAction.setMinWidth(target);
         sponsorAction.setMinHeight(target);
-        sponsorNotice.addView(sponsorAction, new LinearLayout.LayoutParams(-2, -2));
-        theme.bind(sponsorNotice, p -> sponsorNotice.setBackground(PhoneTheme.shape(sponsorNotice, p.surface, p.surface, 8)));
-        theme.bind(sponsorMessage, p -> sponsorMessage.setTextColor(p.text));
-        theme.bind(sponsorAction, p -> PhoneTheme.styleAction(sponsorAction, p, true));
-        sponsorNotice.setVisibility(GONE);
-        var params = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        params.topMargin = target;
-        params.setMarginStart(dp(8));
-        params.setMarginEnd(dp(8));
-        addView(sponsorNotice, params);
+        sponsorAction.setTextSize(14);
+        sponsorAction.setPaddingRelative(dp(14), dp(6), dp(14), dp(6));
+        sponsorAction.setCompoundDrawablePadding(dp(7));
+        sponsorAction.setStateListAnimator(null);
+        theme.bind(sponsorAction, p -> {
+            sponsorAction.setTextColor(p.text);
+            sponsorAction.setCompoundDrawableTintList(ColorStateList.valueOf(p.text));
+            var focused = PhoneTheme.shape(sponsorAction, p.surface, p.accent, 2);
+            var normal = PhoneTheme.shape(sponsorAction, p.surface, p.border, 1);
+            focused.setCornerRadius(dp(100));
+            normal.setCornerRadius(dp(100));
+            var background = new StateListDrawable();
+            background.addState(new int[]{android.R.attr.state_focused}, focused);
+            background.addState(new int[0], normal);
+            sponsorAction.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff), background, null));
+        });
+        sponsorAction.setVisibility(GONE);
+        var params = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT);
+        params.leftMargin = params.rightMargin = dp(8);
+        addView(sponsorAction, params);
     }
 
     void showSponsorAction(SponsorBlock.Category category, boolean undo, Runnable action) {
-        sponsorNotice.setVisibility(category == null ? GONE : VISIBLE);
         sponsorAction.setOnClickListener(action == null ? null : v -> action.run());
-        if (category != null) {
-            sponsorMessage.setText(getContext().getString(undo ? R.string.sponsor_block_skipped : R.string.sponsor_block_prompt,
-                    getContext().getText(SponsorBlockSettings.label(category))));
-            sponsorAction.setText(undo ? R.string.sponsor_block_undo : R.string.sponsor_block_skip);
+        if (category == null) {
+            sponsorAction.setVisibility(GONE);
+            reserveSubtitleSpace(0);
+            return;
+        }
+        sponsorAction.setText(undo ? R.string.sponsor_block_undo : switch (category) {
+            case SPONSOR -> R.string.sponsor_block_skip_sponsor;
+            case INTRO -> R.string.sponsor_block_skip_intro;
+            case OUTRO -> R.string.sponsor_block_skip_outro;
+            case SELFPROMO -> R.string.sponsor_block_skip_selfpromo;
+            case INTERACTION -> R.string.sponsor_block_skip_interaction;
+            case PREVIEW -> R.string.sponsor_block_skip_preview;
+            case FILLER -> R.string.sponsor_block_skip_filler;
+            case MUSIC_OFFTOPIC -> R.string.sponsor_block_skip_music_offtopic;
+        });
+        sponsorAction.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                undo ? R.drawable.player_undo_skip : R.drawable.player_skip_segment, 0, 0, 0);
+        sponsorAction.setVisibility(VISIBLE);
+    }
+
+    private void reserveSubtitleSpace(int bottom) {
+        var subtitles = stage.getSubtitleView();
+        if (subtitles != null && subtitles.getPaddingBottom() != subtitleBottomPadding + bottom) {
+            subtitles.setPadding(subtitles.getPaddingLeft(), subtitles.getPaddingTop(),
+                    subtitles.getPaddingRight(), subtitleBottomPadding + bottom);
+        }
+    }
+
+    private void layoutSponsorAction() {
+        if (sponsorAction == null || sponsorAction.getVisibility() != VISIBLE) return;
+        int gap = dp(8);
+        int right = stage.getRight() - gap;
+        int left = right - sponsorAction.getMeasuredWidth();
+        // Keep a stable action position when the fullscreen transport fades out.
+        int bottom = dock.getTop() - gap;
+        int top = bottom - sponsorAction.getMeasuredHeight();
+        if (!full && top < center.getBottom() && bottom > center.getTop()
+                && left < center.getRight() && right > center.getLeft()) {
+            // On compact portrait pictures the two rows can meet. Keep the transport targets above the action.
+            int y = Math.max(stage.getTop(), top - gap - center.getHeight());
+            center.layout(center.getLeft(), y, center.getRight(), y + center.getHeight());
+        }
+        sponsorAction.layout(left, top, right, bottom);
+        var subtitles = stage.getSubtitleView();
+        if (subtitles != null) {
+            // The subtitle viewport is inside the aspect-fitted content frame, not the whole stage.
+            subtitleBounds.set(0, 0, subtitles.getWidth(), subtitles.getHeight());
+            stage.offsetDescendantRectToMyCoords(subtitles, subtitleBounds);
+            int covered = stage.getTop() + subtitleBounds.bottom - top + gap;
+            reserveSubtitleSpace(Math.min(subtitles.getHeight(), Math.max(0, covered)));
         }
     }
 
@@ -534,25 +589,59 @@ public final class PlayerOverlay extends FrameLayout {
             // A failed session needs room for its message and recovery buttons below the picture.
             int detailsSpace = failed ? 160 : 100;
             int limit = dp(landscape ? Math.max(128, heightDp - detailsSpace) : 380);
-            int picture = Math.max(dp(128), Math.min(Math.round(width / aspect), limit));
+            boolean sponsorVisible = sponsorAction != null && sponsorAction.getVisibility() == VISIBLE;
+            int picture = Math.max(dp(sponsorVisible ? 176 : 128), Math.min(Math.round(width / aspect), limit));
             int below = 0;
             if (portraitTransport.getVisibility() == VISIBLE) {
                 fitPortraitTransport(width);
                 below = splitPortraitTransport && chapterSlot.getVisibility() == VISIBLE ? 2 * target : target;
             }
             super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(picture + below, MeasureSpec.EXACTLY));
-            int pictureWidth = landscape ? Math.min(width, Math.max(dp(240), Math.round(picture * aspect))) : width;
+            int pictureWidth = windowedPictureWidth(width, picture, aspect);
+            measureWindowedDock(pictureWidth, sponsorVisible);
+            if (sponsorVisible) {
+                int minimum = sponsorPictureMinimum(width, pictureWidth);
+                if (picture < minimum) {
+                    picture = minimum;
+                    super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(picture + below, MeasureSpec.EXACTLY));
+                    pictureWidth = windowedPictureWidth(width, picture, aspect);
+                    measureWindowedDock(pictureWidth, true);
+                }
+            }
             stage.measure(MeasureSpec.makeMeasureSpec(pictureWidth, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(picture, MeasureSpec.EXACTLY));
-            dock.measure(MeasureSpec.makeMeasureSpec(pictureWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         } else super.onMeasure(widthSpec, heightSpec);
+    }
+
+    private int windowedPictureWidth(int width, int picture, float aspect) {
+        return landscape ? Math.min(width, Math.max(dp(240), Math.round(picture * aspect))) : width;
+    }
+
+    private void measureWindowedDock(int pictureWidth, boolean sponsorVisible) {
+        int naturalHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        dock.measure(MeasureSpec.makeMeasureSpec(pictureWidth, MeasureSpec.EXACTLY), naturalHeight);
+        if (sponsorVisible) sponsorAction.measure(
+                MeasureSpec.makeMeasureSpec(Math.max(0, pictureWidth - dp(16)), MeasureSpec.AT_MOST), naturalHeight);
+    }
+
+    private int sponsorPictureMinimum(int width, int pictureWidth) {
+        int gap = dp(8);
+        int pictureRight = (width - pictureWidth) / 2 + pictureWidth;
+        int centerLeft = (width - center.getMeasuredWidth()) / 2;
+        int centerRight = centerLeft + center.getMeasuredWidth();
+        int actionRight = pictureRight - gap;
+        if (actionRight <= centerLeft || actionRight - sponsorAction.getMeasuredWidth() >= centerRight) return 0;
+        // Where both groups cross the transport's horizontal span, reserve separate vertical rows.
+        int cornerRow = pictureRight - corner.getMeasuredWidth() < centerRight ? corner.getMeasuredHeight() + gap : 0;
+        return cornerRow + center.getMeasuredHeight() + gap + sponsorAction.getMeasuredHeight() + gap
+                + dock.getMeasuredHeight();
     }
 
     @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
-        if (stage == null || full) return;
+        if (stage == null || !active) return;
         int width = right - left;
-        if (active) {
+        if (!full) {
             int picture = stage.getMeasuredHeight();
             int pictureWidth = stage.getMeasuredWidth(), offset = (width - pictureWidth) / 2;
             stage.layout(offset, 0, offset + pictureWidth, picture);
@@ -570,6 +659,7 @@ public final class PlayerOverlay extends FrameLayout {
                 loading.layout(textX, textY, textX + loading.getMeasuredWidth(), textY + loading.getMeasuredHeight());
             }
         }
+        layoutSponsorAction();
     }
 
     @Override public void onWindowFocusChanged(boolean hasWindowFocus) {

@@ -173,6 +173,12 @@ public sealed partial class ProofApplication : Application, Microsoft.UI.Xaml.Ma
                 stage = "quality-handoff";
                 var quality = await NativeLifecycleProof.CheckQualityHandoffAsync(element, (FixtureResolver)resolver, nextStage => stage = nextStage);
                 Write(evidence, "quality.json", new { sourceSha, quality });
+                stage = "sponsorblock-seek";
+                var undo = await SponsorBlockProof.CheckUndoAsync(element, resolver, mediaById[FixtureResolver.PrimaryId]);
+                Write(evidence, "sponsorblock-seek.json", new { sourceSha, undo });
+                var marks = await SponsorBlockProof.CheckTrackColorsAsync(window!, nextStage => stage = nextStage);
+                var action = await SponsorBlockProof.CheckActionLayoutAsync(window!, nextStage => stage = nextStage);
+                Write(evidence, "sponsorblock.json", new { sourceSha, undo, marks, action });
                 stage = "slider-visuals";
                 var sliders = await SliderVisualProof.RunAsync(window!, nextStage => stage = nextStage);
                 Write(evidence, "sliders.json", new { sourceSha, sliders });

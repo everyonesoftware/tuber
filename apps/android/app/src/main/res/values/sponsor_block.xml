@@ -17,8 +17,13 @@
     <string name="sponsor_block_ask">Ask to skip</string>
     <string name="sponsor_block_auto">Auto-skip</string>
     <string name="sponsor_block_choice_description">%1$s: %2$s</string>
-    <string name="sponsor_block_prompt">Skip segment? %1$s</string>
-    <string name="sponsor_block_skipped">Skipped: %1$s</string>
-    <string name="sponsor_block_skip">Skip</string>
-    <string name="sponsor_block_undo">Undo</string>
+    <string name="sponsor_block_skip_sponsor">Skip sponsor</string>
+    <string name="sponsor_block_skip_intro">Skip intro</string>
+    <string name="sponsor_block_skip_outro">Skip outro</string>
+    <string name="sponsor_block_skip_selfpromo">Skip self-promotion</string>
+    <string name="sponsor_block_skip_interaction">Skip interaction reminder</string>
+    <string name="sponsor_block_skip_preview">Skip preview</string>
+    <string name="sponsor_block_skip_filler">Skip filler</string>
+    <string name="sponsor_block_skip_music_offtopic">Skip non-music section</string>
+    <string name="sponsor_block_undo">Undo skip</string>
 </resources>

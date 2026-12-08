@@ -30,6 +30,12 @@
     <Compile Include="../YourTube.App/NativePlaybackSession.cs" Link="NativePlaybackSession.cs" />
     <Compile Include="../YourTube.App/PlaybackController.cs" Link="PlaybackController.cs" />
     <Compile Include="../YourTube.App/BrowseView.cs" Link="BrowseView.cs" />
+    <Compile Include="../YourTube.App/ChapterTrackLayout.cs" Link="ChapterTrackLayout.cs" />
+    <Compile Include="../YourTube.App/SponsorTrackMarks.cs" Link="SponsorTrackMarks.cs" />
+    <Compile Include="../YourTube.App/SponsorTrackBrush.cs" Link="SponsorTrackBrush.cs" />
+    <Compile Include="../YourTube.App/SponsorBlockActionLayout.cs" Link="SponsorBlockActionLayout.cs" />
+    <Compile Include="../YourTube.App/SponsorBlockVisit.cs" Link="SponsorBlockVisit.cs" />
+    <Compile Include="../YourTube.App/SponsorBlockPreference.cs" Link="SponsorBlockPreference.cs" />
     <Compile Include="../YourTube.App/HomeShelfLayout.cs" Link="HomeShelfLayout.cs" />
     <Compile Include="../YourTube.App/HomeShelfRow.cs" Link="HomeShelfRow.cs" />
     <Compile Include="../YourTube.App/BrowserPolicy.cs" Link="BrowserPolicy.cs" />

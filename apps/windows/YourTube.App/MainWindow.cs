@@ -849,7 +849,7 @@ internal sealed partial class MainWindow : Window
             }
             else PreviewSeekHover(args);
         };
-        hitArea.SizeChanged += (_, _) => { UpdateChapterTrack(); UpdateSponsorMarks(); HideSeekPreview(); };
+        hitArea.SizeChanged += (_, _) => { UpdateChapterTrack(); HideSeekPreview(); };
         C<Border>("PlayerSeekPreview").SizeChanged += (_, _) => PositionSeekPreview();
         hitArea.PointerEntered += (_, args) => PreviewSeekHover(args);
         hitArea.PointerExited += (_, _) => { if (seekPointer is null) HideSeekPreview(); };
@@ -1092,9 +1092,10 @@ internal sealed partial class MainWindow : Window
         if (!interacting && root.XamlRoot is { } xamlRoot &&
             FocusManager.GetFocusedElement(xamlRoot) is Control { FocusState: FocusState.Keyboard } focused)
         {
+            var sponsorAction = C<Button>("SponsorBlockAction");
             for (DependencyObject? element = focused; element is not null; element = VisualTreeHelper.GetParent(element))
             {
-                if (element != overlay) continue;
+                if (element != overlay && element != sponsorAction) continue;
                 interacting = true;
                 break;
             }
