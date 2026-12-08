@@ -82,6 +82,8 @@ public final class MainActivity extends ComponentActivity {
     private YouTubeAuth.Identity onlineOwner;
     private PlaybackHistory watchHistory;
     private PlaybackHistory closingWatchHistory;
+    private SponsorBlockSettings sponsorSettings;
+    private SponsorBlockPlayback sponsorPlayback;
     private boolean finishingAfterWatch;
     private boolean updateHistory = true;
     private final Handler watchClock = new Handler(Looper.getMainLooper());
@@ -171,6 +173,10 @@ public final class MainActivity extends ComponentActivity {
         overlay.bind(stage, theme, this::openPlaybackProgress,
                 this::closePlayer, this::toggleMiniPlayer, this::openPlayerAction, this::openPlayerVolume,
                 this::openWindowedOptions, () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
+        sponsorSettings = new SponsorBlockSettings(this);
+        sponsorPlayback = new SponsorBlockPlayback(sponsorSettings, overlay, () -> {
+            if (watchHistory != null) watchHistory.breakSegment();
+        });
         View buffering = stage.findViewById(androidx.media3.ui.R.id.exo_buffering);
         if (buffering instanceof ProgressBar indicator) {
             theme.bind(indicator, p -> indicator.setIndeterminateTintList(ColorStateList.valueOf(p.accent)));
@@ -211,6 +217,7 @@ public final class MainActivity extends ComponentActivity {
         historyDescription.setText(R.string.settings_update_history_description);
         theme.bind(historyDescription, p -> historyDescription.setTextColor(p.muted));
         settingsContent.addView(historyDescription);
+        sponsorSettings.bind(settingsContent, theme, this::openBrowser, this::startSponsorPlayback);
         var updates = new ViewModelProvider(this).get(AndroidUpdateModel.class);
         updatesSettings = new AndroidUpdatesSettings(this, updatesCard, theme, this::openBrowser, updates);
         settingsButton.setOnClickListener(v -> setSettingsOpen(!settings.isShown()));
@@ -633,6 +640,7 @@ public final class MainActivity extends ComponentActivity {
         findViewById(R.id.local_hint).setVisibility(hasMedia ? View.GONE : View.VISIBLE);
         overlay.setVisibility(hasMedia ? View.VISIBLE : View.GONE);
         overlay.setSession(player, watch && hasMedia, fullscreen, onlineError != 0 || player != null && player.getPlayerError() != null);
+        sponsorPlayback.refresh();
         findViewById(R.id.loading_video).setVisibility(onlineVideo != null && onlineError == 0 && player == null
                 ? View.VISIBLE : View.GONE);
         if (!watch || !overlay.canChooseChapter()) chaptersOpen = false;
@@ -798,6 +806,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void retireOnlineAttempt() {
+        sponsorPlayback.clear();
         var retiring = onlineAttempt;
         onlineAttempt = null;
         if (retiring != null) retiring.cancel();
@@ -810,6 +819,17 @@ public final class MainActivity extends ComponentActivity {
         onlineVideo = null;
         onlineOwner = null;
         onlineError = 0;
+    }
+
+    private void startSponsorPlayback() {
+        var attached = player;
+        var video = onlineVideo;
+        var attempt = onlineAttempt;
+        var account = onlineOwner;
+        if (attached == null || video == null || attempt == null || account == null) return;
+        sponsorPlayback.start(attached, video.videoId(), () -> started && !finishingAfterWatch && player == attached
+                        && onlineAttempt == attempt && !attempt.cancelled() && onlineVideo == video && signIn.selected == account,
+                () -> local && !settings.isShown());
     }
 
     private void startWatchSampling() {
@@ -840,6 +860,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override public void finish() {
         if (finishingAfterWatch) return;
+        if (sponsorPlayback != null) sponsorPlayback.clear();
         var reporting = watchHistory == null ? closingWatchHistory : watchHistory;
         if (reporting == null) { super.finish(); return; }
         finishingAfterWatch = true;
@@ -958,6 +979,7 @@ public final class MainActivity extends ComponentActivity {
         attached.addListener(new Player.Listener() {
             @Override public void onIsPlayingChanged(boolean playing) {
                 if (player != attached) return;
+                sponsorPlayback.refresh();
                 if (playing) {
                     timing.mark(PlaybackStartup.Stage.PLAYING);
                     startWatchSampling();
@@ -974,6 +996,7 @@ public final class MainActivity extends ComponentActivity {
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
                 if (player == attached) {
                     if (watchHistory != null) watchHistory.breakSegment();
+                    sponsorPlayback.positionDiscontinuity(attached, reason);
                     overlay.refresh();
                 }
             }
@@ -984,6 +1007,7 @@ public final class MainActivity extends ComponentActivity {
 
             @Override public void onPlaybackStateChanged(int state) {
                 if (player != attached) return;
+                sponsorPlayback.refresh();
                 if (state == Player.STATE_BUFFERING) timing.readyTiming.buffering();
                 if (state == Player.STATE_READY) timing.mark(PlaybackStartup.Stage.READY);
                 if (state == Player.STATE_ENDED) timing.ended();
@@ -1013,6 +1037,7 @@ public final class MainActivity extends ComponentActivity {
         attached.setMediaSource(source, resumePosition);
         attached.setPlayWhenReady(playWhenAttached);
         attached.prepare();
+        startSponsorPlayback();
         updateMiniTransport();
     }
 
@@ -1021,6 +1046,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void releasePlayer(boolean keepStartupFlyout) {
+        sponsorPlayback.clear();
         stopWatchSampling();
         if (startup != null) startup.readyTiming.freeze();
         if (!keepStartupFlyout) dismissPlayerPanels();

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sponsor_block_title">SponsorBlock</string>
+    <string name="sponsor_block_enabled">Enable SponsorBlock</string>
+    <string name="sponsor_block_privacy">When enabled, Tuber sends the first four characters of a video ID’s SHA-256 hash to SponsorBlock for segment lookups. No YouTube credentials or viewing progress are sent.</string>
+    <string name="sponsor_block_attribution">Uses SponsorBlock data</string>
+    <string name="sponsor_block_site_unavailable">Could not open the SponsorBlock website.</string>
+    <string name="sponsor_block_sponsor">Sponsors</string>
+    <string name="sponsor_block_intro">Intros</string>
+    <string name="sponsor_block_outro">Outros</string>
+    <string name="sponsor_block_selfpromo">Self-promotion</string>
+    <string name="sponsor_block_interaction">Interaction reminders</string>
+    <string name="sponsor_block_preview">Previews and recaps</string>
+    <string name="sponsor_block_filler">Filler</string>
+    <string name="sponsor_block_music_offtopic">Non-music sections</string>
+    <string name="sponsor_block_off">Off</string>
+    <string name="sponsor_block_ask">Ask to skip</string>
+    <string name="sponsor_block_auto">Auto-skip</string>
+    <string name="sponsor_block_choice_description">%1$s: %2$s</string>
+    <string name="sponsor_block_prompt">Skip segment? %1$s</string>
+    <string name="sponsor_block_skipped">Skipped: %1$s</string>
+    <string name="sponsor_block_skip">Skip</string>
+    <string name="sponsor_block_undo">Undo</string>
+</resources>

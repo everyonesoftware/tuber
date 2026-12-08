@@ -60,6 +60,9 @@ public final class PlayerOverlay extends FrameLayout {
     private final ChapterTimeBar seek;
     private final TextView time;
     private final Button chapter;
+    private LinearLayout sponsorNotice;
+    private TextView sponsorMessage;
+    private Button sponsorAction;
     private final int target;
     private PlayerView stage;
     private Player player, scrubOwner;
@@ -154,6 +157,7 @@ public final class PlayerOverlay extends FrameLayout {
         bringChildToFront(portraitTransport);
         bringChildToFront(corner);
         bringChildToFront(findViewById(R.id.loading_video));
+        bindSponsorNotice(theme);
         stage.setOnClickListener(v -> {
             if (active && full) setControls(!shown);
             else if (active && playable) { togglePlay.run(); flashWindowTransport(); }
@@ -273,6 +277,43 @@ public final class PlayerOverlay extends FrameLayout {
         refresh();
         if (replaced) armHide();
     }
+
+    private void bindSponsorNotice(PhoneTheme theme) {
+        sponsorNotice = layout(false, Gravity.CENTER_VERTICAL);
+        sponsorNotice.setPaddingRelative(dp(10), 0, dp(4), 0);
+        sponsorMessage = new TextView(getContext());
+        sponsorMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        sponsorMessage.setMaxWidth(dp(190));
+        sponsorNotice.addView(sponsorMessage, new LinearLayout.LayoutParams(-2, -2));
+        sponsorAction = new Button(getContext());
+        sponsorAction.setTag("sponsorBlockAction");
+        sponsorAction.setAllCaps(false);
+        sponsorAction.setMinHeight(target);
+        sponsorNotice.addView(sponsorAction, new LinearLayout.LayoutParams(-2, -2));
+        theme.bind(sponsorNotice, p -> sponsorNotice.setBackground(PhoneTheme.shape(sponsorNotice, p.surface, p.surface, 8)));
+        theme.bind(sponsorMessage, p -> sponsorMessage.setTextColor(p.text));
+        theme.bind(sponsorAction, p -> PhoneTheme.styleAction(sponsorAction, p, true));
+        sponsorNotice.setVisibility(GONE);
+        var params = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        params.topMargin = target;
+        params.setMarginStart(dp(8));
+        params.setMarginEnd(dp(8));
+        addView(sponsorNotice, params);
+    }
+
+    void showSponsorAction(SponsorBlock.Category category, boolean undo, Runnable action) {
+        sponsorNotice.setVisibility(category == null ? GONE : VISIBLE);
+        sponsorAction.setOnClickListener(action == null ? null : v -> action.run());
+        if (category != null) {
+            sponsorMessage.setText(getContext().getString(undo ? R.string.sponsor_block_skipped : R.string.sponsor_block_prompt,
+                    getContext().getText(SponsorBlockSettings.label(category))));
+            sponsorAction.setText(undo ? R.string.sponsor_block_undo : R.string.sponsor_block_skip);
+        }
+    }
+
+    boolean isScrubbing() { return scrubOwner != null; }
+
+    void setSponsorSegments(List<SponsorBlock.Segment> segments) { seek.sponsorSegments(segments); }
 
     void setChapters(List<VideoChapters.Chapter> next) {
         if (chapters.equals(next)) return;

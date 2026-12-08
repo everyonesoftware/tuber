@@ -60,3 +60,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## SponsorBlock
+
+Tuber's optional segment skipping uses the [SponsorBlock API](https://wiki.sponsor.ajay.app/w/API_Docs). Segment data is contributed by the [SponsorBlock community](https://sponsor.ajay.app/) and licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Tuber filters and interprets segment timings for playback; it does not bundle a copy of the database.

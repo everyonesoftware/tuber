@@ -1,5 +1,11 @@
 using YourTube.App;
 
+if (args is ["--sponsorblock-only"])
+{
+    await SponsorBlockTests.Run(Directory.GetCurrentDirectory(), wiring: true);
+    return 0;
+}
+
 if (args is ["--appearance-only"])
 {
     AppearanceTests.Run(Directory.GetCurrentDirectory());
@@ -35,6 +41,7 @@ Check(BrowserPolicy.VideoUri("../bad") is null, "invalid video ID rejected");
 Console.WriteLine("PASS: browser allowlists and canonical video IDs.");
 
 AutoStartupPreferenceTests.Run();
+await SponsorBlockTests.Run(args.Length > 0 ? args[0] : Directory.GetCurrentDirectory(), wiring: true);
 AppearanceTests.Run(args.Length > 0 ? args[0] : Directory.GetCurrentDirectory());
 
 var audio = new PlayerAudioState();

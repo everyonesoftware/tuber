@@ -131,6 +131,7 @@ internal sealed partial class MainWindow : Window
         };
         playback.Changed += RenderPlayback;
         WirePlayerOverlay();
+        WireSponsorBlock();
         WirePlaybackProgress();
         WirePlaybackDownload();
         WireVideoShare();
@@ -246,6 +247,8 @@ internal sealed partial class MainWindow : Window
             playerTapFade?.Stop();
             CancelScrub();
             RefreshCaptionCatalog(null);
+            BindSponsorBlock(null);
+            sponsorBlock.Dispose();
             ResetDescription(null);
             playback.Dispose();
             boundSession = null;
@@ -724,6 +727,7 @@ internal sealed partial class MainWindow : Window
         C<TextBlock>("PlayerAuthor").Text = source is null ? selected?.Channel ?? "" : $"{source.Media.Author} · {source.Media.Duration:g}";
         BindPlayerPublication(showTheater ? selected : null);
         RefreshCaptionCatalog(showTheater ? source?.Catalog : null);
+        BindSponsorBlock(showTheater ? source?.Catalog : null);
         if (!ReferenceEquals(source?.Catalog, descriptionCatalog)) ResetDescription(source?.Catalog);
         if (source is { IsOpened: true } && descriptionRequest is null)
             _ = LoadDescriptionAsync(source.Catalog, (descriptionRequest = new()).Token);
@@ -845,7 +849,7 @@ internal sealed partial class MainWindow : Window
             }
             else PreviewSeekHover(args);
         };
-        hitArea.SizeChanged += (_, _) => { UpdateChapterTrack(); HideSeekPreview(); };
+        hitArea.SizeChanged += (_, _) => { UpdateChapterTrack(); UpdateSponsorMarks(); HideSeekPreview(); };
         C<Border>("PlayerSeekPreview").SizeChanged += (_, _) => PositionSeekPreview();
         hitArea.PointerEntered += (_, args) => PreviewSeekHover(args);
         hitArea.PointerExited += (_, _) => { if (seekPointer is null) HideSeekPreview(); };
@@ -1273,7 +1277,10 @@ internal sealed partial class MainWindow : Window
     {
         var view = active.Player.PlaybackSession;
         if (view.CanSeek && view.NaturalDuration > TimeSpan.Zero)
+        {
+            sponsorVisit.ClearUndo();
             SetUserPlaybackPosition(active, view, TimeSpan.FromSeconds(Math.Clamp(seconds, 0, view.NaturalDuration.TotalSeconds)));
+        }
     });
 
     private void BindWatchSeekSource(NativePlaybackSession? source)
@@ -1302,6 +1309,7 @@ internal sealed partial class MainWindow : Window
         // Never infer completion from clock advancement. If events are lost or coalesced,
         // only reporting is suppressed; subsequent native transport commands still go through.
         playback.StartupTiming?.ObserveStartupClock(null);
+        sponsorSeekQuietUntil = Environment.TickCount64 + 750;
         ShowCaptionText(null);
         watchProgress.BeginSeek();
         view.Position = target;
@@ -1378,6 +1386,7 @@ internal sealed partial class MainWindow : Window
         if (!ready)
         {
             SetPlaybackDisplayRequest(false);
+            ShowSponsorPrompt(null);
             ShowCaptionText(null);
             ResetVolumeVisibility();
             CancelScrub();
@@ -1428,6 +1437,7 @@ internal sealed partial class MainWindow : Window
                 playback.StartupTiming?.ObserveStartupClock(!playback.QualityBusy &&
                     view.PlaybackState == MediaPlaybackState.Playing ? view.Position : null, view.PlaybackRate);
                 ObserveWatchProgress(view);
+                UpdateSponsorPlayback(session, view);
                 var seek = C<Slider>("PlayerSeek");
                 double duration = Math.Max(0, view.NaturalDuration.TotalSeconds);
                 bool canSeek = enabled && view.CanSeek && duration > 0;
@@ -1553,6 +1563,7 @@ internal sealed partial class MainWindow : Window
         C<Button>("PlayerQualityButton").IsEnabled = false;
         C<Button>("PlayerCaptionsButton").IsEnabled = false;
         C<Button>("PlayerShareButton").IsEnabled = false;
+        BindSponsorBlock(null);
         RetireCaptionsForClose();
         if (drainingWindowWatch) { args.Cancel = true; return; }
         var transfer = downloadTransfer;

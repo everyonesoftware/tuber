@@ -443,6 +443,14 @@
           <TextBlock x:Name="WatchHistoryHelp" Text="On each time the app opens. Reports playback starts and watched progress to the selected YouTube account. YouTube decides what appears in History." Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap"/>
           <TextBlock x:Name="WatchHistoryStatus" Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
+        <StackPanel Spacing="8">
+          <TextBlock Text="SponsorBlock" FontSize="18" FontWeight="SemiBold"/>
+          <ToggleSwitch x:Name="SponsorBlockEnabled" Header="Skip community-marked segments" IsOn="False"/>
+          <TextBlock Text="When on, Tuber sends the first four characters of a hash of the video ID to SponsorBlock. It never sends your YouTube account, cookies, or full video ID, and doesn’t submit segments or votes." Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap"/>
+          <HyperlinkButton x:Name="SponsorBlockAttribution" Content="Uses SponsorBlock data" NavigateUri="https://sponsor.ajay.app/"/>
+          <StackPanel x:Name="SponsorBlockModes" Spacing="6"/>
+          <TextBlock x:Name="SponsorBlockSettingsStatus" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
   </Grid>
@@ -555,6 +563,8 @@
                 <Thumb x:Name="PlayerChapterThumb" Width="18" Height="18" Canvas.Top="2" IsTabStop="False"
                        Template="{StaticResource PlayerSliderThumbTemplate}" AutomationProperties.AccessibilityView="Raw"/>
               </Canvas>
+              <Canvas x:Name="SponsorBlockMarks" Height="3" VerticalAlignment="Bottom" Visibility="Collapsed"
+                      IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
               <Border x:Name="PlayerSeekHitArea" Background="Transparent" ManipulationMode="None" AutomationProperties.AccessibilityView="Raw"/>
             </Grid>
             <ScrollViewer x:Name="PlayerTransportScroll" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
@@ -661,6 +671,16 @@
               </Button>
             </StackPanel>
           </Grid>
+          <Border x:Name="SponsorBlockNotice" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
+                  Margin="12,12,100,0" Padding="10,6" CornerRadius="6" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+            <StackPanel Spacing="4">
+              <TextBlock x:Name="SponsorBlockNoticeText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button x:Name="SponsorBlockAction" Content="Skip"/>
+                <Button x:Name="SponsorBlockUndo" Content="Undo" AutomationProperties.Name="Undo SponsorBlock skip"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
       </Grid>
       <StackPanel x:Name="TheaterDetails" Grid.Row="1" Padding="28,20,28,28" Spacing="14">
         <TextBlock x:Name="PlayerTitle" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap"/>

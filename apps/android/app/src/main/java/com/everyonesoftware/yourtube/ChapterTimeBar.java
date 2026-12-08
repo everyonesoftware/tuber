@@ -14,6 +14,7 @@ import java.util.List;
 final class ChapterTimeBar extends DefaultTimeBar {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private List<VideoChapters.Chapter> chapters = Collections.emptyList();
+    private List<SponsorBlock.Segment> sponsorSegments = Collections.emptyList();
     private long duration, position;
     private Long preview;
     private int accent, track;
@@ -34,6 +35,11 @@ final class ChapterTimeBar extends DefaultTimeBar {
     }
 
     void preview(Long value) { preview = value; invalidate(); }
+
+    void sponsorSegments(List<SponsorBlock.Segment> next) {
+        sponsorSegments = next;
+        invalidate();
+    }
 
     @Override public void setDuration(long duration) {
         if (this.duration == duration) return;
@@ -85,5 +91,18 @@ final class ChapterTimeBar extends DefaultTimeBar {
             }
         }
         super.onDraw(canvas);
+        if (duration > 0 && !sponsorSegments.isEmpty()) {
+            int inset = (PhoneTheme.dp(this, DEFAULT_SCRUBBER_DRAGGED_SIZE_DP) + 1) / 2;
+            float left = getPaddingLeft() + inset;
+            float width = getWidth() - getPaddingRight() - inset - left;
+            float y = (getPaddingTop() + getHeight() - getPaddingBottom()) / 2f - PhoneTheme.dp(this, 5);
+            if (width <= 0) return;
+            paint.setColor(0xff6ee2a0);
+            for (var segment : sponsorSegments) if (segment.matchesDuration(duration)) {
+                float start = left + width * ((float) segment.startMs() / duration);
+                float end = left + width * ((float) segment.endMs() / duration);
+                canvas.drawRect(start, y, Math.min(left + width, Math.max(start + 1, end)), y + PhoneTheme.dp(this, 2), paint);
+            }
+        }
     }
 }
