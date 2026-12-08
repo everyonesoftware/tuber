@@ -76,6 +76,12 @@ timeout 600 "${adb[@]}" shell am instrument -w -r "$p.test/androidx.test.runner.
 tr -d '\r' < "$work/instrumentation.log" > "$work/results.log"
 expected=$(grep -hc '@Test' apps/android/app/src/androidTest/java/com/everyonesoftware/yourtube/*Test.java | awk '{sum += $1} END {print sum}')
 grep -E '^OK |^FAILURES|^shortMsg=|^INSTRUMENTATION_STATUS_CODE: -' "$work/results.log" || true
+if grep -Eq '^FAILURES|^shortMsg=|^INSTRUMENTATION_STATUS_CODE: -' "$work/results.log"; then
+    # Emit test identities only, not fixture data, assertion values, or raw diagnostics.
+    awk '/^INSTRUMENTATION_STATUS: class=/ {c=$0; sub(/^[^=]*=/,"",c)}
+         /^INSTRUMENTATION_STATUS: test=/ {t=$0; sub(/^[^=]*=/,"",t)}
+         /^INSTRUMENTATION_STATUS_CODE: -/ && c ~ /^[A-Za-z0-9_.$]+$/ && t ~ /^[A-Za-z0-9_]+$/ {print "Instrumentation failed: " c "#" t}' "$work/results.log"
+    exit 1
+fi
 grep -Fxq "OK ($expected tests)" "$work/results.log"
 [[ $(grep -c '^INSTRUMENTATION_STATUS_CODE: 0$' "$work/results.log") == "$expected" ]]
-if grep -Eq '^FAILURES|^shortMsg=|^INSTRUMENTATION_STATUS_CODE: -' "$work/results.log"; then exit 1; fi
