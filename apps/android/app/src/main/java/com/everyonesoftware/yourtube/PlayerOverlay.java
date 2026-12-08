@@ -1,5 +1,6 @@
 package com.everyonesoftware.yourtube;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
@@ -9,6 +10,7 @@ import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.Gravity;
@@ -74,7 +76,10 @@ public final class PlayerOverlay extends FrameLayout {
     private Consumer<VideoChapters.Chapter> chapterChanged;
     private boolean shown = true, full, active, playable, failed, landscape, feedback;
     private boolean splitPortraitTransport;
+    private boolean fadingPortraitChrome, sponsorBesideFullscreen;
+    private long sponsorUndoUntil;
     private final Runnable endFeedback = () -> { feedback = false; paintVisibility(); };
+    private final Runnable fadeSponsorUndo = this::updateSponsorUndoOpacity;
     private final Runnable hide = () -> {
         var accessibility = getContext().getSystemService(AccessibilityManager.class);
         if (isShown() && player != null && player.isPlaying() && hasWindowFocus() && scrubOwner == null
@@ -107,6 +112,7 @@ public final class PlayerOverlay extends FrameLayout {
         time.setTextColor(Color.WHITE);
         time.setTextSize(12);
         time.setMaxLines(1);
+        time.setEllipsize(TextUtils.TruncateAt.END);
         time.setPadding(dp(4), 0, dp(4), 0);
         chapter = new Button(context);
         chapter.setTag("currentChapter");
@@ -162,13 +168,21 @@ public final class PlayerOverlay extends FrameLayout {
         bindSponsorAction(theme);
         stage.setOnClickListener(v -> {
             if (active && full) setControls(!shown);
-            else if (active && playable) { togglePlay.run(); flashWindowTransport(); }
+            else if (active && playable) {
+                if (inPortraitPlayer()) setControls(true);
+                togglePlay.run();
+                flashWindowTransport();
+            }
         });
         theme.bind(this, p -> paintPalette());
         chapter.setOnClickListener(v -> toggleChapters.run());
         more.setOnClickListener(openMore);
 
-        progress.setOnClickListener(v -> { removeCallbacks(hide); openProgress.onClick(v); });
+        progress.setOnClickListener(v -> {
+            if (inPortraitPlayer()) setControls(true);
+            removeCallbacks(hide);
+            openProgress.onClick(v);
+        });
         close.setOnClickListener(v -> closePlayer.run());
         play.setOnClickListener(v -> { togglePlay.run(); flashWindowTransport(); armHide(); });
         volume.setOnClickListener(v -> { removeCallbacks(hide); openVolume.run(); });
@@ -181,6 +195,7 @@ public final class PlayerOverlay extends FrameLayout {
         seek.addListener(new TimeBar.OnScrubListener() {
             @Override public void onScrubStart(TimeBar bar, long position) {
                 scrubOwner = player;
+                if (inPortraitPlayer()) setControls(true);
                 removeCallbacks(hide);
                 onScrubMove(bar, position);
             }
@@ -311,13 +326,17 @@ public final class PlayerOverlay extends FrameLayout {
         addView(sponsorAction, params);
     }
 
-    void showSponsorAction(SponsorBlock.Category category, boolean undo, Runnable action) {
+    void showSponsorAction(SponsorBlock.Category category, long undoUntil, Runnable action) {
+        removeCallbacks(fadeSponsorUndo);
+        sponsorUndoUntil = undoUntil;
+        sponsorAction.setAlpha(1f);
         sponsorAction.setOnClickListener(action == null ? null : v -> action.run());
         if (category == null) {
             sponsorAction.setVisibility(GONE);
             reserveSubtitleSpace(0);
             return;
         }
+        boolean undo = undoUntil != 0;
         sponsorAction.setText(undo ? R.string.sponsor_block_undo : switch (category) {
             case SPONSOR -> R.string.sponsor_block_skip_sponsor;
             case INTRO -> R.string.sponsor_block_skip_intro;
@@ -331,6 +350,18 @@ public final class PlayerOverlay extends FrameLayout {
         sponsorAction.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 undo ? R.drawable.player_undo_skip : R.drawable.player_skip_segment, 0, 0, 0);
         sponsorAction.setVisibility(VISIBLE);
+        if (undo) updateSponsorUndoOpacity();
+    }
+
+    private void updateSponsorUndoOpacity() {
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
+        long remaining = sponsorUndoUntil - SystemClock.uptimeMillis();
+        sponsorAction.setAlpha(Math.max(0f, Math.min(1f, (float) remaining / SponsorBlockPlayback.UNDO_MS)));
+        if (remaining > 0) postOnAnimation(fadeSponsorUndo);
+        else {
+            sponsorAction.setVisibility(GONE);
+            reserveSubtitleSpace(0);
+        }
     }
 
     private void reserveSubtitleSpace(int bottom) {
@@ -344,10 +375,16 @@ public final class PlayerOverlay extends FrameLayout {
     private void layoutSponsorAction() {
         if (sponsorAction == null || sponsorAction.getVisibility() != VISIBLE) return;
         int gap = dp(8);
-        int right = stage.getRight() - gap;
+        int right = sponsorActionRight(stage.getRight());
         int left = right - sponsorAction.getMeasuredWidth();
-        // Keep a stable action position when the fullscreen transport fades out.
+        // While playing, leave the fullscreen target's row reserved even after it fades.
+        // A pending tap on Skip or Undo must not miss because the chrome timed out.
         int bottom = dock.getTop() - gap;
+        if (sponsorBesideFullscreen) {
+            int seekTop = dock.getTop() + seek.getTop();
+            int rowCenter = dock.getTop() + row.getTop() + row.getHeight() / 2;
+            bottom = Math.min(seekTop, rowCenter + sponsorAction.getMeasuredHeight() / 2);
+        }
         int top = bottom - sponsorAction.getMeasuredHeight();
         if (!full && top < center.getBottom() && bottom > center.getTop()
                 && left < center.getRight() && right > center.getLeft()) {
@@ -364,6 +401,10 @@ public final class PlayerOverlay extends FrameLayout {
             int covered = stage.getTop() + subtitleBounds.bottom - top + gap;
             reserveSubtitleSpace(Math.min(subtitles.getHeight(), Math.max(0, covered)));
         }
+    }
+
+    private int sponsorActionRight(int pictureRight) {
+        return pictureRight - dp(8) - (sponsorBesideFullscreen ? target : 0);
     }
 
     boolean isScrubbing() { return scrubOwner != null; }
@@ -408,6 +449,7 @@ public final class PlayerOverlay extends FrameLayout {
         dock.addView(seek, wide ? 0 : 1);
         row.addView(primary, new LinearLayout.LayoutParams(0, target, 1));
         if (wide) {
+            time.setMaxWidth(Integer.MAX_VALUE);
             place(primary, play, target, target, 0);
             place(primary, volume, target, target, 0);
             place(primary, time, 0, -2, 1);
@@ -444,7 +486,7 @@ public final class PlayerOverlay extends FrameLayout {
         boolean next = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         if (landscape != next) {
             landscape = next;
-            if (!full) arrange(false);
+            if (!full) { shown = true; arrange(false); }
         }
     }
 
@@ -453,6 +495,7 @@ public final class PlayerOverlay extends FrameLayout {
         updateOrientation();
         paintVisibility();
         requestLayout();
+        armHide();
     }
 
     void refresh() {
@@ -467,25 +510,56 @@ public final class PlayerOverlay extends FrameLayout {
         rewind.setEnabled(player != null && player.isCommandAvailable(Player.COMMAND_SEEK_BACK));
         forward.setEnabled(player != null && player.isCommandAvailable(Player.COMMAND_SEEK_FORWARD));
         seek.setEnabled(player != null && player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM));
-        if (!pause) shown = true;
+        if (!pause || inPortraitPlayer() && !playable) shown = true;
         paintVisibility();
         updateTime();
     }
 
     void armHide() {
         removeCallbacks(hide);
-        if (active && full && shown && playable && player.isPlaying()) postDelayed(hide, 3200);
+        if (active && (full || inPortraitPlayer()) && shown && playable && player.isPlaying()) postDelayed(hide, 3200);
     }
 
     private void setControls(boolean visible) {
         shown = visible;
+        if (!visible && inPortraitPlayer()) fadePortraitChrome();
         paintVisibility();
         updateTime();
         armHide();
     }
 
+    private boolean inPortraitPlayer() { return !full && !landscape; }
+
+    private boolean portraitChromeVisible() { return shown || fadingPortraitChrome; }
+
+    private void fadePortraitChrome() {
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
+        fadingPortraitChrome = true;
+        fullscreen.animate().alpha(0f).setDuration(200).start();
+        corner.animate().alpha(0f).setDuration(200).withEndAction(() -> {
+            fadingPortraitChrome = false;
+            paintVisibility();
+        }).start();
+    }
+
+    private void resetPortraitFade() {
+        if (!fadingPortraitChrome && corner.getAlpha() == 1f && fullscreen.getAlpha() == 1f) return;
+        corner.animate().cancel();
+        fullscreen.animate().cancel();
+        fadingPortraitChrome = false;
+        corner.setAlpha(1f);
+        fullscreen.setAlpha(1f);
+    }
+
     private void paintVisibility() {
         boolean quiet = !full && player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
+        boolean portrait = inPortraitPlayer();
+        if (shown || !active || !portrait) resetPortraitFade();
+        boolean inlineSponsor = active && portrait && playable && !quiet;
+        if (sponsorBesideFullscreen != inlineSponsor) {
+            sponsorBesideFullscreen = inlineSponsor;
+            if (sponsorAction != null && sponsorAction.isShown()) requestLayout();
+        }
         if (stage != null) {
             stage.setClickable(active && (full || playable));
             stage.setContentDescription(!active ? null : full ? getContext().getText(R.string.player_toggle_controls)
@@ -493,8 +567,10 @@ public final class PlayerOverlay extends FrameLayout {
         }
         center.setVisibility(!full && active && playable && (!quiet || feedback || center.hasFocus()) ? VISIBLE : INVISIBLE);
         dock.setVisibility(active && (!full || playable && shown) ? VISIBLE : INVISIBLE);
-        corner.setVisibility(active ? VISIBLE : GONE);
+        boolean chromeVisible = !portrait || portraitChromeVisible();
+        corner.setVisibility(!active ? GONE : chromeVisible ? VISIBLE : INVISIBLE);
         progress.setVisibility(full && !shown ? INVISIBLE : VISIBLE);
+        fullscreen.setVisibility(chromeVisible ? VISIBLE : INVISIBLE);
         seek.setVisibility(playable ? VISIBLE : GONE);
         row.setVisibility(playable ? VISIBLE : GONE);
         time.setVisibility(quiet ? INVISIBLE : VISIBLE);
@@ -619,9 +695,12 @@ public final class PlayerOverlay extends FrameLayout {
 
     private void measureWindowedDock(int pictureWidth, boolean sponsorVisible) {
         int naturalHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-        dock.measure(MeasureSpec.makeMeasureSpec(pictureWidth, MeasureSpec.EXACTLY), naturalHeight);
+        int budget = Math.max(0, pictureWidth - dp(16) - (inPortraitPlayer() ? target : 0));
         if (sponsorVisible) sponsorAction.measure(
-                MeasureSpec.makeMeasureSpec(Math.max(0, pictureWidth - dp(16)), MeasureSpec.AT_MOST), naturalHeight);
+                MeasureSpec.makeMeasureSpec(budget, MeasureSpec.AT_MOST), naturalHeight);
+        int timeWidth = sponsorVisible && sponsorBesideFullscreen ? budget - sponsorAction.getMeasuredWidth() : Integer.MAX_VALUE;
+        if (time.getMaxWidth() != timeWidth) time.setMaxWidth(timeWidth);
+        dock.measure(MeasureSpec.makeMeasureSpec(pictureWidth, MeasureSpec.EXACTLY), naturalHeight);
     }
 
     private int sponsorPictureMinimum(int width, int pictureWidth) {
@@ -629,7 +708,7 @@ public final class PlayerOverlay extends FrameLayout {
         int pictureRight = (width - pictureWidth) / 2 + pictureWidth;
         int centerLeft = (width - center.getMeasuredWidth()) / 2;
         int centerRight = centerLeft + center.getMeasuredWidth();
-        int actionRight = pictureRight - gap;
+        int actionRight = sponsorActionRight(pictureRight);
         if (actionRight <= centerLeft || actionRight - sponsorAction.getMeasuredWidth() >= centerRight) return 0;
         // Where both groups cross the transport's horizontal span, reserve separate vertical rows.
         int cornerRow = pictureRight - corner.getMeasuredWidth() < centerRight ? corner.getMeasuredHeight() + gap : 0;
@@ -672,6 +751,8 @@ public final class PlayerOverlay extends FrameLayout {
         removeCallbacks(tick);
         removeCallbacks(hide);
         removeCallbacks(endFeedback);
+        removeCallbacks(fadeSponsorUndo);
+        resetPortraitFade();
         super.onDetachedFromWindow();
     }
 

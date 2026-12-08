@@ -17,7 +17,7 @@ import okhttp3.Call;
 @UnstableApi
 final class SponsorBlockPlayback {
     private static final long SAMPLE_MS = 100;
-    private static final long UNDO_MS = 6500;
+    static final long UNDO_MS = 5000;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SponsorBlockSettings settings;
     private final PlayerOverlay overlay;
@@ -135,7 +135,7 @@ final class SponsorBlockPlayback {
         if (displaySegment == segment && displayUndo == undoAction) return;
         displaySegment = segment;
         displayUndo = undoAction;
-        overlay.showSponsorAction(segment == null ? null : segment.category(), undoAction,
+        overlay.showSponsorAction(segment == null ? null : segment.category(), undoAction ? undoUntil : 0,
                 segment == null ? null : () -> activate(segment, undoAction));
     }
 
