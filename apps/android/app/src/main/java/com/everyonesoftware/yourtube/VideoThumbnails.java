@@ -9,6 +9,7 @@ import android.util.LruCache;
 import android.view.View;
 import android.widget.ImageView;
 import java.io.IOException;
+import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -21,7 +22,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okio.BufferedSource;
 
-/** Optional public images; never uses the signed-in client or provider-supplied URLs. */
+/** Optional public images. Video URLs are canonical; avatars have a separate exact-host policy. */
 final class VideoThumbnails {
     private static final int MAX_PENDING = 4;
     private static final int MAX_BYTES = 256 * 1024;
@@ -66,16 +67,33 @@ final class VideoThumbnails {
 
     void bind(ImageView image, String videoId) {
         if (!HistoryResults.isVideoId(videoId)) return;
-        image.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View view) {
-                attached.put(image, new Entry(videoId));
-            }
-            @Override public void onViewDetachedFromWindow(View view) {
-                Entry entry = attached.remove(image);
-                if (entry != null) entry.cancel();
-                image.setImageDrawable(null);
-            }
-        });
+        bindImage(image, "https://i.ytimg.com/vi/" + videoId + "/mqdefault.jpg", false);
+    }
+
+    void bindAvatar(ImageView image, String url) {
+        String validated = TvYouTubeAuth.subscriptionAvatarUrl(url);
+        bindImage(image, validated != null && URI.create(validated).getRawQuery() == null ? validated : null, true);
+    }
+
+    private void bindImage(ImageView image, String url, boolean avatar) {
+        Object previous = image.getTag(R.id.image_binding);
+        if (previous instanceof View.OnAttachStateChangeListener listener) image.removeOnAttachStateChangeListener(listener);
+        unbind(image);
+        image.setTag(R.id.image_binding, null);
+        if (url == null) return;
+        var binding = new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) { attached.put(image, new Entry(url, avatar)); }
+            @Override public void onViewDetachedFromWindow(View view) { unbind(image); }
+        };
+        image.setTag(R.id.image_binding, binding);
+        image.addOnAttachStateChangeListener(binding);
+        if (image.isAttachedToWindow()) binding.onViewAttachedToWindow(image);
+    }
+
+    private void unbind(ImageView image) {
+        Entry entry = attached.remove(image);
+        if (entry != null) entry.cancel();
+        image.setImageDrawable(null);
     }
 
     private void loadVisible() {
@@ -88,20 +106,19 @@ final class VideoThumbnails {
                 continue;
             }
             if (entry.call != null || entry.failed || image.getDrawable() != null) continue;
-            Bitmap cached = cache.get(entry.videoId);
+            Bitmap cached = cache.get(entry.url);
             if (cached != null) {
                 image.setImageBitmap(cached);
             } else if (pending < MAX_PENDING) {
                 pending++;
                 entry.retired = false;
-                entry.call = http.newCall(new Request.Builder()
-                        .url("https://i.ytimg.com/vi/" + entry.videoId + "/mqdefault.jpg").build());
+                entry.call = http.newCall(new Request.Builder().url(entry.url).build());
                 entry.call.enqueue(new Callback() {
                     @Override public void onFailure(Call call, IOException e) { complete(call, null); }
                     @Override public void onResponse(Call call, Response response) {
                         Bitmap bitmap = null;
                         try (response) {
-                            if (!call.isCanceled()) bitmap = decode(response);
+                            if (!call.isCanceled()) bitmap = decode(response, entry.avatar);
                         } catch (IOException ignored) {
                             // Artwork failure leaves the placeholder and does not affect browsing.
                         }
@@ -115,7 +132,7 @@ final class VideoThumbnails {
                                 if (!entry.retired) {
                                     entry.failed = bitmap == null;
                                     if (bitmap != null) {
-                                        cache.put(entry.videoId, bitmap);
+                                        cache.put(entry.url, bitmap);
                                         if (active && image.getLocalVisibleRect(visible)) image.setImageBitmap(bitmap);
                                     }
                                 }
@@ -128,28 +145,30 @@ final class VideoThumbnails {
         }
     }
 
-    private static Bitmap decode(Response response) throws IOException {
+    private static Bitmap decode(Response response, boolean avatar) throws IOException {
         var body = response.body();
         if (!response.isSuccessful() || body == null || body.contentLength() > MAX_BYTES) return null;
         var type = body.contentType();
-        if (type == null || !type.type().equals("image") || !type.subtype().equals("jpeg")) return null;
+        if (type == null || !type.type().equals("image") || !(type.subtype().equals("jpeg")
+                || avatar && (type.subtype().equals("png") || type.subtype().equals("webp")))) return null;
         BufferedSource source = body.source();
         if (source.request(MAX_BYTES + 1L)) return null;
         byte[] bytes = source.readByteArray();
         var options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-        if (!"image/jpeg".equals(options.outMimeType) || options.outWidth <= 0 || options.outHeight <= 0
+        if (!("image/" + type.subtype()).equals(options.outMimeType) || options.outWidth <= 0 || options.outHeight <= 0
                 || options.outWidth > 640 || options.outHeight > 480) return null;
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
     }
 
     private static final class Entry {
-        final String videoId;
+        final String url;
+        final boolean avatar;
         boolean failed;
         boolean retired;
         Call call;
-        Entry(String videoId) { this.videoId = videoId; }
+        Entry(String url, boolean avatar) { this.url = url; this.avatar = avatar; }
         void cancel() {
             if (call == null || retired) return;
             retired = true;

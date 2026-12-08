@@ -455,6 +455,90 @@ final class TvYouTubeAuth implements YouTubeAuth {
         };
     }
 
+    @Override public SubscriptionsPage subscriptionsPage(Session session, Identity identity, String cursor, String target)
+            throws Failure, InterruptedException {
+        if (target != null && (cursor == null || !present(target) || target.length() > 256)) throw invalid();
+        JSONObject result = browse(session, identity, "FEsubscriptions", cursor);
+        var page = new HistoryBody(target, true);
+        var channels = new ArrayList<SubscriptionChannel>();
+        if (cursor == null) readInitialSubscriptions(result, channels, page);
+        else readHistoryContinuation(result, page);
+        if (page.sawSignInRow && page.videos.isEmpty()) throw new Failure(Problem.AUTH_REQUIRED);
+        if (page.hasUnsupportedItems && page.videos.isEmpty()) throw invalid();
+        checkInterrupted();
+        return new SubscriptionsPage(Collections.unmodifiableList(channels), Collections.unmodifiableList(page.videos),
+                page.next, page.nextTarget);
+    }
+
+    private static void readInitialSubscriptions(JSONObject result, List<SubscriptionChannel> channels, HistoryBody page)
+            throws Failure, InterruptedException {
+        Object surface = at(result, "contents", "tvBrowseRenderer", "content");
+        if (at(surface, "tvSignInRenderer") instanceof JSONObject) throw new Failure(Problem.AUTH_REQUIRED);
+        if (at(surface, "tvSurfaceContentRenderer", "content", "tvSignInRenderer") instanceof JSONObject)
+            throw new Failure(Problem.AUTH_REQUIRED);
+        // The first secondary-nav section is the feed. Channel tabs may all have FEsubscriptions as browseId.
+        JSONArray sections = array(at(surface, "tvSecondaryNavRenderer", "sections"));
+        JSONArray tabs = array(at(sections.opt(0), "tvSecondaryNavSectionRenderer", "tabs"));
+        if (tabs.length() == 0) return;
+        var ordered = new ArrayList<JSONObject>();
+        JSONObject aggregate = null;
+        for (int i = 0; i < tabs.length(); i++) {
+            Object tab = at(tabs.opt(i), "tabRenderer");
+            if (tab == null) tab = at(tabs.opt(i), "expandableTabRenderer");
+            if (!(tab instanceof JSONObject item)) throw invalid();
+            ordered.add(item);
+            if (aggregate == null && "FEsubscriptions".equals(at(item, "endpoint", "browseEndpoint", "browseId")))
+                aggregate = item;
+        }
+        if (aggregate == null) aggregate = ordered.get(0);
+        readHistory(aggregate.opt("content"), page);
+        for (int i = 0; i < ordered.size(); i++) {
+            checkInterrupted();
+            JSONObject tab = ordered.get(i);
+            if (i == 0 && (tab.opt("thumbnail") == null || tab.isNull("thumbnail"))) continue;
+            String name = string(tab.opt("title"));
+            if (!present(name)) throw invalid();
+            channels.add(new SubscriptionChannel(name, tab == aggregate ? null : subscriptionReload(tab), subscriptionAvatar(tab)));
+        }
+    }
+
+    private static String subscriptionReload(JSONObject tab) throws Failure {
+        Object continuation = at(tab, "content", "tvSurfaceContentRenderer", "continuation");
+        for (String kind : new String[] {"nextContinuationData", "nextRadioContinuationData", "reloadContinuationData"}) {
+            Object value = at(continuation, kind);
+            if (value != null) return historyCursor(at(value, "continuation"));
+        }
+        return null;
+    }
+
+    private static String subscriptionAvatar(JSONObject tab) {
+        if (!(at(tab, "thumbnail", "thumbnails") instanceof JSONArray images)) return null;
+        for (int i = 0; i < images.length(); i++) {
+            String url = subscriptionAvatarUrl(string(at(images.opt(i), "url")));
+            if (url != null) return url;
+        }
+        return null;
+    }
+
+    /** Normalizes an optional provider thumbnail URL; not a video thumbnail or playback allowlist. */
+    static String subscriptionAvatarUrl(String url) {
+        if (url == null || url.length() > 2048) return null;
+        if (url.startsWith("//")) url = "https:" + url;
+        try {
+            URI uri = URI.create(url);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || (uri.getPort() != -1 && uri.getPort() != 443)
+                    || uri.getRawUserInfo() != null || uri.getRawFragment() != null
+                    || uri.getRawPath() == null || uri.getRawPath().isEmpty()) return null;
+            String host = uri.getHost();
+            if ("yt3.googleusercontent.com".equalsIgnoreCase(host) || "yt3.ggpht.com".equalsIgnoreCase(host)
+                    || "lh3.googleusercontent.com".equalsIgnoreCase(host)) {
+                String ascii = uri.toASCIIString();
+                if (ascii.length() <= 2048) return ascii;
+            }
+        } catch (IllegalArgumentException ignored) { /* Keep the channel without an image. */ }
+        return null;
+    }
+
     @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure, InterruptedException {
         JSONObject result = browse(session, identity, "FEhistory", cursor);
         var page = new HistoryBody(cursor == null ? null : target);
@@ -470,13 +554,19 @@ final class TvYouTubeAuth implements YouTubeAuth {
     private static final class HistoryBody {
         final List<Video> videos = new ArrayList<>();
         final String expectedTarget;
+        final boolean subscriptions;
         String next;
         String nextTarget;
         String scope;
         boolean hasUnsupportedItems;
         boolean sawSignInRow;
 
-        HistoryBody(String expectedTarget) { this.expectedTarget = scope = expectedTarget; }
+        HistoryBody(String expectedTarget) { this(expectedTarget, false); }
+
+        HistoryBody(String expectedTarget, boolean subscriptions) {
+            this.expectedTarget = scope = expectedTarget;
+            this.subscriptions = subscriptions;
+        }
 
         void addCursor(Object value) throws Failure {
             String cursor = historyCursor(value);
@@ -518,15 +608,18 @@ final class TvYouTubeAuth implements YouTubeAuth {
             readHistory(surface, page);
             return;
         }
-        var body = pagingBody(result, page.expectedTarget, false);
-        if (body.rows() != null) readItems(body.rows(), page);
-        else if (body.sawCommand() || !emptyLegacy) throw invalid();
+        var body = pagingBody(result, page.expectedTarget, page.subscriptions && page.expectedTarget == null);
+        if (body.rows() != null) {
+            if (page.subscriptions && body.target() != null) page.scope = body.target();
+            readItems(body.rows(), page);
+        } else if (body.sawCommand() || !emptyLegacy) throw invalid();
     }
 
-    private record PagingBody(JSONArray rows, boolean sawCommand) { }
+    private record PagingBody(JSONArray rows, boolean sawCommand, String target) { }
 
     private static PagingBody pagingBody(JSONObject result, String expectedTarget, boolean acceptUnscopedTarget) throws Failure {
         JSONArray selected = null;
+        String selectedTarget = null;
         boolean sawPagingCommand = false;
         for (String envelope : new String[] {"onResponseReceivedActions", "onResponseReceivedEndpoints", "onResponseReceivedCommands"}) {
             if (!result.has(envelope)) continue;
@@ -545,10 +638,11 @@ final class TvYouTubeAuth implements YouTubeAuth {
                     if ((!append || slot != null) && !"RELOAD_CONTINUATION_SLOT_BODY".equals(slot)) throw invalid();
                     if (selected != null) throw invalid();
                     selected = array(at(command, "continuationItems"));
+                    selectedTarget = target;
                 }
             }
         }
-        return new PagingBody(selected, sawPagingCommand);
+        return new PagingBody(selected, sawPagingCommand, selectedTarget);
     }
 
     private static void readHistory(Object value, HistoryBody page) throws Failure {
@@ -616,7 +710,8 @@ final class TvYouTubeAuth implements YouTubeAuth {
         String outer = page.scope;
         String target = historyTarget(container);
         if (target != null) {
-            if (page.expectedTarget != null && !page.expectedTarget.equals(target)) throw invalid();
+            String expected = page.subscriptions ? outer : page.expectedTarget;
+            if (expected != null && !expected.equals(target)) throw invalid();
             page.scope = target;
         }
         String next = readLegacyNext(container);
@@ -649,8 +744,14 @@ final class TvYouTubeAuth implements YouTubeAuth {
 
     private static void readItems(Object value, HistoryBody page) throws Failure {
         JSONArray items = array(value);
+        // Pinned TV subscriptions show a long Most relevant/Shorts shelf alongside 3-card chronological rows.
+        boolean useThreeCardRows = false;
+        if (page.subscriptions) for (int i = 0; i < items.length(); i++) {
+            if (subscriptionRowSize(items.opt(i)) == 3) { useThreeCardRows = true; break; }
+        }
         for (int i = 0; i < items.length(); i++) {
             if (!(items.opt(i) instanceof JSONObject item)) throw invalid();
+            if (useThreeCardRows && !item.has("continuationItemRenderer") && subscriptionRowSize(item) != 3) continue;
             if (item.has("shelfRenderer") || item.has("itemSectionRenderer") || item.has("gridRenderer")
                     || item.has("horizontalListRenderer") || item.has("sectionListRenderer")) {
                 readHistory(item, page);
@@ -665,6 +766,13 @@ final class TvYouTubeAuth implements YouTubeAuth {
             else if (item.opt("tvSignInRenderer") instanceof JSONObject) page.sawSignInRow = true;
             else if (!(item.opt("messageRenderer") instanceof JSONObject)) page.hasUnsupportedItems = true;
         }
+    }
+
+    private static int subscriptionRowSize(Object row) {
+        Object items = at(row, "gridRenderer", "items");
+        if (items == null) items = at(row, "shelfRenderer", "content", "horizontalListRenderer", "items");
+        if (items == null) items = at(row, "shelfRenderer", "content", "gridRenderer", "items");
+        return items instanceof JSONArray array ? array.length() : 0;
     }
 
     private static final Pattern PUBLICATION_AGE = Pattern.compile(

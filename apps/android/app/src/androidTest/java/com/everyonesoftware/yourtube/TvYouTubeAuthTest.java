@@ -26,6 +26,169 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class TvYouTubeAuthTest {
+    @Test public void subscriptionsUsesSelectedIdentityAndExactOpaqueRoutes() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, subscriptions("""
+                {"tabRenderer":{"title":"All","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions"}},
+                  "content":{"tvSurfaceContentRenderer":{"content":{"gridRenderer":{"items":[
+                    {"videoRenderer":{"videoId":"abcdefghijk","title":"Aggregate"}}
+                  ]}}}}}},
+                {"tabRenderer":{"title":"Duplicate","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions"}},
+                  "thumbnail":{"thumbnails":[{"url":"//yt3.googleusercontent.com/avatar-fixture"}]},
+                  "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"reload-one"}}}}}},
+                {"expandableTabRenderer":{"title":"Duplicate","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions"}},
+                  "thumbnail":{"thumbnails":[{"url":"https://yt3.googleusercontent.com.evil.example/avatar-fixture"}]},
+                  "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"reload-two"}}}}}}
+                """));
+        f.add(200, """
+                {"contents":{"gridRenderer":{"items":[{"videoRenderer":{"title":"Decoy","videoId":"01234567890"}}]}},
+                 "onResponseReceivedActions":[
+                   {"reloadContinuationItemsCommand":{"targetId":"header","slot":"RELOAD_CONTINUATION_SLOT_HEADER","continuationItems":[]}},
+                   {"reloadContinuationItemsCommand":{"targetId":"body","slot":"RELOAD_CONTINUATION_SLOT_BODY","continuationItems":[
+                     {"videoRenderer":{"videoId":"lmnopqrstuv","title":"Channel"}},
+                     {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"next-one"}}}}
+                   ]}}]}
+                """);
+        f.add(200, """
+                {"onResponseReceivedEndpoints":[
+                  {"appendContinuationItemsAction":{"targetId":"foreign","continuationItems":[{"videoRenderer":{"title":"Decoy","videoId":"01234567890"}}]}},
+                  {"appendContinuationItemsAction":{"targetId":"body","continuationItems":[]}}]}
+                """);
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var brand = new YouTubeAuth.Identity("Brand", "", "page-fixture");
+        var all = f.client.subscriptionsPage(session, brand, null, null);
+        assertEquals(List.of(new YouTubeAuth.SubscriptionChannel("Duplicate", "reload-one", "https://yt3.googleusercontent.com/avatar-fixture"),
+                new YouTubeAuth.SubscriptionChannel("Duplicate", "reload-two")), all.channels());
+        assertEquals(List.of(new YouTubeAuth.Video("abcdefghijk", "Aggregate", "", null)), all.videos());
+        var channel = f.client.subscriptionsPage(session, brand, all.channels().get(1).reload(), null);
+        assertTrue(channel.channels().isEmpty());
+        assertEquals(List.of(new YouTubeAuth.Video("lmnopqrstuv", "Channel", "", null)), channel.videos());
+        assertEquals("next-one", channel.next());
+        assertEquals("body", channel.target());
+        assertFalse(channel.toString().contains("next-one"));
+        assertFalse(all.channels().get(1).toString().contains("reload-two"));
+        var last = f.client.subscriptionsPage(session, brand, channel.next(), channel.target());
+        assertTrue(last.videos().isEmpty());
+        assertNull(last.next());
+
+        assertEquals(List.of("/tv", "/s/tv/fixture/base.js", "/youtubei/v1/browse", "/youtubei/v1/browse",
+                "/youtubei/v1/browse"), f.paths());
+        assertEquals("FEsubscriptions", f.requests.get(2).json().getString("browseId"));
+        assertEquals("reload-two", f.requests.get(3).json().getString("continuation"));
+        assertEquals("next-one", f.requests.get(4).json().getString("continuation"));
+        for (int index = 2; index <= 4; index++) {
+            var request = f.requests.get(index);
+            assertEquals("Bearer access-fixture", request.headers.get("Authorization"));
+            assertEquals("page-fixture", request.headers.get("X-Goog-PageId"));
+            assertEquals("https://www.youtube.com/tv", request.headers.get("Referer"));
+            assertEquals("page-fixture", request.json().getJSONObject("context").getJSONObject("user").getString("onBehalfOfUser"));
+            assertTrue(request.json().getBoolean("racyCheckOk"));
+            assertTrue(request.json().getBoolean("contentCheckOk"));
+            assertFalse(request.json().has("targetId"));
+        }
+    }
+
+    private static String subscriptions(String tabs) {
+        return String.format("""
+                {"contents":{"tvBrowseRenderer":{"content":{"tvSecondaryNavRenderer":{"sections":[
+                  {"tvSecondaryNavSectionRenderer":{"tabs":[%s]}}
+                ]}}}}}
+                """, tabs);
+    }
+
+    @Test public void subscriptionsKeepsBodyCursorWhenFilteringRowsAcrossEnvelopes() throws Exception {
+        String rows = """
+                [{"gridRenderer":{"items":[
+                    {"videoRenderer":{"videoId":"01234567890","title":"Decoy"}},
+                    {"videoRenderer":{"videoId":"01234567891","title":"Decoy"}},
+                    {"videoRenderer":{"videoId":"01234567892","title":"Decoy"}},
+                    {"videoRenderer":{"videoId":"01234567893","title":"Decoy"}}
+                  ],"continuations":[{"nextContinuationData":{"continuation":"discarded"}}]}},
+                 {"shelfRenderer":{"content":{"horizontalListRenderer":{"items":[
+                    {"videoRenderer":{"videoId":"abcdefghij1","title":"First"}},
+                    {"videoRenderer":{"videoId":"abcdefghij2","title":"Second"}},
+                    {"videoRenderer":{"videoId":"abcdefghij3","title":"Third"}}
+                  ]}}}},
+                 {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"kept"}}}}]
+                """;
+        Fixture f = new Fixture();
+        f.add(200, subscriptions(String.format("""
+                {"tabRenderer":{"title":"All","content":{"tvSurfaceContentRenderer":{"content":{
+                  "sectionListRenderer":{"targetId":"grid-body","contents":%s}}}}}}
+                """, rows)));
+        f.add(200, String.format("""
+                {"continuationContents":{"sectionListContinuation":{"targetId":"grid-body","contents":%s}}}
+                """, rows));
+        f.add(200, String.format("""
+                {"onResponseReceivedEndpoints":[{"appendContinuationItemsAction":{"targetId":"grid-body","continuationItems":%s}}]}
+                """, rows));
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var owner = new YouTubeAuth.Identity("Owner", "", null);
+        String next = null, target = null;
+        for (int i = 0; i < 3; i++) {
+            var page = f.client.subscriptionsPage(session, owner, next, target);
+            assertTrue(page.channels().isEmpty());
+            assertEquals(List.of(new YouTubeAuth.Video("abcdefghij1", "First", "", null),
+                    new YouTubeAuth.Video("abcdefghij2", "Second", "", null),
+                    new YouTubeAuth.Video("abcdefghij3", "Third", "", null)), page.videos());
+            next = page.next();
+            target = page.target();
+            assertEquals("kept", next);
+            assertEquals("grid-body", target);
+            assertFalse(f.requests.get(i + 2).headers.containsKey("X-Goog-PageId"));
+        }
+    }
+
+    @Test public void subscriptionsDistinguishesEmptyPageFromUnsupportedAndAuthenticationFailures() throws Exception {
+        Fixture f = new Fixture();
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var owner = new YouTubeAuth.Identity("Owner", "", null);
+        assertEquals(YouTubeAuth.Problem.INVALID_RESPONSE, assertThrows(YouTubeAuth.Failure.class,
+                () -> f.client.subscriptionsPage(session, owner, " ", null)).problem);
+        assertTrue(f.requests.isEmpty());
+        f.add(200, subscriptions(""));
+        f.add(200, subscriptions("{\"unknownRenderer\":{}}"));
+        f.add(200, "{\"onResponseReceivedActions\":[{\"reloadContinuationItemsCommand\":{"
+                + "\"slot\":\"RELOAD_CONTINUATION_SLOT_HEADER\",\"continuationItems\":[]}}]}");
+        f.add(401, "private-marker");
+        var empty = f.client.subscriptionsPage(session, owner, null, null);
+        assertTrue(empty.channels().isEmpty());
+        assertTrue(empty.videos().isEmpty());
+        assertNull(empty.next());
+        assertEquals(YouTubeAuth.Problem.INVALID_RESPONSE, assertThrows(YouTubeAuth.Failure.class,
+                () -> f.client.subscriptionsPage(session, owner, null, null)).problem);
+        assertEquals(YouTubeAuth.Problem.INVALID_RESPONSE, assertThrows(YouTubeAuth.Failure.class,
+                () -> f.client.subscriptionsPage(session, owner, "reload", null)).problem);
+        var denied = assertThrows(YouTubeAuth.Failure.class, () -> f.client.subscriptionsPage(session, owner, null, null));
+        assertEquals(YouTubeAuth.Problem.AUTH_REQUIRED, denied.problem);
+        assertFalse(denied.getMessage().contains("private-marker"));
+    }
+
+    @Test public void subscriptionAvatarChecksExactHttpsAuthority() {
+        assertEquals("https://yt3.ggpht.com/avatar", TvYouTubeAuth.subscriptionAvatarUrl("//yt3.ggpht.com/avatar"));
+        assertEquals("https://lh3.googleusercontent.com:443/avatar", TvYouTubeAuth.subscriptionAvatarUrl("https://lh3.googleusercontent.com:443/avatar"));
+        for (String bad : List.of("http://yt3.googleusercontent.com/avatar", "https://yt3.ggpht.com:444/avatar",
+                "https://yt3.ggpht.com/avatar#fragment", "https://user@yt3.ggpht.com/avatar", "https://yt3.ggpht.com.evil.test/avatar",
+                "https://i.ytimg.com/avatar", "/avatar", "https://yt3.ggpht.com/" + String.join("", Collections.nCopies(2048, "x")))) {
+            assertNull(TvYouTubeAuth.subscriptionAvatarUrl(bad));
+        }
+    }
+
+    @Test public void subscriptionReloadRejectsNestedTargetDifferentFromSelectedBody() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, """
+                {"onResponseReceivedActions":[{"reloadContinuationItemsCommand":{
+                  "targetId":"body","slot":"RELOAD_CONTINUATION_SLOT_BODY","continuationItems":[
+                    {"gridRenderer":{"targetId":"other","items":[{"videoRenderer":{"videoId":"abcdefghijk","title":"Decoy"}}],
+                      "continuations":[{"nextContinuationData":{"continuation":"foreign-cursor"}}]}}
+                  ]}}]}
+                """);
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var owner = new YouTubeAuth.Identity("Owner", "", null);
+        assertEquals(YouTubeAuth.Problem.INVALID_RESPONSE, assertThrows(YouTubeAuth.Failure.class,
+                () -> f.client.subscriptionsPage(session, owner, "reload", null)).problem);
+    }
+
     @Test public void homeReadsPublicationMetadataButNotAgeLikeChannelNames() throws Exception {
         Fixture f = new Fixture();
         f.add(200, """

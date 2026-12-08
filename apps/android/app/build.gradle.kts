@@ -54,6 +54,7 @@ dependencies {
     implementation("net.everyonesoftware.android:launcher-icons:0.1.15")
     implementation("net.everyonesoftware.android:updates-ui:0.1.15")
     implementation("androidx.activity:activity:1.10.1")
+    implementation("androidx.recyclerview:recyclerview:1.3.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-exoplayer-dash:1.8.0")

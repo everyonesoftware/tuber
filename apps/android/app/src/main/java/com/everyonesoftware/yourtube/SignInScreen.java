@@ -32,6 +32,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import androidx.core.view.ViewCompat;
 import androidx.core.widget.NestedScrollView;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import java.net.URI;
 import java.util.IdentityHashMap;
@@ -61,6 +62,9 @@ final class SignInScreen {
     private final VideoThumbnails thumbnails;
     private final VideoPublicationDates publicationDates;
     private final HomeSearchPanel homeSearch;
+    private final TextView subscriptionHeading;
+    private final SubscriptionStrip subscriptionStrip;
+    private YouTubeAuth.SubscriptionChannel renderedChannel;
     private TextView browserError;
     private YouTubeAuth.Identity renderedFeed;
     private PhoneTabs.Page renderedPage;
@@ -82,6 +86,11 @@ final class SignInScreen {
         this.theme = theme;
         this.publicationDates = publicationDates;
         thumbnails = new VideoThumbnails(scroll);
+        subscriptionHeading = activity.findViewById(R.id.subscriptions_heading);
+        ViewCompat.setAccessibilityHeading(subscriptionHeading, true);
+        theme.bind(subscriptionHeading, p -> subscriptionHeading.setTextColor(p.text));
+        subscriptionStrip = new SubscriptionStrip(activity.<RecyclerView>findViewById(R.id.subscription_strip),
+                theme, thumbnails, model::selectSubscription);
         homeSearch = new HomeSearchPanel(activity, theme, publicationDates, playVideo, this::scheduleBottomCheck);
         theme.bind(refresh, p -> {
             refresh.setProgressBackgroundColorSchemeColor(p.surface);
@@ -117,24 +126,33 @@ final class SignInScreen {
         } else if (canRefreshHistory() && !model.historyAppendFailed
                 && model.historyQuery.trim().isEmpty()) {
             model.loadOlderHistory();
+        } else if (canRefreshSubscriptions() && !model.subscriptionsFailed && !model.subscriptionsAppendFailed) {
+            model.moreSubscriptions();
         }
     }
 
     private boolean canRefreshHome() {
         return renderedPage == PhoneTabs.Page.Home && renderedFeed == model.selected
-                && renderedFeed != null && !model.hasSelectionSaveError() && !model.loading && !model.homeLoading
+                && renderedFeed != null && !model.hasSelectionSaveError() && !model.loading && !model.homeLoading && !model.subscriptionsLoading
                 && (model.homeLoaded || model.homeFailed);
     }
 
     private boolean canRefreshHistory() {
         return renderedPage == PhoneTabs.Page.History && renderedFeed != null && renderedFeed == model.selected
-                && model.screen == SignInModel.Screen.HISTORY && !model.loading && !model.homeLoading
+                && model.screen == SignInModel.Screen.HISTORY && !model.loading && !model.homeLoading && !model.subscriptionsLoading
                 && model.history.videos() != null;
+    }
+
+    private boolean canRefreshSubscriptions() {
+        return renderedPage == PhoneTabs.Page.Subscriptions && renderedFeed != null && renderedFeed == model.selected
+                && !model.hasSelectionSaveError() && !model.loading && !model.homeLoading && !model.subscriptionsLoading
+                && (model.subscriptions.videos() != null || model.subscriptionsFailed);
     }
 
     private int refreshLabel() {
         if (canRefreshHome()) return R.string.home_refresh;
         if (canRefreshHistory()) return R.string.auth_history_refresh;
+        if (canRefreshSubscriptions()) return R.string.subscriptions_refresh;
         return 0;
     }
 
@@ -145,6 +163,7 @@ final class SignInScreen {
         }
         refresh.setRefreshing(true);
         if (renderedPage == PhoneTabs.Page.History) model.refreshHistory();
+        else if (renderedPage == PhoneTabs.Page.Subscriptions) model.refreshSubscriptions();
         else model.refreshHome();
         return true;
     }
@@ -152,7 +171,8 @@ final class SignInScreen {
     private void updateRefresh() {
         boolean loading = renderedPage == PhoneTabs.Page.Home && model.homeLoading
                 || renderedPage == PhoneTabs.Page.History && model.loading
-                && model.historyOperation == SignInModel.HistoryOperation.REFRESH;
+                && model.historyOperation == SignInModel.HistoryOperation.REFRESH
+                || renderedPage == PhoneTabs.Page.Subscriptions && model.subscriptionsLoading;
         if (!loading) refresh.setRefreshing(false);
         int label = refreshLabel();
         refresh.setEnabled(label != 0 || refresh.isRefreshing());
@@ -225,25 +245,36 @@ final class SignInScreen {
             publicationDates.clearCache();
             thumbnailOwner = model.selected;
         }
-        var visibleFeed = (model.screen == SignInModel.Screen.HISTORY || model.screen == SignInModel.Screen.ERROR
-                && model.retry == SignInModel.Retry.HISTORY) && (page == PhoneTabs.Page.Home || page == PhoneTabs.Page.History)
-                ? model.selected : null;
-        boolean sameFeed = page == renderedPage && visibleFeed != null && visibleFeed == renderedFeed;
+        boolean browsing = model.screen == SignInModel.Screen.HISTORY || model.screen == SignInModel.Screen.ERROR
+                && model.retry == SignInModel.Retry.HISTORY;
+        var visibleFeed = browsing ? model.selected : null;
+        boolean sameFeed = page == renderedPage && visibleFeed != null && visibleFeed == renderedFeed
+                && (page != PhoneTabs.Page.Subscriptions || renderedChannel == model.subscriptionChannel);
         if (!sameFeed) {
             scroll.scrollTo(0, 0);
             refresh.setRefreshing(false);
         }
         renderedFeed = visibleFeed;
         renderedPage = page;
+        renderedChannel = model.subscriptionChannel;
+        boolean subscriptionPage = page == PhoneTabs.Page.Subscriptions && (browsing || model.screen == SignInModel.Screen.WELCOME);
+        subscriptionHeading.setVisibility(subscriptionPage ? View.VISIBLE : View.GONE);
+        subscriptionStrip.render(subscriptionPage && visibleFeed != null && !model.hasSelectionSaveError()
+                && (model.subscriptions.videos() != null || !model.subscriptionChannels.isEmpty()),
+                model.subscriptionChannels, renderedChannel);
         homeSearch.setOwner(page == PhoneTabs.Page.Home ? visibleFeed : null);
         updateRefresh();
         actionAtBottom = null;
         browserError = null;
-        content.setPadding(dp(4), dp(visibleFeed != null ? 8 : 28), dp(4), dp(12));
+        int inset = subscriptionPage ? 0 : dp(4);
+        content.setPadding(inset, dp(visibleFeed != null ? 8 : 28), inset, dp(12));
         if (model.screen == SignInModel.Screen.HISTORY || model.screen == SignInModel.Screen.WELCOME
                 || model.screen == SignInModel.Screen.ERROR && model.retry == SignInModel.Retry.HISTORY) {
             if (page == PhoneTabs.Page.Subscriptions) {
-                body(R.string.nav_subscriptions_unavailable);
+                if (model.screen == SignInModel.Screen.WELCOME) {
+                    body(R.string.subscriptions_sign_in);
+                    action("signin", R.string.auth_signin, true, model::begin);
+                } else showSubscriptions();
                 return;
             }
 
@@ -365,6 +396,38 @@ final class SignInScreen {
     private void showSelectionSaveError(LinearLayout group) {
         text(group, context.getString(model.message), 16, MUTED, false)
                 .setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+
+    private void showSubscriptions() {
+        if (model.hasSelectionSaveError()) {
+            showSelectionSaveError(content);
+            inlineAction("retry", R.string.auth_retry, model::retry);
+            return;
+        }
+        var videos = model.subscriptions.videos();
+        var owner = model.selected;
+        if (videos != null) for (var video : videos) {
+            if (!HistoryResults.isVideoId(video.videoId())) continue;
+            var card = new BrowseVideoCard(context, theme, thumbnails, publicationDates, video, false);
+            card.setTag("subscriptionVideo:" + video.videoId());
+            content.addView(card, params(dp(12)));
+            card.setOnClickListener(v -> {
+                if (card.getParent() == content && card.isAttachedToWindow() && card.isShown()
+                        && !settings.isShown() && model.selected == owner && model.subscriptions.videos() == videos) {
+                    playVideo.accept(video);
+                }
+            });
+        }
+        if (model.subscriptionsLoading || videos == null && !model.subscriptionsFailed) {
+            if (!refresh.isRefreshing()) progress(R.string.subscriptions_loading);
+        } else {
+            if (model.subscriptionsFailed) {
+                body(R.string.subscriptions_failed).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                if (videos == null || !model.subscriptionsAppendFailed) inlineAction("subscriptionRetry", R.string.auth_retry, model::refreshSubscriptions);
+            } else if (videos.isEmpty()) body(R.string.subscriptions_empty);
+            if (model.subscriptionsAppendFailed) inlineAction("subscriptionMore", R.string.subscriptions_more_failed, model::moreSubscriptions);
+            else if (model.subscriptions.next() != null && !model.subscriptionsFailed && content.getChildCount() > 0) watchFeedBottom();
+        }
     }
 
     private void showHome(IdentityHashMap<YouTubeAuth.HomeShelf, Integer> horizontalOffsets) {

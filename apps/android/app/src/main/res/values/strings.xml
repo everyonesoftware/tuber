@@ -31,7 +31,14 @@
     <string name="home_empty">YouTube didn’t return any recommendations.</string>
     <string name="home_more_rows_retry">Retry loading more rows</string>
     <string name="home_more_videos">More videos</string>
-    <string name="nav_subscriptions_unavailable">Subscriptions aren’t available in Tuber for Android yet.</string>
+    <string name="subscriptions_sign_in">Sign in to see videos from your subscriptions.</string>
+    <string name="subscriptions_all">All</string>
+    <string name="subscriptions_all_accessible">All subscriptions</string>
+    <string name="subscriptions_loading">Loading subscriptions…</string>
+    <string name="subscriptions_empty">YouTube didn’t return any videos for this selection.</string>
+    <string name="subscriptions_failed">Couldn’t load subscriptions. Try again.</string>
+    <string name="subscriptions_more_failed">Retry loading more videos</string>
+    <string name="subscriptions_refresh">Refresh subscriptions</string>
 
     <string name="local_status">Local playback</string>
     <string name="open_video">Open a video file</string>

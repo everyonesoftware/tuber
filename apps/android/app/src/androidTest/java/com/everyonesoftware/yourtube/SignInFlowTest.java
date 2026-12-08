@@ -1403,6 +1403,110 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void signedOutSubscriptionsOffersYouTubeSignIn() throws Exception {
+        withFixture(new Fake(false), store -> {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Sign in to YouTube");
+                tap(scenario, "tab:Subscriptions");
+                await(scenario, "Sign in to see videos from your subscriptions.");
+                tap(scenario, "signin");
+                await(scenario, "SAMPLE");
+            }
+        });
+    }
+
+    @Test public void subscriptionsStripUsesExactChannelAndReturnsFromNativePlayer() throws Exception {
+        final String aggregate = "aBCDEFGHIJK", first = "bBCDEFGHIJK", second = "cBCDEFGHIJK";
+        AtomicInteger reads = new AtomicInteger();
+        Fake provider = new Fake(false) {
+            @Override public SubscriptionsPage subscriptionsPage(Session session, Identity identity, String cursor, String target) {
+                assertEquals("brand-page", identity.pageId());
+                reads.incrementAndGet();
+                if (cursor == null) return new SubscriptionsPage(List.of(new SubscriptionChannel("Studio", "studio-a"),
+                        new SubscriptionChannel("Studio", "studio-b")), List.of(new Video(aggregate, "Latest upload", "Workshop", null)), null, null);
+                assertNull(target);
+                assertTrue(cursor.equals("studio-a") || cursor.equals("studio-b"));
+                return new SubscriptionsPage(List.of(), List.of(new Video(cursor.equals("studio-a") ? first : second,
+                        "Studio upload", "Workshop", null)), null, null);
+            }
+        };
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Recommended");
+                assertEquals(0, reads.get());
+                tap(scenario, "tab:Subscriptions");
+                await(scenario, "Latest upload");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(R.id.root);
+                    assertTrue(root.findViewWithTag("subscriptionChannel:all").isSelected());
+                    assertEquals(root.findViewById(R.id.account_content).getWidth(),
+                            root.findViewWithTag("subscriptionVideo:" + aggregate).getWidth());
+                });
+                tap(scenario, "subscriptionChannel:1");
+                waitFor(scenario, activity -> activity.findViewById(R.id.root).findViewWithTag("subscriptionVideo:" + second) != null,
+                        "video from the second identically named channel");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(R.id.root);
+                    assertNull(root.findViewWithTag("subscriptionVideo:" + first));
+                    assertNull(root.findViewWithTag("subscriptionVideo:" + aggregate));
+                    assertTrue(root.findViewWithTag("subscriptionChannel:1").isSelected());
+                });
+                tap(scenario, "subscriptionVideo:" + second);
+                awaitOnlinePlayback(scenario);
+                tap(scenario, "closePlayer");
+                await(scenario, "Studio upload");
+                scenario.onActivity(activity -> assertTrue(activity.findViewById(R.id.root).findViewWithTag("subscriptionChannel:1").isSelected()));
+                tap(scenario, "subscriptionChannel:all");
+                await(scenario, "Latest upload");
+                assertEquals(3, reads.get());
+            }
+        });
+    }
+
+    @Test public void subscriptionsIgnoresLateChannelResponseAfterSwitchingFilters() throws Exception {
+        var channelEntered = new CountDownLatch(1);
+        var releaseChannel = new CountDownLatch(1);
+        var aggregateReads = new AtomicInteger();
+        Fake provider = new Fake(false) {
+            @Override public SubscriptionsPage subscriptionsPage(Session session, Identity identity, String cursor, String target) {
+                if (cursor == null) {
+                    int visit = aggregateReads.incrementAndGet();
+                    return new SubscriptionsPage(List.of(new SubscriptionChannel("Workshop", "channel-route")),
+                            List.of(new Video("AGGREGATE01", "Aggregate " + visit, "Workshop", null)), null, null);
+                }
+                assertEquals("channel-route", cursor);
+                channelEntered.countDown();
+                while (releaseChannel.getCount() != 0) {
+                    try { releaseChannel.await(); }
+                    catch (InterruptedException ignored) { /* Exercise late delivery even after cancellation. */ }
+                }
+                return new SubscriptionsPage(List.of(), List.of(new Video("OBSOLETE001", "Obsolete upload", "Workshop", null)), null, null);
+            }
+        };
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                try {
+                    tap(scenario, "tab:Subscriptions");
+                    await(scenario, "Aggregate 1");
+                    tap(scenario, "subscriptionChannel:0");
+                    assertTrue(channelEntered.await(5, TimeUnit.SECONDS));
+                    tap(scenario, "subscriptionChannel:all");
+                } finally {
+                    releaseChannel.countDown();
+                }
+                await(scenario, "Aggregate 2");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(R.id.root);
+                    assertTrue(root.findViewWithTag("subscriptionChannel:all").isSelected());
+                    assertFalse(visible(root, "Obsolete upload"));
+                });
+                assertEquals(2, aggregateReads.get());
+            }
+        });
+    }
+
     @Test public void accountActionsRecoverAfterHomeRenewalWhileOnSubscriptions() throws Exception {
         Fake provider = new Fake(false);
         provider.expireHome = true;

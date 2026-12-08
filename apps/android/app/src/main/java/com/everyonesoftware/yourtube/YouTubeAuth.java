@@ -39,6 +39,15 @@ interface YouTubeAuth {
         @Override public String toString() { return "HistoryPage[redacted]"; }
     }
 
+    record SubscriptionChannel(String name, String reload, String avatarUrl) {
+        SubscriptionChannel(String name, String reload) { this(name, reload, null); }
+        @Override public String toString() { return "SubscriptionChannel[redacted]"; }
+    }
+
+    record SubscriptionsPage(List<SubscriptionChannel> channels, List<Video> videos, String next, String target) {
+        @Override public String toString() { return "SubscriptionsPage[redacted]"; }
+    }
+
     enum Problem { EXPIRED, DECLINED, AUTH_REQUIRED, REFRESH_GRANT_REJECTED, HISTORY_DENIED, NETWORK, POLL_TRANSIENT, INVALID_RESPONSE }
 
     enum ApprovalDiagnostic {
@@ -76,6 +85,10 @@ interface YouTubeAuth {
     Session refresh(String token) throws Failure, InterruptedException;
     List<Identity> identities(Session session) throws Failure, InterruptedException;
     HomePage homePage(Session session, Identity identity, String cursor) throws Failure, InterruptedException;
+    default SubscriptionsPage subscriptionsPage(Session session, Identity identity, String cursor, String target)
+            throws Failure, InterruptedException {
+        throw new Failure(Problem.INVALID_RESPONSE);
+    }
     HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure, InterruptedException;
     default HistoryPage historyPage(Session session, Identity identity, String cursor) throws Failure, InterruptedException {
         return historyPage(session, identity, cursor, null);

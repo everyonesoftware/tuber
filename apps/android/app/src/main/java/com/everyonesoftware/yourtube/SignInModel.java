@@ -17,7 +17,7 @@ import java.util.function.Consumer;
 /** Main-thread state, retained while Android recreates the activity. */
 public final class SignInModel extends ViewModel {
     enum Screen { RESTORE, WELCOME, REQUEST, CODE, BROWSER, APPROVAL, WAITING, ACCOUNTS, CHOOSE, HISTORY, ERROR }
-    enum Retry { BEGIN, RESTORE, ACCOUNTS, HISTORY, HOME, SIGN_OUT }
+    enum Retry { BEGIN, RESTORE, ACCOUNTS, HISTORY, HOME, SUBSCRIPTIONS, SIGN_OUT }
     enum HistoryOperation { INITIAL, REFRESH, OLDER }
 
     // One ordered lane for credential operations, including when an activity is closed/reopened.
@@ -59,6 +59,15 @@ public final class SignInModel extends ViewModel {
     boolean homeLoading;
     boolean homeFailed;
     private final HashSet<String> homePages = new HashSet<>();
+    final HistoryPages subscriptions = new HistoryPages();
+    List<YouTubeAuth.SubscriptionChannel> subscriptionChannels = Collections.emptyList();
+    YouTubeAuth.SubscriptionChannel subscriptionChannel;
+    boolean subscriptionsLoading;
+    boolean subscriptionsFailed;
+    boolean subscriptionsAppendFailed;
+    private boolean subscriptionsAppend;
+    private boolean subscriptionsVisible;
+    private long subscriptionsRoute;
 
     void connect(YouTubeAuth provider, YouTubeLoginStore loginStore, Runnable redraw, Runnable redrawHome) {
         observer = redraw;
@@ -226,13 +235,14 @@ public final class SignInModel extends ViewModel {
         invalidate();
         clearHistory();
         clearHome();
+        clearSubscriptions();
         loading = false;
         historyQuery = "";
         show(Screen.CHOOSE);
     }
 
     boolean canSwitchIdentity() {
-        return identities.size() > 1 && !persistSelection && !(homeLoading && finishOnClose)
+        return identities.size() > 1 && !persistSelection && !((homeLoading || subscriptionsLoading) && finishOnClose)
                 && ((screen == Screen.HISTORY && (!loading || (history.videos() != null && !finishOnClose)))
                 || (screen == Screen.ERROR && retry == Retry.HISTORY));
     }
@@ -244,16 +254,16 @@ public final class SignInModel extends ViewModel {
     }
 
     void ensureHistory() {
-        if (screen == Screen.HISTORY && selected != null && session != null && !loading && !homeLoading
+        if (screen == Screen.HISTORY && selected != null && session != null && !loading && !homeLoading && !subscriptionsLoading
                 && history.videos() == null) requestHistory(HistoryOperation.INITIAL);
     }
 
     void refreshHistory() {
-        if (screen == Screen.HISTORY && !loading && !homeLoading && history.videos() != null) requestHistory(HistoryOperation.REFRESH);
+        if (screen == Screen.HISTORY && !loading && !homeLoading && !subscriptionsLoading && history.videos() != null) requestHistory(HistoryOperation.REFRESH);
     }
 
     void loadOlderHistory() {
-        if (screen == Screen.HISTORY && !loading && !homeLoading && history.next() != null) requestHistory(HistoryOperation.OLDER);
+        if (screen == Screen.HISTORY && !loading && !homeLoading && !subscriptionsLoading && history.next() != null) requestHistory(HistoryOperation.OLDER);
     }
 
     private void requestHistory(HistoryOperation operation) {
@@ -343,7 +353,7 @@ public final class SignInModel extends ViewModel {
     void moreHome() { if (homeNext != null) requestHome(homeNext); }
 
     private void requestHome(String cursor) {
-        if (selected == null || session == null || loading || homeLoading
+        if (selected == null || session == null || loading || homeLoading || subscriptionsLoading
                 || !(screen == Screen.HISTORY || screen == Screen.ERROR && retry == Retry.HISTORY)) return;
         homeLoading = true;
         homeFailed = false;
@@ -370,6 +380,75 @@ public final class SignInModel extends ViewModel {
         homeNext = null;
         homePages.clear();
         homeLoading = homeLoaded = homeFailed = false;
+    }
+
+    void showSubscriptions(boolean visible, boolean leaveTab) {
+        if (!visible && subscriptionsVisible) retireSubscriptionRequest();
+        subscriptionsVisible = visible;
+        if (leaveTab) clearSubscriptions();
+    }
+
+    private void retireSubscriptionRequest() {
+        subscriptionsRoute++;
+        // Credential rotation and its vault replacement cannot be interrupted by a tab change.
+        if (!subscriptionsLoading || pending == null || finishOnClose) return;
+        generation++;
+        pending.cancel(true);
+        pending = null;
+        subscriptionsLoading = false;
+    }
+
+    void ensureSubscriptions() {
+        if (subscriptions.videos() == null && !subscriptionsFailed) loadSubscriptions(false);
+    }
+
+    void selectSubscription(YouTubeAuth.SubscriptionChannel channel) {
+        if (!subscriptionsVisible || channel == subscriptionChannel
+                || channel != null && (channel.reload() == null || subscriptionChannels.stream().noneMatch(c -> c == channel))) return;
+        retireSubscriptionRequest();
+        subscriptionChannel = channel;
+        subscriptions.clear();
+        subscriptionsFailed = subscriptionsAppendFailed = false;
+        redrawHome();
+    }
+
+    void refreshSubscriptions() { loadSubscriptions(false); }
+
+    void moreSubscriptions() { if (subscriptions.next() != null) loadSubscriptions(true); }
+
+    private void loadSubscriptions(boolean append) {
+        if (!subscriptionsVisible || selected == null || session == null || loading || homeLoading || subscriptionsLoading
+                || !(screen == Screen.HISTORY || screen == Screen.ERROR && retry == Retry.HISTORY && !persistSelection)) return;
+        String reload = subscriptionChannel == null ? null : subscriptionChannel.reload();
+        String cursor = append ? subscriptions.next() : reload;
+        String target = append ? subscriptions.target() : null;
+        long route = subscriptionsRoute;
+        var identity = selected;
+        subscriptionsLoading = true;
+        subscriptionsFailed = false;
+        subscriptionsAppend = append;
+        withFeedSession(Retry.SUBSCRIPTIONS, active -> {
+            if (route != subscriptionsRoute || !subscriptionsVisible) {
+                subscriptionsLoading = false;
+                redrawHome();
+                return;
+            }
+            run(Retry.SUBSCRIPTIONS, owner -> api.subscriptionsPage(active, identity, cursor, target), result -> {
+                if (!append && reload == null) subscriptionChannels = result.channels();
+                String next = Objects.equals(reload, result.next()) ? null : result.next();
+                subscriptions.accept(append ? cursor : null, new YouTubeAuth.HistoryPage(result.videos(), next, result.target()));
+                subscriptionsLoading = subscriptionsAppendFailed = false;
+                redrawHome();
+            });
+        });
+        redrawHome();
+    }
+
+    private void clearSubscriptions() {
+        subscriptions.clear();
+        subscriptionChannels = Collections.emptyList();
+        subscriptionChannel = null;
+        subscriptionsFailed = subscriptionsAppendFailed = false;
     }
 
     private void readHistory(YouTubeAuth.Session active, YouTubeAuth.Identity identity, String cursor) {
@@ -429,7 +508,7 @@ public final class SignInModel extends ViewModel {
     }
 
     void retry() {
-        if (screen != Screen.ERROR || homeLoading) return;
+        if (screen != Screen.ERROR || homeLoading || subscriptionsLoading) return;
         switch (retry) {
             case BEGIN -> begin();
             case RESTORE -> restore();
@@ -439,6 +518,7 @@ public final class SignInModel extends ViewModel {
                 else reloadHistory();
             }
             case HOME -> refreshHome();
+            case SUBSCRIPTIONS -> refreshSubscriptions();
             case SIGN_OUT -> signOut();
         }
     }
@@ -452,6 +532,7 @@ public final class SignInModel extends ViewModel {
         pendingRestore = null;
         clearHistory();
         clearHome();
+        clearSubscriptions();
         historyQuery = "";
         hasSelection = false;
         persistSelection = false;
@@ -465,6 +546,7 @@ public final class SignInModel extends ViewModel {
         if (pending != null) pending.cancel(true);
         pending = null;
         finishOnClose = false;
+        subscriptionsLoading = false;
         main.removeCallbacks(expiry);
     }
 
@@ -501,7 +583,7 @@ public final class SignInModel extends ViewModel {
             signOut();
             return;
         }
-        if (recovery == Retry.HOME && problem == YouTubeAuth.Problem.AUTH_REQUIRED) {
+        if ((recovery == Retry.HOME || recovery == Retry.SUBSCRIPTIONS) && problem == YouTubeAuth.Problem.AUTH_REQUIRED) {
             session = new YouTubeAuth.Session(session.accessToken(), session.refreshToken(), 0);
         }
         int text = switch (problem) {
@@ -533,6 +615,17 @@ public final class SignInModel extends ViewModel {
     }
 
     private void error(Retry recovery, int text, YouTubeAuth.ApprovalDiagnostic diagnostic) {
+        if (recovery == Retry.SUBSCRIPTIONS) {
+            pending = null;
+            finishOnClose = false;
+            subscriptionsLoading = false;
+            if (subscriptionsVisible) {
+                subscriptionsFailed = true;
+                subscriptionsAppendFailed |= subscriptionsAppend;
+            }
+            redrawHome();
+            return;
+        }
         if (recovery == Retry.HOME) {
             pending = null;
             finishOnClose = false;

@@ -299,10 +299,12 @@ public final class MainActivity extends ComponentActivity {
         destinations.setImportantForAccessibility(open ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         settings.setVisibility(open ? View.VISIBLE : View.GONE);
+        signIn.showSubscriptions(page == PhoneTabs.Page.Subscriptions && !open, false);
         settingsButton.setImageResource(open ? R.drawable.player_close : R.drawable.ic_settings_gear);
         settingsButton.setContentDescription(getText(open ? R.string.close_settings : R.string.settings));
         settingsButton.setTooltipText(settingsButton.getContentDescription());
         renderChrome();
+        if (!open && page == PhoneTabs.Page.Subscriptions) renderDestination();
         if (!settingsButton.isInTouchMode() && settingsButton.isShown()) settingsButton.requestFocus();
     }
 
@@ -574,15 +576,17 @@ public final class MainActivity extends ComponentActivity {
             browserFocusLost = false;
         }
         if (signIn.screen == SignInModel.Screen.REQUEST) page = PhoneTabs.Page.Home;
+        signIn.showSubscriptions(page == PhoneTabs.Page.Subscriptions && !settings.isShown(), page != PhoneTabs.Page.Subscriptions);
         accountScreen.render(page);
         if (settings.isShown()) renderAccountSettings();
         renderChrome();
         if (page == PhoneTabs.Page.Home) signIn.ensureHome();
         if (page == PhoneTabs.Page.History) signIn.ensureHistory();
+        if (page == PhoneTabs.Page.Subscriptions) signIn.ensureSubscriptions();
     }
 
     private void renderHomeChange() {
-        if (page == PhoneTabs.Page.Home) {
+        if (page == PhoneTabs.Page.Home || page == PhoneTabs.Page.Subscriptions) {
             renderDestination();
             return;
         }
@@ -621,8 +625,9 @@ public final class MainActivity extends ComponentActivity {
         if (accountScreen != null) accountScreen.setFeedVisible(!settingsOpen && !local);
         TextView title = findViewById(R.id.brand_title);
         title.setTag(watch ? "nowPlayingTitle" : null);
-        title.setText(watch ? R.string.nav_now_playing : !settingsOpen && browse && page != PhoneTabs.Page.Home ? page.label : R.string.app_name);
-        findViewById(R.id.brand_mark).setVisibility(!local && (!browse || page == PhoneTabs.Page.Home) ? View.VISIBLE : View.GONE);
+        boolean brandedBrowse = page == PhoneTabs.Page.Home || page == PhoneTabs.Page.Subscriptions;
+        title.setText(watch ? R.string.nav_now_playing : !settingsOpen && browse && !brandedBrowse ? page.label : R.string.app_name);
+        findViewById(R.id.brand_mark).setVisibility(!local && (!browse || brandedBrowse) ? View.VISIBLE : View.GONE);
         findViewById(R.id.minimize_player).setVisibility(watch && !hasMedia ? View.VISIBLE : View.GONE);
         findViewById(R.id.open_video).setVisibility(onlineVideo == null ? View.VISIBLE : View.GONE);
         findViewById(R.id.local_hint).setVisibility(hasMedia ? View.GONE : View.VISIBLE);
