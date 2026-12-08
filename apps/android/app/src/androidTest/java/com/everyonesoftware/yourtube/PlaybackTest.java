@@ -400,10 +400,14 @@ public final class PlaybackTest {
 
     @Test public void playerEndingBeforeReadyFreezesStartupAsUnconfirmed() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            var publishEmpty = new AtomicReference<Runnable>();
             // The source has no initial timeline, then resolves to zero periods during preparation.
             scenario.onActivity(activity -> activity.openSource(new BaseMediaSource() {
                 @Override public MediaItem getMediaItem() { return MediaItem.EMPTY; }
-                @Override protected void prepareSourceInternal(TransferListener listener) { refreshSourceInfo(Timeline.EMPTY); }
+                @Override protected void prepareSourceInternal(TransferListener listener) {
+                    var playback = new android.os.Handler(android.os.Looper.myLooper());
+                    publishEmpty.set(() -> playback.post(() -> refreshSourceInfo(Timeline.EMPTY)));
+                }
                 @Override public void maybeThrowSourceInfoRefreshError() {}
                 @Override public MediaPeriod createPeriod(MediaPeriodId id, Allocator allocator, long position) {
                     throw new AssertionError("An empty timeline has no media periods");
@@ -411,6 +415,9 @@ public final class PlaybackTest {
                 @Override public void releasePeriod(MediaPeriod period) {}
                 @Override protected void releaseSourceInternal() {}
             }, false));
+            await(scenario, player -> publishEmpty.get() != null && player.getPlaybackState() == Player.STATE_BUFFERING,
+                    "empty source entered buffering before its timeline was published");
+            publishEmpty.get().run();
             await(scenario, player -> player.getPlaybackState() == Player.STATE_ENDED, "empty source ended without error");
             var ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
             tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playbackProgress"), .5f, .5f);
