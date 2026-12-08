@@ -21,14 +21,26 @@
         android:layout_height="0dp" android:layout_weight="1">
         <FrameLayout android:id="@+id/destinations" android:layout_width="match_parent"
             android:layout_height="match_parent">
-            <androidx.swiperefreshlayout.widget.SwipeRefreshLayout android:id="@+id/account_refresh"
+          <LinearLayout android:id="@+id/browse_host" android:orientation="vertical"
+              android:layout_width="match_parent" android:layout_height="match_parent">
+            <LinearLayout android:id="@+id/home_search_bar" android:visibility="gone" android:orientation="horizontal"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+              <androidx.swiperefreshlayout.widget.SwipeRefreshLayout android:id="@+id/account_refresh"
                 android:layout_width="match_parent" android:layout_height="match_parent">
                 <androidx.core.widget.NestedScrollView android:id="@+id/account_scroll" android:layout_width="match_parent"
                     android:layout_height="match_parent" android:fillViewport="true">
                     <LinearLayout android:id="@+id/account_content" android:orientation="vertical"
                         android:layout_width="match_parent" android:layout_height="wrap_content" />
                 </androidx.core.widget.NestedScrollView>
-            </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+              </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+              <androidx.core.widget.NestedScrollView android:id="@+id/home_search_scroll" android:visibility="gone"
+                  android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+                  <LinearLayout android:id="@+id/home_search_results" android:orientation="vertical"
+                      android:layout_width="match_parent" android:layout_height="wrap_content" />
+              </androidx.core.widget.NestedScrollView>
+            </FrameLayout>
+          </LinearLayout>
             <androidx.core.widget.NestedScrollView android:id="@+id/local_player" android:visibility="gone"
                 android:fillViewport="true" android:overScrollMode="ifContentScrolls"
                 android:layout_width="match_parent" android:layout_height="match_parent">

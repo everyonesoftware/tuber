@@ -207,6 +207,7 @@ public final class MainActivity extends ComponentActivity {
                 if (settings.isShown()) { setSettingsOpen(false); return; }
                 if (chaptersOpen) { setChaptersOpen(false); return; }
                 if (local) { closePlayer(); return; }
+                if (accountScreen.closeHomeSearch()) return;
                 switch (signIn.screen) {
                     case REQUEST, CODE, BROWSER, APPROVAL, WAITING, ACCOUNTS, CHOOSE -> signIn.cancel();
                     case ERROR -> {
@@ -346,6 +347,7 @@ public final class MainActivity extends ComponentActivity {
     private void applyPlayerInsets(View root) {
         int types = WindowInsetsCompat.Type.displayCutout();
         if (!fullscreen) types |= WindowInsetsCompat.Type.systemBars();
+        if (!local && accountScreen != null && accountScreen.isEditingHomeSearch()) types |= WindowInsetsCompat.Type.ime();
         Insets insets = latestInsets == null ? Insets.NONE : latestInsets.getInsets(types);
         int padding = fullscreen || local && !settings.isShown() && (source != null || onlineVideo != null) ? 0 : normalPadding;
         root.setPadding(padding + insets.left, padding + insets.top, padding + insets.right, padding + insets.bottom);
@@ -517,7 +519,10 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void selectPage(PhoneTabs.Page next) {
-        if (page == next) return;
+        if (page == next) {
+            if (next == PhoneTabs.Page.Home) accountScreen.closeHomeSearch();
+            return;
+        }
         page = next;
         View focus = destinations.findFocus();
         if (focus != null) {
@@ -569,7 +574,6 @@ public final class MainActivity extends ComponentActivity {
         boolean hasMedia = source != null || onlineVideo != null;
         findViewById(R.id.app_header).setVisibility(fullscreen || watch && hasMedia ? View.GONE : View.VISIBLE);
         applyPlayerInsets(findViewById(R.id.root));
-        if (accountScreen != null) accountScreen.setFeedVisible(!settingsOpen && !local);
         if (publicationDates != null) publicationDates.setActive(started && !settingsOpen);
         settingsButton.setVisibility(settingsOpen || local || browse || signIn == null ? View.VISIBLE : View.GONE);
         if (!local && !browse && source != null) {
@@ -578,7 +582,8 @@ public final class MainActivity extends ComponentActivity {
             if (player != null) player.pause();
         }
         findViewById(R.id.local_player).setVisibility(local ? View.VISIBLE : View.GONE);
-        findViewById(R.id.account_refresh).setVisibility(local ? View.GONE : View.VISIBLE);
+        findViewById(R.id.browse_host).setVisibility(local ? View.GONE : View.VISIBLE);
+        if (accountScreen != null) accountScreen.setFeedVisible(!settingsOpen && !local);
         TextView title = findViewById(R.id.brand_title);
         title.setTag(watch ? "nowPlayingTitle" : null);
         title.setText(watch ? R.string.nav_now_playing : !settingsOpen && browse && page != PhoneTabs.Page.Home ? page.label : R.string.app_name);
@@ -775,6 +780,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onDestroy() {
         dismissPlayerPanels();
+        if (accountScreen != null) accountScreen.dispose();
         clearOnline();
         onlineWorker.shutdownNow();
         if (signIn != null) signIn.detach();

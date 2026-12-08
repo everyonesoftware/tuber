@@ -480,6 +480,192 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void homeShowsSearchAboveRecommendationsOnlyOnHome() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Recommended");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    View field = root.findViewWithTag("homeSearch");
+                    assertNotNull("Home needs a public search field above its shelves", field);
+                    assertTrue(field.isShown());
+                    int[] searchPosition = new int[2], feedPosition = new int[2];
+                    field.getLocationOnScreen(searchPosition);
+                    activity.findViewById(R.id.account_scroll).getLocationOnScreen(feedPosition);
+                    assertTrue(searchPosition[1] + field.getHeight() <= feedPosition[1]);
+                });
+                tap(scenario, "tab:History");
+                await(scenario, "Brand history");
+                scenario.onActivity(activity -> assertFalse(activity.findViewById(android.R.id.content)
+                        .findViewWithTag("homeSearch").isShown()));
+            }
+        });
+    }
+
+    @Test public void publicHomeSearchKeepsResultsThroughPlaybackAndRestoresTheShelves() throws Exception {
+        var requests = new AtomicInteger();
+        var requested = new AtomicReference<okhttp3.Request>();
+        var query = new AtomicReference<String>();
+        PublicVideoSearch.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> {
+            var request = chain.request();
+            requests.incrementAndGet();
+            requested.set(request);
+            var buffer = new okio.Buffer();
+            request.body().writeTo(buffer);
+            try { query.set(new org.json.JSONObject(buffer.readUtf8()).getString("query")); }
+            catch (org.json.JSONException failure) { throw new java.io.IOException(failure); }
+            return searchResponse(request, 200, """
+                    {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
+                    {"itemSectionRenderer":{"contents":[{"videoRenderer":{"videoId":"abcdefghijk","title":{"simpleText":"Apollo mission"},
+                    "longBylineText":{"runs":[{"text":"Space Archive"}]},"lengthText":{"simpleText":"12:34"},
+                    "publishedTimeText":{"simpleText":"2 years ago"}}}]}},
+                    {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"unused"}}}}]}}}}}
+                    """);
+        }).build();
+        try {
+            Fake provider = new Fake(false);
+            withFixture(provider, store -> {
+                store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+                try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                    await(scenario, "Recommended");
+                    assertEquals(0, requests.get());
+                    var shelf = new AtomicReference<View>();
+                    scenario.onActivity(activity -> {
+                        shelf.set(activity.findViewById(android.R.id.content).findViewWithTag("homeVideo:ZYXWVUTSRQP"));
+                        assertNotNull(shelf.get());
+                        EditText field = activity.findViewById(android.R.id.content).findViewWithTag("homeSearch");
+                        field.requestFocus();
+                        field.setText("  Apollo 11  ");
+                    });
+                    assertEquals(0, requests.get());
+                    tap(scenario, "homeSearchSubmit");
+                    await(scenario, "Apollo mission");
+                    await(scenario, "12:34");
+                    assertEquals(1, requests.get());
+                    assertEquals("Apollo 11", query.get());
+                    assertEquals("https://www.youtube.com/youtubei/v1/search", requested.get().url().toString());
+                    assertEquals("POST", requested.get().method());
+                    assertNull(requested.get().header("Authorization"));
+                    assertNull(requested.get().header("Cookie"));
+                    assertNull(requested.get().header("X-Goog-PageId"));
+                    assertEquals(0, provider.historyReads.get());
+                    scenario.onActivity(activity -> assertFalse(shelf.get().isShown()));
+                    tap(scenario, "homeSearchVideo:abcdefghijk");
+                    awaitOnlinePlayback(scenario);
+                    tap(scenario, "closePlayer");
+                    await(scenario, "Apollo mission");
+                    tap(scenario, "homeSearchBack");
+                    await(scenario, "Recommended");
+                    scenario.onActivity(activity -> assertSame(shelf.get(), activity.findViewById(android.R.id.content)
+                            .findViewWithTag("homeVideo:ZYXWVUTSRQP")));
+                    assertEquals(1, requests.get());
+                }
+            });
+        } finally { PublicVideoSearch.httpForTest = null; }
+    }
+
+    private static okhttp3.Response searchResponse(okhttp3.Request request, int code, String body) {
+        return new okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(code).message("Fixture").body(okhttp3.ResponseBody.create(body, okhttp3.MediaType.get("application/json"))).build();
+    }
+
+    @Test public void publicHomeSearchDistinguishesRetryFromEmptyAndCancelsWhenLeavingHome() throws Exception {
+        var requests = new AtomicInteger();
+        var dispatched = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var delayed = new AtomicReference<okhttp3.Call>();
+        PublicVideoSearch.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> {
+            int request = requests.incrementAndGet();
+            if (request == 1) {
+                chain.call().cancel(); // Same cancellation flag set by an OkHttp call timeout.
+                throw new java.io.InterruptedIOException("Fixture timeout");
+            }
+            if (request == 2) return searchResponse(chain.request(), 200, """
+                    {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
+                    {"itemSectionRenderer":{"contents":[{"videoRenderer":{"videoId":"invalid"}}]}}]}}}}}
+                    """);
+            String emptyPage = "{\"contents\":{\"twoColumnSearchResultsRenderer\":{\"primaryContents\":{\"sectionListRenderer\":{\"contents\":[]}}}}}";
+            if (request >= 3 && request <= 6) {
+                String extra = switch (request) {
+                    case 3 -> String.join("", java.util.Collections.nCopies(100, "["))
+                            + "0" + String.join("", java.util.Collections.nCopies(100, "]"));
+                    case 4 -> "\"\\uXXXX\"";
+                    case 5 -> "\"\\z\"";
+                    default -> "\"literal\ttab\"";
+                };
+                return searchResponse(chain.request(), 200, "{\"extra\":" + extra + "," + emptyPage.substring(1));
+            }
+            if (request == 8) {
+                delayed.set(chain.call());
+                dispatched.countDown();
+                try { if (!release.await(8, TimeUnit.SECONDS)) throw new java.io.IOException("Fixture deadline"); }
+                catch (InterruptedException interrupted) { throw new java.io.IOException(interrupted); }
+            }
+            return searchResponse(chain.request(), 200, emptyPage);
+        }).build();
+        try {
+            withFixture(new Fake(false), store -> {
+                store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+                try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                    await(scenario, "Recommended");
+                    setHomeSearch(scenario, "\u00a0https://example.invalid/private");
+                    tap(scenario, "homeSearchSubmit");
+                    await(scenario, "Enter keywords instead of a link.");
+                    assertEquals(0, requests.get());
+                    setHomeSearch(scenario, "different query");
+                    tap(scenario, "homeSearchSubmit");
+                    for (int failure = 1; failure <= 6; failure++) {
+                        await(scenario, "Couldn’t search YouTube.");
+                        assertEquals(failure, requests.get());
+                        tap(scenario, "homeSearchRetry");
+                    }
+                    await(scenario, "No videos found. Try a different search.");
+                    setHomeSearch(scenario, "another query");
+                    tap(scenario, "homeSearchSubmit");
+                    assertTrue(dispatched.await(5, TimeUnit.SECONDS));
+                    await(scenario, "Searching YouTube…");
+                    tap(scenario, "tab:History");
+                    assertTrue(delayed.get().isCanceled());
+                    release.countDown();
+                    await(scenario, "Brand history");
+                    tap(scenario, "tab:Home");
+                    await(scenario, "Recommended");
+                    scenario.onActivity(activity -> assertEquals(0, ((EditText) activity.findViewById(android.R.id.content)
+                            .findViewWithTag("homeSearch")).length()));
+                    assertEquals(8, requests.get());
+                }
+            });
+        } finally {
+            release.countDown();
+            PublicVideoSearch.httpForTest = null;
+        }
+    }
+
+    @Test public void publicHomeSearchLive() throws Exception {
+        if (!"true".equals(InstrumentationRegistry.getArguments().getString("publicSearch"))) return;
+        var complete = new CountDownLatch(1);
+        var result = new AtomicReference<List<PublicVideoSearch.Result>>();
+        var call = new PublicVideoSearch().search("Apollo 11 NASA", (request, videos) -> {
+            result.set(videos);
+            complete.countDown();
+        });
+        try {
+            assertTrue("Live public search did not finish", complete.await(15, TimeUnit.SECONDS));
+            assertNotNull("Live public search is unavailable", result.get());
+            assertTrue("Live public video results are empty", !result.get().isEmpty());
+            assertTrue(result.get().stream().allMatch(item -> HistoryResults.isVideoId(item.video().videoId())));
+        } finally { call.cancel(); }
+    }
+
+    private static void setHomeSearch(ActivityScenario<MainActivity> scenario, String query) {
+        scenario.onActivity(activity -> {
+            EditText field = activity.findViewById(android.R.id.content).findViewWithTag("homeSearch");
+            assertNotNull(field);
+            field.setText(query);
+        });
+    }
+
     @Test public void failedPlaybackOffersRetryAndOnlyExplicitlyOpensYouTube() throws Exception {
         withFixture(new Fake(false), store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));

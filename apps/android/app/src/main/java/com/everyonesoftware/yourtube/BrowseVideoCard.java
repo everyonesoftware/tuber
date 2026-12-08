@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
@@ -24,6 +25,11 @@ final class BrowseVideoCard extends LinearLayout {
 
     BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails, VideoPublicationDates dates,
             YouTubeAuth.Video video, boolean compact, boolean mini) {
+        this(context, theme, thumbnails, dates, video, compact, mini, "");
+    }
+
+    BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails, VideoPublicationDates dates,
+            YouTubeAuth.Video video, boolean compact, boolean mini, String duration) {
         super(context);
         setOrientation(compact ? HORIZONTAL : VERTICAL);
         setGravity(Gravity.CENTER_VERTICAL);
@@ -58,6 +64,21 @@ final class BrowseVideoCard extends LinearLayout {
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumbnails.bind(image, video.videoId());
         artwork.addView(image, new FrameLayout.LayoutParams(-1, -1));
+        if (!duration.isEmpty()) {
+            var badge = new TextView(context);
+            badge.setText(duration);
+            badge.setTextColor(Color.WHITE);
+            badge.setTextSize(11);
+            badge.setPadding(dp(4), dp(1), dp(4), dp(1));
+            var background = new GradientDrawable();
+            background.setColor(0xe60c100d);
+            background.setCornerRadius(dp(4));
+            badge.setBackground(background);
+            var badgeLayout = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+            badgeLayout.setMarginEnd(dp(4));
+            badgeLayout.bottomMargin = dp(4);
+            artwork.addView(badge, badgeLayout);
+        }
         addView(artwork, new LinearLayout.LayoutParams(mini ? dp(62) : compact ? dp(112) : -1, -2));
 
         String label = context.getString(mini ? R.string.video_restore_player : R.string.auth_history_open_video, video.title());

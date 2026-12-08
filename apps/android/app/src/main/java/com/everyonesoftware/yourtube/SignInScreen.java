@@ -60,6 +60,7 @@ final class SignInScreen {
     private final PhoneTheme theme;
     private final VideoThumbnails thumbnails;
     private final VideoPublicationDates publicationDates;
+    private final HomeSearchPanel homeSearch;
     private TextView browserError;
     private YouTubeAuth.Identity renderedFeed;
     private PhoneTabs.Page renderedPage;
@@ -81,6 +82,7 @@ final class SignInScreen {
         this.theme = theme;
         this.publicationDates = publicationDates;
         thumbnails = new VideoThumbnails(scroll);
+        homeSearch = new HomeSearchPanel(activity, theme, publicationDates, playVideo, this::scheduleHomeBottomCheck);
         theme.bind(refresh, p -> {
             refresh.setProgressBackgroundColorSchemeColor(p.surface);
             refresh.setColorSchemeColors(p.accent);
@@ -149,9 +151,16 @@ final class SignInScreen {
     }
 
     void setFeedVisible(boolean visible) {
+        homeSearch.setVisible(visible);
         thumbnails.setActive(visible);
         if (visible && homePagingAnchor != null) scheduleHomeBottomCheck();
     }
+
+    boolean closeHomeSearch() { return homeSearch.active() && homeSearch.close(true); }
+
+    boolean isEditingHomeSearch() { return homeSearch.fieldFocused(); }
+
+    void dispose() { homeSearch.close(false); }
 
     View miniCard(YouTubeAuth.Video video) {
         return new BrowseVideoCard(context, theme, thumbnails, publicationDates, video, true, true);
@@ -208,6 +217,7 @@ final class SignInScreen {
         }
         renderedFeed = visibleFeed;
         renderedPage = page;
+        homeSearch.setOwner(page == PhoneTabs.Page.Home ? visibleFeed : null);
         updateRefresh();
         actionAtBottom = null;
         browserError = null;

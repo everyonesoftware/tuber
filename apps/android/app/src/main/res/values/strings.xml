@@ -15,6 +15,17 @@
     <string name="nav_pause">Pause</string>
     <string name="nav_view_history">View History</string>
     <string name="home_loading">Loading Home…</string>
+    <string name="home_search">Search YouTube</string>
+    <string name="home_search_hint">Enter a video title, topic, or channel.</string>
+    <string name="home_search_submit">Submit search</string>
+    <string name="home_search_clear">Clear query</string>
+    <string name="home_search_back">Back to Home feed</string>
+    <string name="home_search_loading">Searching YouTube…</string>
+    <string name="home_search_error">Couldn’t search YouTube.</string>
+    <string name="home_search_keywords">Enter keywords instead of a link.</string>
+    <string name="home_search_limit">Enter up to 256 characters.</string>
+    <string name="home_search_empty">No videos found. Try a different search.</string>
+    <string name="home_search_results">Results for “%1$s”</string>
     <string name="home_refresh">Refresh Home</string>
     <string name="home_load_failed">Couldn’t load Home. Try again.</string>
     <string name="home_empty">YouTube didn’t return any recommendations.</string>
