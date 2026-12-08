@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const [adb, serial] = process.argv.slice(2);
+assert.ok(adb && /^emulator-\d+$/.test(serial ?? ''), 'Pass the adb path and a task-owned emulator serial.');
+const run = (...args) => execFileSync(adb, ['-s', serial, ...args], {encoding:'utf8', timeout:18000}).trim();
+const packageName = 'com.everyonesoftware.tuber.tv';
+const activity = `${packageName}/.LivingRoomActivity`;
+const dumpPath = '/data/local/tmp/tuber-tv-smoke.xml';
+assert.match(run('emu','avd','name'), /^tuber-living-room-/);
+assert.equal(run('shell','getprop','sys.boot_completed'), '1');
+assert.equal(run('shell','cmd','package','query-activities','--brief','--components','-a',
+  'android.intent.action.MAIN','-c','android.intent.category.LEANBACK_LAUNCHER','-p',packageName), activity);
+run('shell','am','force-stop',packageName);
+assert.match(run('shell','am','start','-W','-a','android.intent.action.MAIN','-c',
+  'android.intent.category.LEANBACK_LAUNCHER','-n',activity), /Status: ok/);
+
+async function screen(focused, ...visible) {
+  let xml = '';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await delay(180);
+    try {
+      run('shell','uiautomator','dump',dumpPath);
+      xml = run('shell','cat',dumpPath);
+    } catch { continue; }
+    if (xml.includes(`package="${packageName}"`)) break;
+  }
+  assert.ok(xml.includes(`package="${packageName}"`), 'Tuber TV must own the visible window');
+  const nodes = xml.match(/<node\b[^>]*>/g) ?? [];
+  assert.ok(nodes.some(node => node.includes('focused="true"') &&
+    (node.includes(`content-desc="${focused}"`) || node.includes(`text="${focused}"`))),
+  `Expected focused: ${focused}; actual: ${nodes.find(node => node.includes('focused="true"')) ?? 'none'}`);
+  for (const label of visible) assert.ok(xml.includes(`text="${label}"`), `Expected visible: ${label}`);
+}
+const key = name => run('shell','input','keyevent',`KEYCODE_${name}`);
+try {
+  await screen('Open Search','Recommended','From your subscriptions');
+  key('DPAD_DOWN'); await screen('View subscriptions');
+  key('DPAD_LEFT'); await screen('Home');
+  key('DPAD_DOWN'); await screen('Search');
+  key('DPAD_CENTER'); await screen('Back to Home','Search YouTube');
+  key('BACK'); await screen('Search','Recommended');
+  key('DPAD_DOWN'); await screen('Subscriptions');
+  key('DPAD_CENTER'); await screen('Back to Home','Latest uploads');
+  key('BACK'); await screen('Subscriptions','Recommended');
+  key('DPAD_DOWN'); key('DPAD_CENTER'); await screen('Back to Home','Recently watched');
+  key('BACK'); await screen('History');
+  key('DPAD_UP'); key('DPAD_UP'); key('DPAD_UP'); key('DPAD_UP'); await screen('Settings');
+  key('DPAD_CENTER'); await screen('Back to Home','Appearance','Root Cellar');
+  key('BACK'); await screen('Settings','Recommended');
+  key('DPAD_RIGHT'); await screen('Open Search');
+  key('DPAD_CENTER'); await screen('Back to Home','Search YouTube');
+  key('DPAD_CENTER'); await screen('Open Search','Recommended');
+  key('DPAD_DOWN'); key('DPAD_CENTER'); await screen('Back to Home','Latest uploads');
+  key('BACK'); await screen('View subscriptions','From your subscriptions');
+  key('DPAD_LEFT'); await screen('Home');
+  key('DPAD_RIGHT'); await screen('Open Search');
+  console.log('Passed: Android TV launcher, Home shelves, four destinations, D-pad and Back focus restoration.');
+} finally {
+  run('shell','rm','-f',dumpPath);
+}

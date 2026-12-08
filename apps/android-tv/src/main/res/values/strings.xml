@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tuber</string>
+    <string name="home">Home</string>
+    <string name="search">Search</string>
+    <string name="subscriptions">Subscriptions</string>
+    <string name="history">History</string>
+    <string name="settings">Settings</string>
+    <string name="browse">Browse</string>
+    <string name="recommended">Recommended</string>
+    <string name="from_subscriptions">From your subscriptions</string>
+    <string name="open_search">Open Search</string>
+    <string name="view_subscriptions">View subscriptions</string>
+    <string name="no_recommendations">No recommendations to show yet.</string>
+    <string name="no_subscriptions">No subscription videos to show yet.</string>
+    <string name="search_youtube">Search YouTube</string>
+    <string name="search_unavailable">Video search isn’t connected in this build.</string>
+    <string name="latest_uploads">Latest uploads</string>
+    <string name="recently_watched">Recently watched</string>
+    <string name="no_history">No watch history to show yet.</string>
+    <string name="back_home">Back to Home</string>
+    <string name="appearance">Appearance</string>
+    <string name="root_cellar">Root Cellar</string>
+    <string name="account">Account</string>
+    <string name="signed_out">Not signed in</string>
+    <string name="account_unavailable">Account connection isn’t available in this build.</string>
+</resources>
