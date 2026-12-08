@@ -367,6 +367,50 @@ public final class PlaybackTest {
         }
     }
 
+    @Test public void publicDashQualityMenuCanLockEachResolutionAndReturnToAdaptive() throws Exception {
+        var rewrittenIndexes = new java.util.concurrent.atomic.AtomicInteger();
+        var source = OnlineMediaTest.adaptiveFixture(rewrittenIndexes);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> activity.openSource(source, true));
+            await(scenario, player -> player.isPlaying() && player.getCurrentPosition() > 500, "public DASH started");
+            var ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerAction:quality"), .5f, .5f);
+            var menu = awaitWindow(ui, "Auto");
+            assertTrue(menu.findAccessibilityNodeInfosByText("Auto").get(0).isChecked());
+            assertEquals(1, menu.findAccessibilityNodeInfosByText("180p").size());
+            clickFlyoutChoice(menu, "90p");
+            await(scenario, player -> player.isPlaying() && player.getVideoSize().height == 90
+                    && selectedVideoHeights(player).equals(List.of(90))
+                    && player.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_AUDIO), "rendering locked 90p with audio");
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerAction:quality"), .5f, .5f);
+            menu = awaitWindow(ui, "180p");
+            assertTrue(menu.findAccessibilityNodeInfosByText("90p").get(0).isChecked());
+            clickFlyoutChoice(menu, "180p");
+            await(scenario, player -> player.isPlaying() && player.getVideoSize().height == 180
+                    && selectedVideoHeights(player).equals(List.of(180))
+                    && player.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_AUDIO), "rendering locked 180p with audio");
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerAction:quality"), .5f, .5f);
+            clickFlyoutChoice(awaitWindow(ui, "Auto"), "Auto");
+            await(scenario, player -> player.isPlaying() && player.getTrackSelectionParameters().overrides.values().stream()
+                    .noneMatch(override -> override.getType() == C.TRACK_TYPE_VIDEO)
+                    && selectedVideoHeights(player).equals(List.of(90, 180)),
+                    "adaptive video group restored");
+            assertEquals("Playback must use the admitted indexes, not re-read them from the CDN", 0, rewrittenIndexes.get());
+        }
+    }
+
+    private static List<Integer> selectedVideoHeights(Player player) {
+        var heights = new java.util.ArrayList<Integer>();
+        for (var group : player.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int i = 0; i < group.length; i++) {
+                if (group.isTrackSelected(i)) heights.add(group.getTrackFormat(i).height);
+            }
+        }
+        heights.sort(Integer::compareTo);
+        return heights;
+    }
+
     @Test public void playerReadyDetailsCopyWhileCollapsedAndShowRealDecoderAndBufferingTimes() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> activity.openSource(fixture(), false));

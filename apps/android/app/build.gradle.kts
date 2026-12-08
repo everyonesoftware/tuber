@@ -33,7 +33,7 @@ abstract class PreparePlaybackFixture : DefaultTask() {
     @TaskAction fun prepare() {
         files.sync {
             from(fixtures) {
-                include("manifest.mpd", "video.mp4", "audio.mp4")
+                include("manifest.mpd", "video.mp4", "video-90p.mp4", "audio.mp4")
                 filesMatching("manifest.mpd") {
                     filter { line: String -> line.replace("https://fixture.invalid/", "") }
                 }

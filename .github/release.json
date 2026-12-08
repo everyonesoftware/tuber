@@ -17,7 +17,8 @@
         "apps/android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png",
         "apps/windows/YourTube.Playback.NativeValidation/Fixtures/manifest.mpd",
         "apps/windows/YourTube.Playback.NativeValidation/Fixtures/audio.mp4",
-        "apps/windows/YourTube.Playback.NativeValidation/Fixtures/video.mp4"
+        "apps/windows/YourTube.Playback.NativeValidation/Fixtures/video.mp4",
+        "apps/windows/YourTube.Playback.NativeValidation/Fixtures/video-90p.mp4"
       ]
     },
     "android-tv": {

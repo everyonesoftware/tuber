@@ -9,10 +9,14 @@ import androidx.media3.exoplayer.source.MediaSource;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import okhttp3.Authenticator;
@@ -115,9 +119,16 @@ final class PublicVideoSource {
         attempt.discovery.begin(StreamDiscovery.Step.COMPATIBLE_TRACKS);
         Catalog catalog = catalog(id, player, attempt.discovery);
         attempt.discovery.begin(StreamDiscovery.Step.MEDIA_SOURCE);
-        byte[] xml = catalog.manifest().getBytes(StandardCharsets.UTF_8);
-        var manifest = new DashManifestParser().parse(MANIFEST_PATH, new ByteArrayInputStream(xml));
-        var source = new DashMediaSource.Factory(() -> new PublicMediaDataSource(http, attempt, catalog.video(), catalog.audio()))
+        Map<Uri, DashIndexAlignment.VerifiedIndex> indexes;
+        try {
+            indexes = DashIndexAlignment.inspect(catalog, attempt, http);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        }
+        var manifest = new DashManifestParser().parse(MANIFEST_PATH,
+                new ByteArrayInputStream(catalog.manifest(indexes).getBytes(StandardCharsets.UTF_8)));
+        var source = new DashMediaSource.Factory(() -> new PublicMediaDataSource(http, attempt, catalog, indexes, null))
                 .createMediaSource(manifest, MediaItem.fromUri(MANIFEST_PATH));
         // The same bounded player reply supplied both the streams and the optional creator description.
         var details = player.getJSONObject("videoDetails");
@@ -142,7 +153,8 @@ final class PublicVideoSource {
         if (duration <= 0 || duration > 7 * 24 * 3600) throw unavailable();
         var formats = player.getJSONObject("streamingData").getJSONArray("adaptiveFormats");
         if (formats.length() > 128) throw unavailable();
-        Track video = null, audio = null;
+        var videos = new ArrayList<Track>();
+        Track audio = null;
         int videoCount = 0, audioCount = 0;
         for (int index = 0; index < formats.length(); index++) {
             var format = formats.optJSONObject(index);
@@ -154,19 +166,27 @@ final class PublicVideoSource {
             JSONObject audioTrack = format.optJSONObject("audioTrack");
             if (isAudio && audioTrack != null && !audioTrack.optBoolean("audioIsDefault")) continue;
             Track track;
-            try { track = track(format, mime, isVideo); }
+            try { track = track(format, mime, isVideo, index); }
             catch (IOException | JSONException ignored) { continue; }
             if (isVideo) videoCount++; else audioCount++;
-            if (isVideo && (video == null || track.height() > video.height()
-                    || track.height() == video.height() && track.bitrate() > video.bitrate())) video = track;
-            if (isAudio && (audio == null || track.bitrate() > audio.bitrate())) audio = track;
+            if (isVideo) videos.add(track);
+            else if (audio == null || track.bitrate() > audio.bitrate()) audio = track;
         }
         if (discovery != null) discovery.counts(formats.length(), videoCount, audioCount);
-        if (video == null || audio == null || video.url().equals(audio.url())) throw unavailable();
-        return new Catalog(duration, video, audio);
+        if (audio == null) throw unavailable();
+        videos.sort(Comparator.comparingInt(Track::height).thenComparingLong(Track::bitrate).reversed());
+        var urls = new HashSet<HttpUrl>();
+        urls.add(audio.url());
+        var tracks = new LinkedHashMap<Uri, Track>();
+        for (Track video : videos) {
+            if (urls.add(video.url())) tracks.put(resourceUri(video), video);
+        }
+        if (tracks.isEmpty()) throw unavailable();
+        tracks.put(resourceUri(audio), audio);
+        return new Catalog(duration, tracks);
     }
 
-    private static Track track(JSONObject format, String mime, boolean video) throws IOException, JSONException {
+    private static Track track(JSONObject format, String mime, boolean video, int ordinal) throws IOException, JSONException {
         HttpUrl url = HttpUrl.parse(format.getString("url"));
         if (url == null || !url.isHttps() || url.port() != 443 || !url.username().isEmpty()
                 || !url.password().isEmpty() || url.encodedFragment() != null
@@ -186,7 +206,7 @@ final class PublicVideoSource {
                 || bitrate <= 0 || bitrate > 50_000_000 || video && (width <= 0 || width > 1920 || height <= 0 || height > 1080)
                 || init.getLong("start") != 0 || initEnd < 7 || start <= initEnd || end < start
                 || end >= size || end >= INDEX_LIMIT) throw unavailable();
-        return new Track(url, expiry - 60, size, bitrate, width, height,
+        return new Track(url, expiry - 60, size, bitrate, width, height, ordinal,
                 mime.substring(mime.indexOf('"') + 1, mime.length() - 1), initEnd, start, end);
     }
 
@@ -206,26 +226,56 @@ final class PublicVideoSource {
         }
     }
 
-    record Track(HttpUrl url, long expires, long size, long bitrate, int width, int height, String codec,
+    record Track(HttpUrl url, long expires, long size, long bitrate, int width, int height, int ordinal, String codec,
             long initEnd, long indexStart, long indexEnd) {
         @Override public String toString() { return "Public track [redacted]"; }
     }
 
-    record Catalog(long duration, Track video, Track audio) {
-        String manifest() {
-            return "<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"static\" mediaPresentationDuration=\"PT"
-                    + duration + "S\" minBufferTime=\"PT1.5S\"><Period start=\"PT0S\">"
-                    + representation(video, "video") + representation(audio, "audio") + "</Period></MPD>";
+    private static String representationId(Track track) {
+        return track.height() == 0 ? "audio" : "video-" + track.height() + "-" + track.ordinal();
+    }
+
+    private static Uri resourceUri(Track track) {
+        return MANIFEST_PATH.buildUpon().path("/public/" + representationId(track) + ".mp4").build();
+    }
+
+    record Catalog(long duration, Map<Uri, Track> tracks) {
+        Catalog {
+            tracks = Collections.unmodifiableMap(new LinkedHashMap<>(tracks));
         }
 
-        private static String representation(Track track, String kind) {
+        String manifest() {
+            return manifest(Collections.emptyMap());
+        }
+
+        String manifest(Map<Uri, DashIndexAlignment.VerifiedIndex> indexes) {
+            var groups = new LinkedHashMap<Object, StringBuilder>();
+            var audio = new StringBuilder();
+            for (var entry : tracks.entrySet()) {
+                Track track = entry.getValue();
+                Uri resource = entry.getKey();
+                var index = indexes.get(resource);
+                // Unverified or mismatched streams remain selectable, without ever switching into them mid-segment.
+                var group = track.height() == 0 ? audio
+                        : groups.computeIfAbsent(index == null ? resource : index.timeline, ignored -> new StringBuilder());
+                group.append(representation(track, resource));
+            }
+            var video = new StringBuilder();
+            for (var group : groups.values()) video.append("<AdaptationSet mimeType=\"video/mp4\">")
+                    .append(group).append("</AdaptationSet>");
+            return "<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"static\" mediaPresentationDuration=\"PT"
+                    + duration + "S\" minBufferTime=\"PT1.5S\"><Period start=\"PT0S\">" + video
+                    + "<AdaptationSet mimeType=\"audio/mp4\">" + audio + "</AdaptationSet></Period></MPD>";
+        }
+
+        private static String representation(Track track, Uri resource) {
             String dimensions = track.height() == 0 ? "" : String.format(Locale.ROOT,
                     " width=\"%d\" height=\"%d\"", track.width(), track.height());
-            return String.format(Locale.ROOT, "<AdaptationSet mimeType=\"%s/mp4\">"
-                    + "<Representation id=\"%s\" bandwidth=\"%d\" codecs=\"%s\"%s><BaseURL>%s.mp4</BaseURL>"
+            return String.format(Locale.ROOT,
+                    "<Representation id=\"%s\" bandwidth=\"%d\" codecs=\"%s\"%s><BaseURL>%s</BaseURL>"
                     + "<SegmentBase indexRange=\"%d-%d\"><Initialization range=\"0-%d\"/></SegmentBase>"
-                    + "</Representation></AdaptationSet>", kind, kind, track.bitrate(), track.codec(), dimensions,
-                    kind, track.indexStart(), track.indexEnd(), track.initEnd());
+                    + "</Representation>", representationId(track), track.bitrate(), track.codec(), dimensions,
+                    resource, track.indexStart(), track.indexEnd(), track.initEnd());
         }
     }
 

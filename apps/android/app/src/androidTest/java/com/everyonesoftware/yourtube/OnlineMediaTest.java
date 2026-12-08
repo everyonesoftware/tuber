@@ -26,6 +26,60 @@ import org.junit.runner.RunWith;
 public final class OnlineMediaTest {
     private static final String ID = "abcdefghijk";
     private static final String CDN = "https://fixture.googlevideo.com/videoplayback";
+    private static final Uri AUDIO_RESOURCE = Uri.parse("https://tuber.invalid/public/audio.mp4");
+
+    @Test public void keepsAlternateCodecsUntilTheDeviceCanCheckSupport() throws Exception {
+        var reply = player(ID, 4096, 4096);
+        var formats = reply.getJSONObject("streamingData").getJSONArray("adaptiveFormats");
+        addLowerResolution(formats, 4096);
+        formats.put(format("higher-profile", 4096, "video/mp4; codecs=\"avc1.640034\"", 771, 918)
+                .put("width", 160).put("height", 90).put("bitrate", 250000));
+        formats.put(format("foreign", 4096, "video/mp4; codecs=\"avc1.4d400c\"", 771, 918)
+                .put("width", 80).put("height", 45).put("url", "https://foreign.invalid/videoplayback"));
+        var mpd = PublicVideoSource.catalog(ID, reply).manifest();
+        var manifest = new androidx.media3.exoplayer.dash.manifest.DashManifestParser().parse(
+                Uri.parse("https://tuber.invalid/public/manifest.mpd"),
+                new java.io.ByteArrayInputStream(mpd.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var sets = manifest.getPeriod(0).adaptationSets;
+        var video = sets.stream().filter(set -> set.type == androidx.media3.common.C.TRACK_TYPE_VIDEO)
+                .flatMap(set -> set.representations.stream()).collect(java.util.stream.Collectors.toList());
+        assertEquals(3, video.size());
+        assertEquals(180, video.get(0).format.height);
+        assertEquals(2, video.stream().filter(rep -> rep.format.height == 90).count());
+        assertTrue(video.stream().anyMatch(rep -> rep.format.height == 90 && rep.format.bitrate == 125000));
+        assertEquals(3, video.stream().map(rep -> rep.format.id).distinct().count());
+        assertEquals(3, video.stream().map(rep -> rep.baseUrls.get(0).url).distinct().count());
+        assertEquals(1, sets.stream().filter(set -> set.type == androidx.media3.common.C.TRACK_TYPE_AUDIO)
+                .mapToInt(set -> set.representations.size()).sum());
+        assertFalse(mpd.contains("googlevideo.com"));
+    }
+
+    @Test public void onlyAlignedRandomAccessIndexesMakeAnAdaptiveGroup() throws Exception {
+        for (var indexes : IndexFixture.values()) {
+            boolean adaptive = indexes == IndexFixture.ALIGNED;
+            var source = adaptiveFixture(indexes);
+            try (var scenario = androidx.test.core.app.ActivityScenario.launch(MainActivity.class)) {
+                scenario.onActivity(activity -> activity.openSource(source, false));
+                var tracks = new java.util.concurrent.atomic.AtomicReference<androidx.media3.common.Tracks>();
+                for (int i = 0; i < 50 && tracks.get() == null; i++) {
+                    scenario.onActivity(activity -> {
+                        androidx.media3.ui.PlayerView view = activity.findViewById(R.id.player);
+                        var player = view.getPlayer();
+                        if (player != null && player.getPlaybackState() == androidx.media3.common.Player.STATE_READY) {
+                            tracks.set(player.getCurrentTracks());
+                        }
+                    });
+                    if (tracks.get() == null) android.os.SystemClock.sleep(100);
+                }
+                assertNotNull("Fixture did not reach Ready", tracks.get());
+                var video = tracks.get().getGroups().stream().filter(group ->
+                        group.getType() == androidx.media3.common.C.TRACK_TYPE_VIDEO).collect(java.util.stream.Collectors.toList());
+                assertEquals(indexes.name(), adaptive ? 1 : 2, video.size());
+                assertEquals(2, video.stream().mapToInt(group -> group.length).sum());
+                assertEquals(adaptive, video.stream().anyMatch(androidx.media3.common.Tracks.Group::isAdaptiveSupported));
+            }
+        }
+    }
 
     @Test public void bindsCatalogToVideoAndUsesOnlySafeIndexedTracks() throws Exception {
         var player = player(ID, 4096, 4096);
@@ -42,6 +96,25 @@ public final class OnlineMediaTest {
         assertTrue(result.contains("774-921"));
         assertFalse(result.contains("googlevideo.com"));
         assertFalse(result.contains("expire"));
+    }
+
+    @Test public void sidxAdmissionRejectsInvalidBoxSizesAndReferences() throws Exception {
+        var assets = InstrumentationRegistry.getInstrumentation().getContext().getAssets();
+        byte[] video;
+        try (var stream = assets.open("video-90p.mp4")) {
+            video = androidx.media3.common.util.Util.toByteArray(stream);
+        }
+        var index = Arrays.copyOfRange(video, 771, 919);
+        for (int ref = 0; ref < 9; ref++) index[40 + ref * 12 + 8] = (byte) 0x90;
+        assertNotNull(DashSegmentIndex.parse(index, 918, video.length));
+        assertNull(DashSegmentIndex.parse(Arrays.copyOf(index, 147), 918, video.length));
+        assertNull(DashSegmentIndex.parse(index, 918, 920));
+        for (int offset : new int[]{0, 8, 16, 36, 40, 44, 48}) {
+            var invalid = index.clone();
+            int value = switch (offset) { case 0 -> Integer.MAX_VALUE; case 8, 36 -> -1; default -> 0; };
+            java.nio.ByteBuffer.wrap(invalid).putInt(offset, value);
+            assertNull("Invalid SIDX field at " + offset, DashSegmentIndex.parse(invalid, 918, video.length));
+        }
     }
 
     @Test public void publishesChaptersOnlyFromTheResolvedPlayersOwnDescription() throws Exception {
@@ -110,20 +183,21 @@ public final class OnlineMediaTest {
             };
         }).build();
         var attempt = new PublicVideoSource.Attempt();
-        var data = new PublicMediaDataSource(http, attempt, catalog.video(), catalog.audio());
+        var data = new PublicMediaDataSource(http, attempt, catalog);
         assertThrows(IOException.class, () -> data.open(spec(Uri.parse(url("audio")), 100, 4)));
-        assertThrows(IOException.class, () -> data.open(spec(PublicMediaDataSource.AUDIO, 4095, 4)));
+        assertThrows(IOException.class, () -> data.open(spec(Uri.parse("https://tuber.invalid/public/video-90.mp4"), 100, 4)));
+        assertThrows(IOException.class, () -> data.open(spec(AUDIO_RESOURCE, 4095, 4)));
         assertEquals(0, requests.get());
         byte[] result = new byte[4];
         for (int i = 0; i < 6; i++) {
             mode.set(i);
-            assertEquals(4, data.open(spec(PublicMediaDataSource.AUDIO, 100, 4)));
+            assertEquals(4, data.open(spec(AUDIO_RESOURCE, 100, 4)));
             if (i == 0) assertEquals(4, data.read(result, 0, 4));
             else assertThrows(IOException.class, () -> data.read(result, 0, 4));
             data.close();
         }
         attempt.cancel();
-        assertThrows(IOException.class, () -> data.open(spec(PublicMediaDataSource.AUDIO, 100, 4)));
+        assertThrows(IOException.class, () -> data.open(spec(AUDIO_RESOURCE, 100, 4)));
         assertEquals(6, requests.get());
     }
 
@@ -159,9 +233,9 @@ public final class OnlineMediaTest {
             now.set(index == 2 ? 150 : 170);
             return response(chain.request(), 200, new byte[4]).build();
         }).build();
-        var data = new PublicMediaDataSource(http, attempt, catalog.video(), catalog.audio());
+        var data = new PublicMediaDataSource(http, attempt, catalog);
         byte[] bytes = new byte[4];
-        var audio = spec(PublicMediaDataSource.AUDIO, 100, 4);
+        var audio = spec(AUDIO_RESOURCE, 100, 4);
         data.open(audio);
         var failure = assertThrows(PublicMediaDataSource.RangeException.class, () -> data.read(bytes, 0, 4));
         assertEquals(PlayerReadyTiming.FailureKind.BODY_IO, failure.kind);
@@ -183,7 +257,7 @@ public final class OnlineMediaTest {
         assertEquals(1, retried.retries());
         assertEquals(10, retried.retryWait());
         timing.ready();
-        data.open(spec(PublicMediaDataSource.VIDEO, 100, 4));
+        data.open(spec(Uri.parse("https://tuber.invalid/public/video-180-0.mp4"), 100, 4));
         assertEquals(4, data.read(bytes, 0, 4));
         data.close();
         assertEquals(-1, timing.snapshot().video().firstByte());
@@ -240,21 +314,73 @@ public final class OnlineMediaTest {
     }
 
     static MediaSource fixture(String id, PublicVideoSource.Attempt attempt) throws Exception {
+        return fixture(id, attempt, null);
+    }
+
+    private enum IndexFixture { ALIGNED, MISALIGNED, NOT_RANDOM_ACCESS }
+
+    static MediaSource adaptiveFixture(AtomicInteger rewrittenIndexes) throws Exception {
+        return fixture(ID, new PublicVideoSource.Attempt(), IndexFixture.ALIGNED, rewrittenIndexes);
+    }
+
+    private static MediaSource adaptiveFixture(IndexFixture indexes) throws Exception {
+        return fixture(ID, new PublicVideoSource.Attempt(), indexes);
+    }
+
+    private static MediaSource fixture(String id, PublicVideoSource.Attempt attempt, IndexFixture indexes) throws Exception {
+        return fixture(id, attempt, indexes, null);
+    }
+
+    private static MediaSource fixture(String id, PublicVideoSource.Attempt attempt, IndexFixture indexes,
+            AtomicInteger rewrittenIndexes) throws Exception {
         var assets = InstrumentationRegistry.getInstrumentation().getContext().getAssets();
         byte[] video, audio;
         try (var stream = assets.open("video.mp4")) { video = androidx.media3.common.util.Util.toByteArray(stream); }
         try (var stream = assets.open("audio.mp4")) { audio = androidx.media3.common.util.Util.toByteArray(stream); }
+        byte[] lower;
+        if (indexes != null) {
+            try (var stream = assets.open("video-90p.mp4")) { lower = androidx.media3.common.util.Util.toByteArray(stream); }
+            // Both fixtures have closed GOPs. Mark their nine independent segment starts explicitly as SAP type 1.
+            for (int ref = 0; ref < 9; ref++) {
+                video[774 + 40 + ref * 12 + 8] = (byte) 0x90;
+                lower[771 + 40 + ref * 12 + 8] = (byte) 0x90;
+            }
+            if (indexes == IndexFixture.MISALIGNED) lower[771 + 40 + 7]++;
+            if (indexes == IndexFixture.NOT_RANDOM_ACCESS) lower[771 + 40 + 8] = 0;
+        } else lower = null;
+        var videoProbes = new AtomicInteger();
+        var lowerProbes = new AtomicInteger();
         var http = new OkHttpClient.Builder().addInterceptor(chain -> {
             var request = chain.request();
             assertEquals("fixture.googlevideo.com", request.url().host());
             assertNull(request.header("Range"));
-            var bytes = "audio".equals(request.url().queryParameter("track")) ? audio : video;
+            var bytes = switch (request.url().queryParameter("track")) {
+                case "audio" -> audio;
+                case "video" -> video;
+                case "video-90p" -> lower;
+                default -> throw new AssertionError("Unexpected fixture track");
+            };
+            assertNotNull(bytes);
             String[] range = request.url().queryParameter("range").split("-");
             int start = Integer.parseInt(range[0]), end = Integer.parseInt(range[1]);
             assertTrue(start >= 0 && end < bytes.length && start <= end);
-            return response(request, 200, Arrays.copyOfRange(bytes, start, end + 1)).build();
+            var body = Arrays.copyOfRange(bytes, start, end + 1);
+            if (rewrittenIndexes != null && bytes != audio) {
+                int indexStart = bytes == video ? 774 : 771;
+                int durationByte = indexStart + 47;
+                var probes = bytes == video ? videoProbes : lowerProbes;
+                if (start <= durationByte && end >= durationByte
+                        && !(start == indexStart && end == indexStart + 147 && probes.getAndIncrement() == 0)) {
+                    // Same byte ranges, but a different valid timeline if the native player re-requests the index.
+                    body[durationByte - start]++;
+                    rewrittenIndexes.incrementAndGet();
+                }
+            }
+            return response(request, 200, body).build();
         }).build();
-        return PublicVideoSource.assemble(id, player(id, video.length, audio.length), attempt, http);
+        var reply = player(id, video.length, audio.length);
+        if (indexes != null) addLowerResolution(reply.getJSONObject("streamingData").getJSONArray("adaptiveFormats"), lower.length);
+        return PublicVideoSource.assemble(id, reply, attempt, http);
     }
 
     static MediaSource rejectedRangeFixture(String id, PublicVideoSource.Attempt attempt) throws Exception {
@@ -314,6 +440,11 @@ public final class OnlineMediaTest {
         return new JSONObject().put("url", url(name)).put("contentLength", size).put("bitrate", 210000)
                 .put("mimeType", mime).put("initRange", new JSONObject().put("start", "0").put("end", start - 1))
                 .put("indexRange", new JSONObject().put("start", start).put("end", end));
+    }
+
+    private static void addLowerResolution(JSONArray formats, int size) throws JSONException {
+        formats.put(format("video-90p", size, "video/mp4; codecs=\"avc1.4d400c\"", 771, 918)
+                .put("width", 160).put("height", 90).put("bitrate", 125000));
     }
 
     private static String url(String track) { return CDN + "?expire=4102444800&track=" + track; }

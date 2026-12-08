@@ -28,6 +28,13 @@ test('Tuber opts into full Git commit-count release versions', () => {
   assert.equal(config.versionOffset ?? 0, 0);
 });
 
+test('alternate DASH fixture changes select the Android phone validation lane', () => {
+  const config = JSON.parse(read('.github/release.json'));
+  const path = 'apps/windows/YourTube.Playback.NativeValidation/Fixtures/video-90p.mp4';
+  assert.ok(config.platforms.android.inputs.includes(path));
+  assert.ok(!config.platforms['android-tv'].inputs.includes(path));
+});
+
 test('Android TV has its own release input lane and notes label', () => {
  const config = JSON.parse(read('.github/release.json'));
  const tv = config.platforms['android-tv'];

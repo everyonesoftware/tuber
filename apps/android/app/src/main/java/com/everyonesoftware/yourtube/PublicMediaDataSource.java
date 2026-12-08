@@ -13,30 +13,33 @@ import java.io.InterruptedIOException;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
+import java.util.Collections;
+import java.util.Map;
 import javax.net.ssl.SSLException;
 import okhttp3.Call;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
-/** Serves only exact byte intervals of the two tracks owned by this in-memory source. */
+/** Serves only exact byte intervals of tracks owned by this in-memory source. */
 @UnstableApi
 final class PublicMediaDataSource extends BaseDataSource {
-    static final Uri VIDEO = Uri.parse("https://tuber.invalid/public/video.mp4");
-    static final Uri AUDIO = Uri.parse("https://tuber.invalid/public/audio.mp4");
     private static final int CHUNK = 512 * 1024;
     private final OkHttpClient http;
     private final PublicVideoSource.Attempt attempt;
-    private final PublicVideoSource.Track video;
-    private final PublicVideoSource.Track audio;
+    private final PublicVideoSource.Catalog catalog;
+    private final Map<Uri, DashIndexAlignment.VerifiedIndex> verifiedIndexes;
+    private final PlayerReadyTiming timing;
+    private final DashIndexAlignment.ProbeCalls probeCalls;
     private PublicVideoSource.Track track;
+    private DashIndexAlignment.VerifiedIndex verifiedIndex;
     private Uri uri;
     private long position;
     private long remaining;
     private byte[] buffer;
     private int offset;
     // Only a new dispatch of the same failed range on this loader instance is observable.
-    private PlayerReadyTiming.Track failedTrack;
+    private Uri failedResource;
     private long failedPosition, failedAt = -1;
     private int failedCount;
 
@@ -55,24 +58,33 @@ final class PublicMediaDataSource extends BaseDataSource {
     }
 
     PublicMediaDataSource(OkHttpClient http, PublicVideoSource.Attempt attempt,
-            PublicVideoSource.Track video, PublicVideoSource.Track audio) {
+            PublicVideoSource.Catalog catalog) {
+        this(http, attempt, catalog, Collections.emptyMap(), null);
+    }
+
+    PublicMediaDataSource(OkHttpClient http, PublicVideoSource.Attempt attempt,
+            PublicVideoSource.Catalog catalog, Map<Uri, DashIndexAlignment.VerifiedIndex> verifiedIndexes,
+            DashIndexAlignment.ProbeCalls probeCalls) {
         super(true);
         this.http = http;
         this.attempt = attempt;
-        this.video = video;
-        this.audio = audio;
+        this.catalog = catalog;
+        this.verifiedIndexes = verifiedIndexes;
+        this.probeCalls = probeCalls;
+        this.timing = probeCalls == null ? attempt.readyTiming : null;
     }
 
     @Override public long open(DataSpec spec) throws IOException {
         if (attempt.cancelled() || spec.httpMethod != DataSpec.HTTP_METHOD_GET || spec.httpBody != null
                 || !spec.httpRequestHeaders.isEmpty()) throw PublicVideoSource.unavailable();
-        var owned = AUDIO.equals(spec.uri) ? audio : VIDEO.equals(spec.uri) ? video : null;
+        var owned = catalog.tracks().get(spec.uri);
         if (owned == null || spec.position < 0 || spec.position > owned.size()) throw PublicVideoSource.unavailable();
         long available = owned.size() - spec.position;
         if (spec.length != C.LENGTH_UNSET && (spec.length <= 0 || spec.length > available))
             throw PublicVideoSource.unavailable();
         transferInitializing(spec);
         track = owned;
+        verifiedIndex = verifiedIndexes.get(spec.uri);
         position = spec.position;
         remaining = spec.length == C.LENGTH_UNSET ? available : spec.length;
         uri = spec.uri;
@@ -84,8 +96,18 @@ final class PublicMediaDataSource extends BaseDataSource {
         if (length == 0) return 0;
         if (attempt.cancelled() || track == null) throw PublicVideoSource.unavailable();
         if (remaining == 0) return C.RESULT_END_OF_INPUT;
+        if (verifiedIndex != null && position >= verifiedIndex.start && position <= verifiedIndex.end) {
+            // Media3 can merge initialization and index reads. Always supply the exact admitted index,
+            // without downloading it a second time or counting in-memory bytes toward bandwidth.
+            int count = verifiedIndex.read(position, target, start, (int) Math.min(remaining, length));
+            position += count;
+            remaining -= count;
+            return count;
+        }
         if (buffer == null || offset == buffer.length) {
-            buffer = fetch((int) Math.min(remaining, CHUNK));
+            long available = verifiedIndex != null && position < verifiedIndex.start
+                    ? Math.min(remaining, verifiedIndex.start - position) : remaining;
+            buffer = fetch((int) Math.min(available, CHUNK));
             offset = 0;
         }
         int count = Math.min(length, buffer.length - offset);
@@ -98,8 +120,7 @@ final class PublicMediaDataSource extends BaseDataSource {
     }
 
     private byte[] fetch(int count) throws IOException {
-        var timing = attempt.readyTiming;
-        var type = AUDIO.equals(uri) ? PlayerReadyTiming.Track.AUDIO : PlayerReadyTiming.Track.VIDEO;
+        var type = track.height() == 0 ? PlayerReadyTiming.Track.AUDIO : PlayerReadyTiming.Track.VIDEO;
         if (track.expires() <= System.currentTimeMillis() / 1000) {
             throw new RangeException(type, EXPIRED, 0);
         }
@@ -107,13 +128,13 @@ final class PublicMediaDataSource extends BaseDataSource {
         var url = track.url().newBuilder().addQueryParameter("range", range).build();
         Call call = http.newCall(new Request.Builder().url(url).header("Accept-Encoding", "identity").build());
         attempt.enter(call);
-        long previousFailure = failedTrack == type && failedPosition == position && failedCount == count ? failedAt : -1;
+        long previousFailure = uri.equals(failedResource) && failedPosition == position && failedCount == count ? failedAt : -1;
         failedAt = -1;
         boolean observeFirstByte = timing != null && timing.dispatched(type, previousFailure);
         int status = 0;
         PlayerReadyTiming.FailureKind rejection = null;
         // Refuse redirects, including redirects to another CDN node: no alternate target is owned.
-        try (Response response = call.execute()) {
+        try (Response response = execute(call)) {
             status = response.code();
             var body = response.body();
             String contentRange = response.header("Content-Range");
@@ -149,14 +170,20 @@ final class PublicMediaDataSource extends BaseDataSource {
             if (attempt.cancelled()) throw PublicVideoSource.unavailable();
             if (timing != null) {
                 failedAt = timing.failureTime();
-                failedTrack = type;
+                failedResource = uri;
                 failedPosition = position;
                 failedCount = count;
             }
             throw new RangeException(type, rejection == null ? classify(error, status != 0) : rejection, status);
         } finally {
+            if (probeCalls != null) probeCalls.leave(call);
             attempt.leave(call);
         }
+    }
+
+    private Response execute(Call call) throws IOException {
+        if (probeCalls != null) probeCalls.enter(call);
+        return call.execute();
     }
 
     private static PlayerReadyTiming.FailureKind classify(IOException error, boolean readingBody) {
@@ -173,6 +200,7 @@ final class PublicMediaDataSource extends BaseDataSource {
     @Override public void close() {
         buffer = null;
         track = null;
+        verifiedIndex = null;
         if (uri != null) {
             uri = null;
             transferEnded();
