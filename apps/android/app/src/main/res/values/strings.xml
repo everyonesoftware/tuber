@@ -101,7 +101,6 @@
     <string name="auth_history_refresh">Refresh History</string>
     <string name="auth_history_refreshing">Refreshing History…</string>
     <string name="auth_history_refresh_failed">Couldn’t refresh History.</string>
-    <string name="auth_history_older">Load older videos</string>
     <string name="auth_history_older_wait">Loading older videos…</string>
     <string name="auth_history_older_failed">Couldn’t load older videos.</string>
     <string name="auth_history_older_retry">Retry loading older videos</string>

@@ -1467,44 +1467,51 @@ public final class SignInFlowTest {
         });
     }
 
-    @Test public void olderHistoryCanBeRetriedAndRefreshReplacesLoadedPages() throws Exception {
+    @Test public void scrollingHistoryLoadsOlderVideosAndFailedPagesRequireExplicitRetry() throws Exception {
         Fake provider = new Fake(false);
         provider.pageHistory = true;
+        provider.tallHistory = true;
         withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
-                await(scenario, "Load older videos");
-                search(scenario, "studio");
+                waitFor(scenario, activity -> activity.findViewById(R.id.account_scroll).canScrollVertically(1),
+                        "scrollable History feed");
+                scenario.onActivity(activity -> assertNull("History must not offer a manual paging button before failure",
+                        activity.findViewById(R.id.account_content).findViewWithTag("historyMore")));
+                search(scenario, "no such video");
+                await(scenario, "No matches in loaded History.");
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertEquals(0, provider.olderReads.get());
+                search(scenario, "");
                 pullToRefresh(scenario);
                 await(scenario, "Couldn’t refresh History.");
                 await(scenario, "Another video");
                 scenario.onActivity(activity -> assertFalse(visible(activity.findViewById(R.id.account_content), "Refresh")));
                 assertEquals(0, provider.olderReads.get());
-                tap(scenario, "historyMore");
+                scenario.onActivity(activity -> activity.findViewById(R.id.account_scroll).scrollTo(0, Integer.MAX_VALUE));
                 await(scenario, "Couldn’t load older videos.");
                 await(scenario, "Another video");
                 assertNotNull(store.load());
+                scenario.onActivity(activity -> {
+                    View scroll = activity.findViewById(R.id.account_scroll);
+                    scroll.scrollTo(0, 0);
+                    scroll.scrollTo(0, Integer.MAX_VALUE);
+                });
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertEquals(1, provider.olderReads.get());
                 tap(scenario, "historyMore");
                 await(scenario, "Older studio video");
                 await(scenario, "Another video");
                 assertEquals(2, provider.olderReads.get());
                 scenario.onActivity(activity -> assertNull(activity.findViewById(android.R.id.content).findViewWithTag("historyMore")));
+                search(scenario, "studio");
                 pullToRefresh(scenario);
                 await(scenario, "Couldn’t refresh History.");
                 await(scenario, "Older studio video");
                 assertNotNull(store.load());
-                scenario.onActivity(activity -> {
-                    View scroll = activity.findViewById(R.id.account_scroll);
-                    var node = scroll.createAccessibilityNodeInfo();
-                    try {
-                        var action = node.getActionList().stream()
-                                .filter(entry -> "Refresh History".equals(String.valueOf(entry.getLabel())))
-                                .findFirst().orElseThrow(() -> new AssertionError("Missing Refresh History accessibility action"));
-                        assertTrue(scroll.performAccessibilityAction(action.getId(), null));
-                    } finally { node.recycle(); }
-                });
+                refreshHistoryWithAccessibilityAction(scenario);
                 await(scenario, "Couldn’t refresh History.");
                 await(scenario, "Older studio video");
                 assertNotNull(store.load());
@@ -1522,6 +1529,56 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void shortHistoryContinuesThroughAnEmptyPage() throws Exception {
+        Fake provider = new Fake(false);
+        provider.pageHistory = true;
+        provider.shortHistory = true;
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:History");
+                await(scenario, "Older studio video");
+                await(scenario, "Brand history");
+                assertEquals(2, provider.olderReads.get());
+            }
+        });
+    }
+
+    @Test public void failedHistoryRefreshDoesNotRetryAFailedOlderPage() throws Exception {
+        Fake provider = new Fake(false);
+        provider.pageHistory = true;
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:History");
+                await(scenario, "Couldn’t load older videos.");
+                refreshHistoryWithAccessibilityAction(scenario);
+                waitFor(scenario, activity -> provider.olderReads.get() > 1
+                        || visible(activity.findViewById(R.id.account_content), "Retry loading older videos"),
+                        "History refresh to finish");
+                assertEquals("A failed refresh must not retry the continuation", 1, provider.olderReads.get());
+                await(scenario, "Couldn’t refresh History.");
+                await(scenario, "Brand history");
+                tap(scenario, "historyMore");
+                await(scenario, "Older studio video");
+                assertEquals(2, provider.olderReads.get());
+            }
+        });
+    }
+
+    private static void refreshHistoryWithAccessibilityAction(ActivityScenario<MainActivity> scenario) {
+        scenario.onActivity(activity -> {
+            View scroll = activity.findViewById(R.id.account_scroll);
+            var node = scroll.createAccessibilityNodeInfo();
+            try {
+                var action = node.getActionList().stream()
+                        .filter(entry -> "Refresh History".equals(String.valueOf(entry.getLabel())))
+                        .findFirst().orElseThrow(() -> new AssertionError("Missing Refresh History accessibility action"));
+                assertTrue(scroll.performAccessibilityAction(action.getId(), null));
+            } finally { node.recycle(); }
+        });
+    }
+
     @Test public void changingIdentityIgnoresACompletedOlderPageFromThePreviousIdentity() throws Exception {
         Fake provider = new Fake(false);
         provider.pageHistory = true;
@@ -1531,7 +1588,6 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
-                tap(scenario, "historyMore");
                 assertTrue(provider.started.await(5, TimeUnit.SECONDS));
                 tap(scenario, "settings");
                 tap(scenario, "switch");
@@ -1646,6 +1702,8 @@ public final class SignInFlowTest {
         boolean holdHomeRenewal;
         boolean expireHome;
         boolean pageHistory;
+        boolean tallHistory;
+        boolean shortHistory;
         boolean extraVideos;
         boolean holdOlder;
         final CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1), returning = new CountDownLatch(1);
@@ -1735,19 +1793,20 @@ public final class SignInFlowTest {
         }
         @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure {
             if (cursor != null) {
-                assertEquals("page-fixture", cursor);
+                int reads = olderReads.incrementAndGet();
+                assertEquals(shortHistory && reads > 1 ? "history-next" : "page-fixture", cursor);
                 assertEquals("history-pane", target);
                 assertEquals("brand-page", identity.pageId());
-                int reads = olderReads.incrementAndGet();
+                if (shortHistory && reads == 1) return new HistoryPage(List.of(), "history-next", target);
                 if (holdOlder) {
                     started.countDown();
                     while (release.getCount() > 0) {
                         try { if (release.await(5, TimeUnit.SECONDS)) break; }
                         catch (InterruptedException ignored) { /* Deliberately return even after cancellation. */ }
                     }
-                } else if (reads == 1) throw new Failure(Problem.NETWORK);
+                } else if (!shortHistory && reads == 1) throw new Failure(Problem.NETWORK);
                 return new HistoryPage(java.util.Arrays.asList(new Video("abcdefghijk", "Duplicate", "Studio", 90),
-                        new Video("lmnopqrstuv", "Older studio video", "Studio", 37)), "page-fixture");
+                        new Video("lmnopqrstuv", "Older studio video", "Studio", 37)), cursor);
             }
             int reads = historyReads.incrementAndGet();
             historyIdentity = identity.pageId();
@@ -1760,8 +1819,14 @@ public final class SignInFlowTest {
                 for (int i = 1; i < 6; i++) videos.add(new Video("abcdefghij" + i, "Video " + i, "Channel", null));
                 return new HistoryPage(videos, null, null);
             }
-            return new HistoryPage(java.util.Arrays.asList(new Video("01234567890", identity.pageId() == null ? "Owner history" : "Brand history", "Channel", 62),
-                    new Video("abcdefghijk", pageHistory && reads > 2 ? "New studio video" : "Another video", "Studio", 13)),
+            var videos = new java.util.ArrayList<>(java.util.Arrays.asList(
+                    new Video("01234567890", identity.pageId() == null ? "Owner history" : "Brand history", "Channel", 62),
+                    new Video("abcdefghijk", pageHistory && reads > 2 ? "New studio video" : "Another video", "Studio", 13)));
+            if (tallHistory) {
+                for (int i = 0; i < 20; i++) videos.add(new Video(String.format(java.util.Locale.ROOT, "history%04d", i),
+                        "Fixture History video " + i, "Studio", null));
+            }
+            return new HistoryPage(videos,
                     pageHistory && identity.pageId() != null ? "page-fixture" : null,
                     pageHistory && identity.pageId() != null ? "history-pane" : null);
         }

@@ -256,7 +256,6 @@ public final class SignInModel extends ViewModel {
     private void requestHistory(HistoryOperation operation) {
         historyOperation = operation;
         historyStatus = 0;
-        historyAppendFailed = false;
         loading = true;
         var cursor = operation == HistoryOperation.OLDER ? history.next() : null;
         var identity = selected;
@@ -359,6 +358,7 @@ public final class SignInModel extends ViewModel {
             }
             loading = false;
             history.accept(cursor, result);
+            historyAppendFailed = false;
             show(Screen.HISTORY);
         });
     }
@@ -512,8 +512,10 @@ public final class SignInModel extends ViewModel {
             loading = false;
             pending = null;
             finishOnClose = false;
-            historyAppendFailed = historyOperation == HistoryOperation.OLDER;
-            historyStatus = text == R.string.auth_storage_error ? text : historyAppendFailed
+            boolean appendFailed = historyOperation == HistoryOperation.OLDER;
+            // A failed refresh keeps the old cursor, including its explicit retry requirement.
+            historyAppendFailed |= appendFailed;
+            historyStatus = text == R.string.auth_storage_error ? text : appendFailed
                     ? R.string.auth_history_older_failed : R.string.auth_history_refresh_failed;
             show(Screen.HISTORY);
             return;

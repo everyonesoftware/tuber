@@ -47,8 +47,8 @@ final class SignInScreen {
     private final NestedScrollView scroll;
     private final SwipeRefreshLayout refresh;
     private final View settings;
-    private final Runnable checkHomeBottom = this::loadHomeAtBottom;
-    private View homePagingAnchor;
+    private final Runnable checkFeedBottom = this::loadAtBottom;
+    private View pagingAnchor;
     private int refreshAction = View.NO_ID;
     private int refreshActionLabel;
     private final LinearLayout content;
@@ -82,31 +82,41 @@ final class SignInScreen {
         this.theme = theme;
         this.publicationDates = publicationDates;
         thumbnails = new VideoThumbnails(scroll);
-        homeSearch = new HomeSearchPanel(activity, theme, publicationDates, playVideo, this::scheduleHomeBottomCheck);
+        homeSearch = new HomeSearchPanel(activity, theme, publicationDates, playVideo, this::scheduleBottomCheck);
         theme.bind(refresh, p -> {
             refresh.setProgressBackgroundColorSchemeColor(p.surface);
             refresh.setColorSchemeColors(p.accent);
         });
         refresh.setOnRefreshListener(this::requestRefresh);
         scroll.setOnScrollChangeListener((NestedScrollView view, int x, int y, int oldX, int oldY) -> {
-            if (homePagingAnchor != null && y > oldY && !view.canScrollVertically(1)) scheduleHomeBottomCheck();
+            if (pagingAnchor != null && y > oldY && !view.canScrollVertically(1)) scheduleBottomCheck();
         });
         scroll.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-            if (homePagingAnchor != null) scheduleHomeBottomCheck();
+            scheduleBottomCheck();
         });
     }
 
-    private void scheduleHomeBottomCheck() {
+    private void scheduleBottomCheck() {
+        if (pagingAnchor == null) return;
         // Paging redraws the feed, so wait until the scroll/layout callback has returned.
-        scroll.removeCallbacks(checkHomeBottom);
-        scroll.post(checkHomeBottom);
+        scroll.removeCallbacks(checkFeedBottom);
+        scroll.post(checkFeedBottom);
     }
 
-    private void loadHomeAtBottom() {
-        if (homePagingAnchor != null && homePagingAnchor.isLaidOut() && !scroll.isLayoutRequested() && scroll.isShown()
-                && scroll.getWindowVisibility() == View.VISIBLE && !settings.isShown()
-                && canRefreshHome() && !model.homeFailed && !scroll.canScrollVertically(1)) {
+    private void watchFeedBottom() {
+        // A short feed or an empty continuation can lay out without scrolling.
+        pagingAnchor = content.getChildAt(content.getChildCount() - 1);
+        pagingAnchor.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> scheduleBottomCheck());
+    }
+
+    private void loadAtBottom() {
+        if (pagingAnchor == null || !pagingAnchor.isLaidOut() || scroll.isLayoutRequested() || !scroll.isShown()
+                || scroll.getWindowVisibility() != View.VISIBLE || settings.isShown() || scroll.canScrollVertically(1)) return;
+        if (canRefreshHome() && !model.homeFailed) {
             model.moreHome();
+        } else if (canRefreshHistory() && !model.historyAppendFailed
+                && model.historyQuery.trim().isEmpty()) {
+            model.loadOlderHistory();
         }
     }
 
@@ -116,11 +126,15 @@ final class SignInScreen {
                 && (model.homeLoaded || model.homeFailed);
     }
 
+    private boolean canRefreshHistory() {
+        return renderedPage == PhoneTabs.Page.History && renderedFeed != null && renderedFeed == model.selected
+                && model.screen == SignInModel.Screen.HISTORY && !model.loading && !model.homeLoading
+                && model.history.videos() != null;
+    }
+
     private int refreshLabel() {
         if (canRefreshHome()) return R.string.home_refresh;
-        if (renderedPage == PhoneTabs.Page.History && renderedFeed != null && renderedFeed == model.selected
-                && model.screen == SignInModel.Screen.HISTORY && !model.loading && !model.homeLoading
-                && model.history.videos() != null) return R.string.auth_history_refresh;
+        if (canRefreshHistory()) return R.string.auth_history_refresh;
         return 0;
     }
 
@@ -153,14 +167,18 @@ final class SignInScreen {
     void setFeedVisible(boolean visible) {
         homeSearch.setVisible(visible);
         thumbnails.setActive(visible);
-        if (visible && homePagingAnchor != null) scheduleHomeBottomCheck();
+        if (visible) scheduleBottomCheck();
     }
 
     boolean closeHomeSearch() { return homeSearch.active() && homeSearch.close(true); }
 
     boolean isEditingHomeSearch() { return homeSearch.fieldFocused(); }
 
-    void dispose() { homeSearch.close(false); }
+    void dispose() {
+        pagingAnchor = null;
+        scroll.removeCallbacks(checkFeedBottom);
+        homeSearch.close(false);
+    }
 
     View miniCard(YouTubeAuth.Video video) {
         return new BrowseVideoCard(context, theme, thumbnails, publicationDates, video, true, true);
@@ -194,8 +212,8 @@ final class SignInScreen {
     }
 
     void render(PhoneTabs.Page page) {
-        scroll.removeCallbacks(checkHomeBottom);
-        homePagingAnchor = null;
+        scroll.removeCallbacks(checkFeedBottom);
+        pagingAnchor = null;
         var horizontalOffsets = new IdentityHashMap<YouTubeAuth.HomeShelf, Integer>();
         if (page == PhoneTabs.Page.Home && page == renderedPage && renderedFeed == model.selected) {
             homeRows.forEach((shelf, row) -> horizontalOffsets.put(shelf, row.savedScrollX()));
@@ -296,14 +314,17 @@ final class SignInScreen {
                 if (model.loading && model.historyOperation == SignInModel.HistoryOperation.REFRESH && !refresh.isRefreshing()) {
                     progress(R.string.auth_history_refreshing);
                 }
-                if (!model.historyAppendFailed) historyStatus();
+                boolean statusAtBottom = model.historyOperation == SignInModel.HistoryOperation.OLDER;
+                if (!statusAtBottom) historyStatus();
                 if (results == null) body(R.string.auth_history_empty);
                 else content.addView(results, params(0));
-                if (model.historyAppendFailed) historyStatus();
-                if (model.loading && model.historyOperation == SignInModel.HistoryOperation.OLDER) progress(R.string.auth_history_older_wait);
-                else if (!model.loading && model.history.next() != null) {
-                    inlineAction("historyMore", model.historyAppendFailed ? R.string.auth_history_older_retry : R.string.auth_history_older,
-                            model::loadOlderHistory);
+                if (statusAtBottom) historyStatus();
+                if (model.loading && model.historyOperation == SignInModel.HistoryOperation.OLDER) {
+                    progress(R.string.auth_history_older_wait);
+                } else if (!model.loading && model.history.next() != null) {
+                    if (model.historyAppendFailed) {
+                        inlineAction("historyMore", R.string.auth_history_older_retry, model::loadOlderHistory);
+                    } else watchFeedBottom();
                 }
                 if (model.history.limited()) body(R.string.auth_history_limit);
                 setHistoryActionsEnabled();
@@ -331,6 +352,7 @@ final class SignInScreen {
     void updateHistoryControls() {
         updateRefresh();
         setHistoryActionsEnabled();
+        scheduleBottomCheck();
     }
 
     private void setHistoryActionsEnabled() {
@@ -371,10 +393,7 @@ final class SignInScreen {
         } else if (model.homeNext != null && model.homeFailed) {
             inlineAction("homeMore", R.string.home_more_rows_retry, model::moreHome);
         } else if (model.homeNext != null) {
-            // Short feeds and empty continuation pages may not produce any scroll events.
-            homePagingAnchor = content.getChildAt(content.getChildCount() - 1);
-            homePagingAnchor.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
-                    scheduleHomeBottomCheck());
+            watchFeedBottom();
         }
     }
 
