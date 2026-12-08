@@ -191,6 +191,7 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
                 operation.ThrowIfCancellationRequested();
 
                 // Transfer ownership before disposal/cancellation can report an old native failure.
+                StartupTiming?.ReplaceStartupSource();
                 cancellation = pending;
                 qualityCancellation = null;
                 Active = candidate;

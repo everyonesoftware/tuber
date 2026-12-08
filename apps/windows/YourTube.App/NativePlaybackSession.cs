@@ -52,8 +52,9 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
         current.MediaOpened += MediaOpened;
         current.MediaEnded += MediaEnded;
         if (Timing is { IsRecordingFile: true })
-        {
             NativePlaybackSource.Attempt(() => current.PlaybackSession.PositionChanged += PositionChanged);
+        if (Timing is { IsRecordingFile: true } or { TracksStartup: true })
+        {
             NativePlaybackSource.Attempt(() => current.PlaybackSession.BufferingStarted += BufferingStarted);
             NativePlaybackSource.Attempt(() => current.PlaybackSession.BufferingEnded += BufferingEnded);
         }
@@ -81,11 +82,9 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
     public void Play()
     {
         var current = Player;
-        if (Timing is { IsRecordingFile: true } timing)
-        {
+        if (Timing is { IsRecordingFile: true })
             NativePlaybackSource.Attempt(() => Volatile.Write(ref diagnosticPlayStartTicks, current.PlaybackSession.Position.Ticks));
-            timing.Mark(PlaybackTimingStage.NativePlayRequested);
-        }
+        Timing?.Mark(PlaybackTimingStage.NativePlayRequested);
         current.Play();
     }
 
@@ -131,15 +130,25 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
         });
     }
 
-    private void BufferingStarted(MediaPlaybackSession sender, object args) => MarkBuffering(PlaybackTimingStage.NativeBufferingStarted, sender);
+    private void BufferingStarted(MediaPlaybackSession sender, object args)
+    {
+        bool interruption = false;
+        NativePlaybackSource.Attempt(() => interruption = args is MediaPlaybackSessionBufferingStartedEventArgs { IsPlaybackInterruption: true });
+        MarkBuffering(PlaybackTimingStage.NativeBufferingStarted, sender, includeInStartup: !interruption);
+    }
     private void BufferingEnded(MediaPlaybackSession sender, object args) => MarkBuffering(PlaybackTimingStage.NativeBufferingEnded, sender);
 
-    private void MarkBuffering(PlaybackTimingStage stage, MediaPlaybackSession sender)
+    private void MarkBuffering(PlaybackTimingStage stage, MediaPlaybackSession sender, bool includeInStartup = true)
     {
         if (IsRetired) return;
+        if (Timing is { IsRecordingFile: false } startup)
+        {
+            startup.Mark(stage, includeInStartup: includeInStartup);
+            return;
+        }
         long? position = null;
         NativePlaybackSource.Attempt(() => position = sender.Position.Ticks / TimeSpan.TicksPerMillisecond);
-        Timing?.Mark(stage, position);
+        Timing?.Mark(stage, position, includeInStartup: includeInStartup);
     }
 
     private void MediaOpened(MediaPlayer sender, object args)
@@ -154,10 +163,12 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
     public event Action? Ready;
     public event Action? Ended;
 
-    private void MediaEnded(MediaPlayer sender, object args) => dispatcher.TryEnqueue(() =>
+    private void MediaEnded(MediaPlayer sender, object args)
     {
-        if (!IsRetired && !HasFailed) Ended?.Invoke();
-    });
+        if (IsRetired || HasFailed) return;
+        if (Timing is { TracksStartup: true } timing) timing.Mark(PlaybackTimingStage.NativePlaybackEnded);
+        dispatcher.TryEnqueue(() => { if (!IsRetired && !HasFailed) Ended?.Invoke(); });
+    }
 
     public async Task PrepareHandoffAsync(CancellationToken token)
     {
@@ -330,6 +341,7 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
     private bool ReportFailureOnce()
     {
         if (Interlocked.CompareExchange(ref state, FailedBit, 0) != 0) return false;
+        Timing?.FailStartup();
         opened.TrySetResult(false);
         failed.TrySetResult();
         dispatcher.TryEnqueue(() => { if ((Volatile.Read(ref state) & RetiredBit) == 0) Failed?.Invoke(); });
@@ -353,8 +365,9 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
         if (current is not null)
         {
             if (Timing is { IsRecordingFile: true })
-            {
                 NativePlaybackSource.Attempt(() => current.PlaybackSession.PositionChanged -= PositionChanged);
+            if (Timing is { IsRecordingFile: true } or { TracksStartup: true })
+            {
                 NativePlaybackSource.Attempt(() => current.PlaybackSession.BufferingStarted -= BufferingStarted);
                 NativePlaybackSource.Attempt(() => current.PlaybackSession.BufferingEnded -= BufferingEnded);
             }

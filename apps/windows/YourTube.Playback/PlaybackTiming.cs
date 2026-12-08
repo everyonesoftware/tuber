@@ -51,16 +51,19 @@ public sealed class PlaybackTiming
     public PlaybackStartupSnapshot? ReadStartup() => startup?.Read(ElapsedMs);
     public void ObserveStartupClock(TimeSpan? playingPosition, double rate = 1) => startup?.ObserveClock(playingPosition, ElapsedMs, rate);
     public void FailStartup() => startup?.Fail(ElapsedMs);
-    internal bool TracksStartup => startup is not null;
+    public void ReplaceStartupSource() => startup?.ReplaceSource(ElapsedMs);
+    public bool TracksStartup => startup is not null;
+    internal bool BeginNativeRead(bool video) => startup?.BeginRead(video, ElapsedMs) == true;
+    internal void RecordNativeReadProgress(bool video, bool completed) => startup?.ReadProgress(video, completed, ElapsedMs);
     internal void RecordReachabilityProgress(StreamCheckProgress? progress) => startup?.RecordReachabilityProgress(progress);
     internal void RecordReachabilityDiagnostics(StreamReachabilityDiagnostics diagnostics) => startup?.RecordReachabilityDiagnostics(diagnostics);
 
     public void Mark(PlaybackTimingStage stage, long? positionMs = null, uint? bitrateBps = null,
-        uint? previousBitrateBps = null, int? height = null, int? reasonCode = null)
+        uint? previousBitrateBps = null, int? height = null, int? reasonCode = null, bool includeInStartup = true)
     {
         if (!Enum.IsDefined(stage)) return;
         var elapsed = ElapsedMs;
-        startup?.Record(stage, elapsed);
+        if (includeInStartup) startup?.Record(stage, elapsed);
         file?.Enqueue(new(attempt, DateTimeOffset.UtcNow, elapsed, stage.ToString(), positionMs, bitrateBps, previousBitrateBps, height, reasonCode));
     }
 }

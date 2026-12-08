@@ -3,9 +3,16 @@ namespace YourTube.Playback;
 public sealed record PlaybackStartupSnapshot(int Completed, long ElapsedMs, IReadOnlyList<long?> StepDurations, bool Failed, bool EndedUnconfirmed)
 {
     public const int StepCount = 5;
-    public bool IsFinal => Completed == StepCount || Failed || EndedUnconfirmed;
+    public bool IsFinal => Completed == StepCount || Failed || EndedUnconfirmed || SourceReplaced;
+    public bool SourceReplaced { get; init; }
     public StreamDiscoverySnapshot Discovery { get; init; } = new(null, new long?[StreamDiscoverySnapshot.StepCount]);
+    public PlayerReadySnapshot PlayerReady { get; init; } = new();
 }
+
+public readonly record struct StartupReadSnapshot(long? StartedMs, long? FirstByteMs, long? CompletedMs);
+public sealed record PlayerReadySnapshot(long? MediaOpenedMs = null, long? PlayRequestedMs = null,
+    StartupReadSnapshot Audio = default, StartupReadSnapshot Video = default,
+    long? BufferingStartedMs = null, long? BufferingEndedMs = null);
 
 public enum StreamDiscoveryStep { StreamList, Reachability, Compatibility }
 public readonly record struct StreamCheckProgress(int Checked, int Total);
@@ -43,8 +50,11 @@ internal sealed class PlaybackStartup
     private int current;
     private long? stoppedAt;
     private bool failed;
+    private bool sourceReplaced;
     private (TimeSpan Position, long Elapsed)? previousSample;
     private int forwardSamples;
+    private long firstForwardSample;
+    private PlayerReadySnapshot playerReady = new();
 
     public PlaybackStartup() => started[0] = 0;
 
@@ -67,7 +77,16 @@ internal sealed class PlaybackStartup
         if (stage == PlaybackTimingStage.NativePlaybackEnded) { Stop(elapsed, isFailure: false); return; }
         lock (gate)
         {
-            if (stoppedAt is not null) return;
+            if (!IsCollecting) return;
+            playerReady = stage switch
+            {
+                PlaybackTimingStage.NativePlayerOpened when playerReady.MediaOpenedMs is null => playerReady with { MediaOpenedMs = elapsed },
+                PlaybackTimingStage.NativePlayRequested when playerReady.PlayRequestedMs is null => playerReady with { PlayRequestedMs = elapsed },
+                PlaybackTimingStage.NativeBufferingStarted when playerReady.BufferingStartedMs is null => playerReady with { BufferingStartedMs = elapsed },
+                PlaybackTimingStage.NativeBufferingEnded when playerReady.BufferingStartedMs is long start && elapsed >= start && playerReady.BufferingEndedMs is null =>
+                    playerReady with { BufferingEndedMs = elapsed },
+                _ => playerReady
+            };
             if (current == 0)
             {
                 var step = stage switch
@@ -91,6 +110,31 @@ internal sealed class PlaybackStartup
                 PlaybackTimingStage.NativePlayerOpened => 4,
                 _ => -1
             }, elapsed);
+        }
+    }
+
+    private bool IsCollecting => stoppedAt is null && current < PlaybackStartupSnapshot.StepCount;
+
+    public bool BeginRead(bool video, long elapsed)
+    {
+        lock (gate)
+        {
+            if (!IsCollecting || (video ? playerReady.Video : playerReady.Audio).StartedMs is not null) return false;
+            var read = new StartupReadSnapshot(elapsed, null, null);
+            playerReady = video ? playerReady with { Video = read } : playerReady with { Audio = read };
+            return true;
+        }
+    }
+
+    public void ReadProgress(bool video, bool completed, long elapsed)
+    {
+        lock (gate)
+        {
+            if (!IsCollecting) return;
+            var read = video ? playerReady.Video : playerReady.Audio;
+            if (read.StartedMs is not long start || elapsed < start) return;
+            read = completed ? read with { CompletedMs = read.CompletedMs ?? elapsed } : read with { FirstByteMs = read.FirstByteMs ?? elapsed };
+            playerReady = video ? playerReady with { Video = read } : playerReady with { Audio = read };
         }
     }
 
@@ -125,20 +169,26 @@ internal sealed class PlaybackStartup
                 return;
             }
             // One position jump is not playback. Don't depend on a separate seek-complete event.
-            if (delta > 0 && ++forwardSamples >= 2)
-                Advance(PlaybackStartupSnapshot.StepCount, elapsed);
+            if (delta > 0)
+            {
+                if (++forwardSamples == 1) firstForwardSample = elapsed;
+                else Advance(PlaybackStartupSnapshot.StepCount, elapsed);
+            }
         }
     }
 
     public void Fail(long elapsed) => Stop(elapsed, isFailure: true);
 
-    private void Stop(long elapsed, bool isFailure)
+    public void ReplaceSource(long elapsed) => Stop(elapsed, isFailure: false, replaced: true);
+
+    private void Stop(long elapsed, bool isFailure, bool replaced = false)
     {
         lock (gate)
         {
             if (current == PlaybackStartupSnapshot.StepCount || stoppedAt is not null) return;
             stoppedAt = Math.Max(started[current]!.Value, elapsed);
             failed = isFailure;
+            sourceReplaced = replaced;
         }
     }
 
@@ -158,8 +208,17 @@ internal sealed class PlaybackStartup
                     discovery[i] = Math.Max(0, end - start);
                     end = start;
                 }
-            return new(current, total, durations, failed, stoppedAt is not null && !failed)
+            // Confirm sustained movement before freezing, but exclude events after its first advancing sample.
+            long cutoff = current == PlaybackStartupSnapshot.StepCount ? firstForwardSample : total;
+            long? BeforeCutoff(long? timestamp) => timestamp <= cutoff ? timestamp : null;
+            StartupReadSnapshot InitialRead(StartupReadSnapshot read) => new(BeforeCutoff(read.StartedMs),
+                BeforeCutoff(read.FirstByteMs), BeforeCutoff(read.CompletedMs));
+            return new(current, total, durations, failed, stoppedAt is not null && !failed && !sourceReplaced)
             {
+                SourceReplaced = sourceReplaced,
+                PlayerReady = new(BeforeCutoff(playerReady.MediaOpenedMs), BeforeCutoff(playerReady.PlayRequestedMs),
+                    InitialRead(playerReady.Audio), InitialRead(playerReady.Video), BeforeCutoff(playerReady.BufferingStartedMs),
+                    BeforeCutoff(playerReady.BufferingEndedMs)),
                 Discovery = new(current == 0 ? discoveryStep : null, discovery)
                     { ReachabilityProgress = reachabilityProgress, ReachabilityDiagnostics = reachabilityDiagnostics }
             };

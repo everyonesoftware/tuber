@@ -40,9 +40,26 @@ internal static class PlaybackProgressSummaryTests
                   Final quarter: 123 ms
                 Prepare stream data: 0.180 s
                 Set up the player: 0.300 s
-                Load initial audio & video: 0.400 s
+                Player ready: 0.400 s
+                  Parent time ends at Media opened. Details cover startup up to advancing playback.
+                  Milestones are from attempt start. Durations can overlap; do not add them.
+                  Media opened: Not observed
+                  Play requested: Not observed
+                  First audio read: Not observed
+                  First video read: Not observed
+                  Initial buffering: Not observed
+                  Decoder initialization: Not exposed by Windows
+                  Read retries: No app-managed retries on native reads; Windows and HTTP-internal retries are not exposed.
                 Start playback: 0.300 s
                 """.ReplaceLineEndings("\n"), PlaybackProgressSummary.Format(success, autoHeight, version), "exact allowlisted summary and invariant timing");
+
+            var observed = success with { PlayerReady = new(2060, 1740, new(1900, 1910, 2030), new(1880, 2000, 2190), 2100, 2350) };
+            var observedText = PlaybackProgressSummary.Format(observed, autoHeight, version);
+            Check(observedText.Contains("  Media opened: 2.060 s\n  Play requested: 1.740 s\n" +
+                "  First audio read: requested at 1.900 s · first byte: 1.910 s · validated completion: 2.030 s (0.130 s duration)\n" +
+                "  First video read: requested at 1.880 s · first byte: 2.000 s · validated completion: 2.190 s (0.310 s duration)\n" +
+                "  Initial buffering: started at 2.100 s · ended at 2.350 s (0.250 s duration)\n"),
+                "copy always includes ordered labels and overlapping numeric milestones, even with no disclosure state");
 
             var failed = new PlaybackStartupSnapshot(0, 890, [890, null, null, null, null], true, false)
             {

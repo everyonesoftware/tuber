@@ -21,23 +21,68 @@ final class PlaybackProgressFlyout {
     private enum State {
         DONE("✓", R.string.playback_progress_complete), RUNNING("◷", R.string.playback_progress_in_progress),
         FAILED("!", R.string.playback_progress_step_failed), WAITING("·", R.string.playback_progress_not_reached),
-        UNMEASURED("·", R.string.playback_progress_not_measured);
+        UNMEASURED("·", R.string.playback_progress_not_measured), INTERRUPTED("!", R.string.playback_progress_buffering_interrupted);
         final String mark;
         final int label;
         State(String mark, int label) { this.mark = mark; this.label = label; }
     }
-    private record Measure(long millis, State state) {}
+    private record Measure(long value, State state, boolean count) {
+        Measure(long millis, State state) { this(millis, state, false); }
+    }
+
+    private enum ReadyMetric {
+        VIDEO_BYTE(R.string.playback_progress_video_byte, R.string.playback_progress_from_attach, true),
+        VIDEO_RANGE(R.string.playback_progress_video_range, R.string.playback_progress_from_attach, true),
+        AUDIO_BYTE(R.string.playback_progress_audio_byte, R.string.playback_progress_from_attach, true),
+        AUDIO_RANGE(R.string.playback_progress_audio_range, R.string.playback_progress_from_attach, true),
+        VIDEO_DECODER(R.string.playback_progress_video_decoder, R.string.playback_progress_ready_durations, false),
+        AUDIO_DECODER(R.string.playback_progress_audio_decoder, R.string.playback_progress_ready_durations, false),
+        BUFFERING(R.string.playback_progress_initial_buffering, R.string.playback_progress_ready_durations, false),
+        VIDEO_RETRY_WAIT(R.string.playback_progress_video_retry_wait, R.string.playback_progress_ready_durations, true),
+        AUDIO_RETRY_WAIT(R.string.playback_progress_audio_retry_wait, R.string.playback_progress_ready_durations, true),
+        VIDEO_RETRIES(R.string.playback_progress_video_retries, R.string.playback_progress_retry_counts, true),
+        AUDIO_RETRIES(R.string.playback_progress_audio_retries, R.string.playback_progress_retry_counts, true);
+
+        final int label, heading;
+        final boolean online;
+
+        ReadyMetric(int label, int heading, boolean online) {
+            this.label = label;
+            this.heading = heading;
+            this.online = online;
+        }
+
+        Measure measure(PlayerReadyTiming.Snapshot snapshot) {
+            long value = switch (this) {
+                case VIDEO_BYTE -> snapshot.video().firstByte();
+                case VIDEO_RANGE -> snapshot.video().complete();
+                case AUDIO_BYTE -> snapshot.audio().firstByte();
+                case AUDIO_RANGE -> snapshot.audio().complete();
+                case VIDEO_DECODER -> snapshot.videoDecoder();
+                case AUDIO_DECODER -> snapshot.audioDecoder();
+                case BUFFERING -> snapshot.buffering();
+                case VIDEO_RETRY_WAIT -> snapshot.video().retryWait();
+                case AUDIO_RETRY_WAIT -> snapshot.audio().retryWait();
+                case VIDEO_RETRIES -> snapshot.video().retries();
+                case AUDIO_RETRIES -> snapshot.audio().retries();
+            };
+            State state = value < 0 ? State.UNMEASURED : this != BUFFERING || snapshot.ready() ? State.DONE
+                    : snapshot.bufferingActive() ? State.RUNNING : State.INTERRUPTED;
+            return new Measure(value, state, heading == R.string.playback_progress_retry_counts);
+        }
+    }
 
     private final PlaybackStartup startup;
     private final PlayerFlyout window;
     private final Context context;
     private final PhoneTheme.Palette palette;
     private final TextView status, total, counts, tracks, copyError;
-    private final LinearLayout branch;
+    private final LinearLayout branch, readyBranch;
     private final Button copy, retryButton;
     private final BooleanSupplier canRetry;
     private final EnumMap<PlaybackStartup.Stage, Row> milestones = new EnumMap<>(PlaybackStartup.Stage.class);
     private final EnumMap<StreamDiscovery.Step, Row> steps = new EnumMap<>(StreamDiscovery.Step.class);
+    private final EnumMap<ReadyMetric, Row> readyMetrics = new EnumMap<>(ReadyMetric.class);
     private final Runnable tick = this::refresh;
 
     PlaybackProgressFlyout(PlaybackStartup startup, View anchor, PhoneTheme.Palette palette,
@@ -54,20 +99,19 @@ final class PlaybackProgressFlyout {
         window.titleRow.addView(total);
         status = caption(window.header, 14, 0);
         caption(window.body, 11, R.string.playback_progress_milestones);
-        branch = new LinearLayout(context);
-        branch.setOrientation(LinearLayout.VERTICAL);
-        branch.setPaddingRelative(dp(8), dp(2), dp(2), dp(4));
+        branch = detailBranch(startup.discoveryExpanded);
+        readyBranch = detailBranch(startup.readyExpanded);
         for (var stage : PlaybackStartup.Stage.values()) {
             if (!startup.includes(stage)) continue;
-            boolean disclose = stage == PlaybackStartup.Stage.RESOLVED;
-            var row = new Row(PlaybackStartup.label(stage), 14, disclose);
+            var details = stage == PlaybackStartup.Stage.RESOLVED ? branch : stage == PlaybackStartup.Stage.READY ? readyBranch : null;
+            var row = new Row(PlaybackStartup.label(stage), 14, details);
             milestones.put(stage, row);
             window.body.addView(row.layout);
-            if (disclose) window.body.addView(branch);
+            if (details != null) window.body.addView(details);
         }
         caption(branch, 11, R.string.playback_progress_step_time);
         for (var step : StreamDiscovery.Step.values()) {
-            var row = new Row(label(step), 12, false);
+            var row = new Row(label(step), 12, null);
             steps.put(step, row);
             branch.addView(row.layout);
         }
@@ -75,7 +119,17 @@ final class PlaybackProgressFlyout {
         tracks = caption(branch, 12, 0);
         counts.setPaddingRelative(dp(25), dp(3), dp(4), 0);
         tracks.setPaddingRelative(dp(25), 0, dp(4), dp(4));
-        branch.setVisibility(startup.discoveryExpanded ? View.VISIBLE : View.GONE);
+        int heading = 0;
+        for (var metric : ReadyMetric.values()) {
+            if (metric.online && !startup.includes(PlaybackStartup.Stage.RESOLVED)) continue;
+            if (metric.heading != heading) {
+                heading = metric.heading;
+                caption(readyBranch, 11, heading);
+            }
+            var row = new Row(metric.label, 12, null);
+            readyMetrics.put(metric, row);
+            readyBranch.addView(row.layout);
+        }
 
         var actions = new LinearLayout(context);
         actions.setGravity(Gravity.CENTER_VERTICAL);
@@ -108,8 +162,17 @@ final class PlaybackProgressFlyout {
 
     void dismiss() { window.dismiss(); }
 
+    private LinearLayout detailBranch(boolean expanded) {
+        var detail = new LinearLayout(context);
+        detail.setOrientation(LinearLayout.VERTICAL);
+        detail.setPaddingRelative(dp(8), dp(2), dp(2), dp(4));
+        detail.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        return detail;
+    }
+
     void refresh() {
         window.body.removeCallbacks(tick);
+        var ready = startup.readyTiming.snapshot();
         long elapsed = startup.totalMillis();
         var discovery = startup.discovery(elapsed);
         int message = startup.resultLabel(discovery);
@@ -119,6 +182,7 @@ final class PlaybackProgressFlyout {
                 ? R.string.playback_progress_to_start : R.string.playback_progress_elapsed, seconds(elapsed)));
         for (var entry : milestones.entrySet()) entry.getValue().render(milestone(entry.getKey(), elapsed));
         for (var entry : steps.entrySet()) entry.getValue().render(step(entry.getKey(), discovery));
+        for (var entry : readyMetrics.entrySet()) entry.getValue().render(entry.getKey().measure(ready));
         var observed = discovery == null ? null : discovery.counts;
         int visibility = observed == null ? View.GONE : View.VISIBLE;
         boolean resized = counts.getVisibility() != visibility;
@@ -182,6 +246,7 @@ final class PlaybackProgressFlyout {
     }
 
     private String summary(String title) {
+        var ready = startup.readyTiming.snapshot();
         long elapsed = startup.totalMillis();
         var discovery = startup.discovery(elapsed);
         String totalText = invariantSeconds(elapsed);
@@ -198,6 +263,15 @@ final class PlaybackProgressFlyout {
             if (discovery.counts != null) text.append("\n  ").append(formatCount(discovery.counts))
                     .append("\n  ").append(formatTracks(discovery.counts));
         }
+        text.append("\n\n").append(context.getString(R.string.playback_progress_ready_details));
+        int heading = 0;
+        for (var metric : readyMetrics.keySet()) {
+            if (metric.heading != heading) {
+                heading = metric.heading;
+                text.append('\n').append(context.getString(heading));
+            }
+            append(text, metric.label, metric.measure(ready), "  ");
+        }
         return text.toString();
     }
 
@@ -207,10 +281,15 @@ final class PlaybackProgressFlyout {
     }
 
     private String describe(Measure measure, boolean invariant) {
-        if (measure.millis < 0) return context.getString(measure.state.label);
-        String value = invariant ? invariantSeconds(measure.millis) : seconds(measure.millis);
+        if (measure.value < 0) return context.getString(measure.state.label);
+        String value = formatValue(measure, invariant);
         return measure.state == State.DONE ? value : context.getString(R.string.playback_progress_step_status,
                 value, context.getString(measure.state.label));
+    }
+
+    private String formatValue(Measure measure, boolean invariant) {
+        return measure.count ? Long.toString(measure.value)
+                : invariant ? invariantSeconds(measure.value) : seconds(measure.value);
     }
 
     private String formatCount(StreamDiscovery.Counts stats) { return context.getString(R.string.playback_progress_formats, stats.inspected()); }
@@ -261,11 +340,12 @@ final class PlaybackProgressFlyout {
     private final class Row {
         final LinearLayout layout;
         final TextView mark, value, arrow;
-        private final boolean disclosure;
+        private final LinearLayout details;
         private Measure measure = new Measure(-1, State.UNMEASURED);
 
-        Row(int label, int size, boolean disclosure) {
-            this.disclosure = disclosure;
+        Row(int label, int size, LinearLayout details) {
+            this.details = details;
+            boolean disclosure = details != null;
             layout = new LinearLayout(context);
             layout.setGravity(Gravity.CENTER_VERTICAL);
             layout.setBaselineAligned(false);
@@ -290,8 +370,10 @@ final class PlaybackProgressFlyout {
             layout.setContentDescription(context.getString(label));
             layout.setFocusable(true);
             layout.setOnClickListener(view -> {
-                startup.discoveryExpanded = !startup.discoveryExpanded;
-                branch.setVisibility(startup.discoveryExpanded ? View.VISIBLE : View.GONE);
+                boolean expand = !expanded();
+                if (details == readyBranch) startup.readyExpanded = expand;
+                else startup.discoveryExpanded = expand;
+                details.setVisibility(expand ? View.VISIBLE : View.GONE);
                 updateDisclosure();
                 window.resize();
             });
@@ -300,28 +382,31 @@ final class PlaybackProgressFlyout {
                     super.onInitializeAccessibilityNodeInfo(host, info);
                     info.setClassName(Button.class.getName());
                     info.setCheckable(true);
-                    info.setChecked(startup.discoveryExpanded);
+                    info.setChecked(expanded());
                     info.setText(describe(measure, false));
                 }
             });
             updateDisclosure();
         }
 
+        private boolean expanded() { return details.getVisibility() == View.VISIBLE; }
+
         private void updateDisclosure() {
-            setText(arrow, startup.discoveryExpanded ? "⌃" : "⌄");
+            setText(arrow, expanded() ? "⌃" : "⌄");
             layout.setBackground(PhoneTheme.actionBackground(layout, palette, false, false));
-            if (startup.discoveryExpanded) layout.setBackgroundTintList(android.content.res.ColorStateList.valueOf(palette.selected));
+            if (expanded()) layout.setBackgroundTintList(android.content.res.ColorStateList.valueOf(palette.selected));
             else layout.setBackgroundTintList(null);
         }
 
         void render(Measure next) {
             measure = next;
             setText(mark, next.state.mark);
-            setText(value, next.millis < 0 ? context.getString(R.string.playback_progress_unmeasured) : seconds(next.millis));
-            int color = next.state == State.FAILED ? ERROR_COLOR : next.millis < 0 ? palette.muted : palette.accent;
+            setText(value, next.value < 0 ? context.getString(R.string.playback_progress_unmeasured) : formatValue(next, false));
+            int color = next.state == State.FAILED || next.state == State.INTERRUPTED ? ERROR_COLOR
+                    : next.value < 0 ? palette.muted : palette.accent;
             mark.setTextColor(color);
             value.setTextColor(color);
-            if (!disclosure) value.setContentDescription(describe(next, false));
+            if (details == null) value.setContentDescription(describe(next, false));
         }
     }
 }

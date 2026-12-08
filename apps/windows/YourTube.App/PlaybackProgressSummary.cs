@@ -4,9 +4,10 @@ namespace YourTube.App;
 
 internal static class PlaybackProgressSummary
 {
+    public const int PlayerReadyStep = 3;
     public static IReadOnlyList<string> StartupLabels { get; } = Array.AsReadOnly(new[]
     {
-        "Find video streams", "Prepare stream data", "Set up the player", "Load initial audio & video", "Start playback"
+        "Find video streams", "Prepare stream data", "Set up the player", "Player ready", "Start playback"
     });
     public static IReadOnlyList<string> DiscoveryLabels { get; } = Array.AsReadOnly(new[]
     {
@@ -70,9 +71,38 @@ internal static class PlaybackProgressSummary
         return lines;
     }
 
+    public static IReadOnlyList<string> PlayerReadyLines(PlaybackStartupSnapshot state)
+    {
+        var ready = state.PlayerReady;
+        var lines = new List<string>
+        {
+            "Parent time ends at Media opened. Details cover startup up to advancing playback.",
+            "Milestones are from attempt start. Durations can overlap; do not add them.",
+            "Media opened: " + Observed(ready.MediaOpenedMs),
+            "Play requested: " + Observed(ready.PlayRequestedMs),
+            Read("First audio read", ready.Audio),
+            Read("First video read", ready.Video),
+            ready.BufferingStartedMs is long start
+                ? $"Initial buffering: started at {Seconds(start)} · " + (ready.BufferingEndedMs is long end
+                    ? $"ended at {Seconds(end)} ({Seconds(end - start)} duration)" : "end " + Missing().ToLowerInvariant())
+                : "Initial buffering: " + Missing(),
+            "Decoder initialization: Not exposed by Windows",
+            "Read retries: No app-managed retries on native reads; Windows and HTTP-internal retries are not exposed."
+        };
+        return lines;
+
+        string Missing() => state.IsFinal ? "Not observed" : "Not yet observed";
+        string Observed(long? elapsed) => elapsed is long ms ? Seconds(ms) : Missing();
+        string Read(string label, StartupReadSnapshot read) => read.StartedMs is long dispatch
+            ? $"{label}: requested at {Seconds(dispatch)} · first byte: {Observed(read.FirstByteMs)} · validated completion: {Observed(read.CompletedMs)}" +
+                (read.CompletedMs is long completed ? $" ({Seconds(completed - dispatch)} duration)" : string.Empty)
+            : $"{label}: {Missing()}";
+    }
+
     public static string Format(PlaybackStartupSnapshot state, int autoHeight, Version version)
     {
         string result = state.Failed ? "Couldn’t start playback" : state.EndedUnconfirmed ? "Video ended before startup was confirmed" :
+            state.SourceReplaced ? "Original source replaced before startup was confirmed" :
             state.IsFinal ? "Playback started" : FormattableString.Invariant($"{state.Completed} of {PlaybackStartupSnapshot.StepCount} steps complete");
         var lines = new List<string>
         {
@@ -84,6 +114,7 @@ internal static class PlaybackProgressSummary
         for (int i = 0; i < StartupLabels.Count; i++)
         {
             lines.Add($"{StartupLabels[i]}: {Stage(state, state.StepDurations[i], i == state.Completed)}");
+            if (i == PlayerReadyStep) lines.AddRange(PlayerReadyLines(state).Select(line => "  " + line));
             if (i != 0) continue;
             for (int j = 0; j < DiscoveryLabels.Count; j++)
             {
@@ -99,7 +130,7 @@ internal static class PlaybackProgressSummary
     private static string Stage(PlaybackStartupSnapshot state, long? elapsed, bool current)
     {
         if (elapsed is not long ms) return state.IsFinal ? "Not run" : "Waiting";
-        return Seconds(ms) + (!current ? string.Empty : state.Failed ? " (failed)" : state.EndedUnconfirmed ? " (not confirmed)" : " (so far)");
+        return Seconds(ms) + (!current ? string.Empty : state.Failed ? " (failed)" : state.IsFinal ? " (not confirmed)" : " (so far)");
     }
 
     private static string Seconds(long ms) => FormattableString.Invariant($"{ms / 1000m:0.000} s");

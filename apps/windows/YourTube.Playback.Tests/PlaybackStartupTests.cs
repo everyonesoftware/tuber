@@ -106,4 +106,55 @@ public sealed class PlaybackStartupTests
         Assert.Equal(1, result.Completed);
         Assert.False(result.Failed);
     }
+
+    [Fact]
+    public void InitialBufferingCanStartAfterMediaOpenedAndFreezesAtAdvancement()
+    {
+        var start = new PlaybackStartup();
+        start.Record(PlaybackTimingStage.NativePlayerOpened, 100);
+        start.Record(PlaybackTimingStage.NativePlayRequested, 110);
+        start.Record(PlaybackTimingStage.NativeBufferingStarted, 120);
+        start.Record(PlaybackTimingStage.NativeBufferingEnded, 210);
+        start.ObserveClock(TimeSpan.Zero, 220);
+        start.ObserveClock(TimeSpan.FromMilliseconds(100), 320);
+        Assert.True(start.BeginRead(video: true, 330)); // A post-start read during confirmation is not a startup read.
+        start.ReadProgress(video: true, completed: false, 350);
+        start.ReadProgress(video: true, completed: true, 370);
+        start.ObserveClock(TimeSpan.FromMilliseconds(200), 420);
+        start.Record(PlaybackTimingStage.NativeBufferingStarted, 500);
+        start.Record(PlaybackTimingStage.NativeBufferingEnded, 900);
+        var result = start.Read(1000);
+        Assert.Equal(5, result.Completed);
+        Assert.Equal(120, result.PlayerReady.BufferingStartedMs);
+        Assert.Equal(210, result.PlayerReady.BufferingEndedMs);
+        Assert.Equal(default, result.PlayerReady.Video);
+    }
+
+    [Theory]
+    [InlineData("end")]
+    [InlineData("failure")]
+    [InlineData("replacement")]
+    public void TerminalStartupPreservesOnlyObservedPartialData(string boundary)
+    {
+        var start = new PlaybackStartup();
+        start.Record(PlaybackTimingStage.NativePlayerOpened, 100);
+        start.Record(PlaybackTimingStage.NativeBufferingStarted, 110);
+        Assert.True(start.BeginRead(video: false, 120));
+        Assert.False(start.BeginRead(video: false, 125));
+        start.ReadProgress(video: false, completed: false, 130);
+        if (boundary == "end") start.Record(PlaybackTimingStage.NativePlaybackEnded, 150);
+        else if (boundary == "failure") start.Fail(150);
+        else start.ReplaceSource(150);
+        start.ReadProgress(video: false, completed: true, 160);
+        start.Record(PlaybackTimingStage.NativeBufferingEnded, 180);
+        Assert.False(start.BeginRead(video: true, 190));
+        var result = start.Read(1000);
+        Assert.True(result.IsFinal);
+        Assert.Equal(boundary == "end", result.EndedUnconfirmed);
+        Assert.Equal(boundary == "failure", result.Failed);
+        Assert.Equal(boundary == "replacement", result.SourceReplaced);
+        Assert.Equal(new StartupReadSnapshot(120, 130, null), result.PlayerReady.Audio);
+        Assert.Equal(110L, result.PlayerReady.BufferingStartedMs);
+        Assert.Null(result.PlayerReady.BufferingEndedMs);
+    }
 }

@@ -82,7 +82,7 @@ internal sealed class FixtureResolver : IPlaybackResolver
         return Task.FromResult(new PlaybackResource(bytes.AsSpan((int)start, (int)count).ToArray(), contentType));
     }
 
-    private static byte[] Load(string name)
+    internal static byte[] Load(string name)
     {
         using var stream = typeof(FixtureResolver).Assembly.GetManifestResourceStream("Fixture." + name)
             ?? throw new InvalidOperationException("Controlled media resource is missing.");

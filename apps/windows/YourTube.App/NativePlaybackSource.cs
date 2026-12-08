@@ -158,8 +158,10 @@ internal sealed class NativePlaybackSource : IDisposable
             if (Timing is { IsRecordingFile: true } timing && Interlocked.Exchange(ref firstReadRequested, 1) == 0)
                 timing.Mark(PlaybackTimingStage.NativeFirstReadStarted);
             // Release the WinRT deferral on cancellation even if a read does not cooperate.
-            var resource = await resolver.ReadResourceAsync(Media, args.ResourceUri, args.ResourceByteRangeOffset, args.ResourceByteRangeLength, token)
-                .WaitAsync(token).ConfigureAwait(false);
+            var read = Timing is { TracksStartup: true } startup && resolver is PlaybackResolver ownedResolver
+                ? ownedResolver.ReadResourceAsync(Media, args.ResourceUri, args.ResourceByteRangeOffset, args.ResourceByteRangeLength, startup, token)
+                : resolver.ReadResourceAsync(Media, args.ResourceUri, args.ResourceByteRangeOffset, args.ResourceByteRangeLength, token);
+            var resource = await read.WaitAsync(token).ConfigureAwait(false);
             lock (downloadGate)
             {
                 if (stopping || HasFailed || token.IsCancellationRequested) return;
@@ -176,6 +178,7 @@ internal sealed class NativePlaybackSource : IDisposable
                 if (!stopping && !token.IsCancellationRequested && !HasFailed)
                 {
                     Volatile.Write(ref failed, 1);
+                    Timing?.FailStartup();
                     notify = true;
                 }
             }

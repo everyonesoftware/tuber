@@ -195,6 +195,8 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
     internal static bool IsCdn(Uri u) => u.IsAbsoluteUri && u.Scheme == "https" && u.IsDefaultPort && u.UserInfo.Length == 0 && u.Fragment.Length == 0 && u.Host.EndsWith(".googlevideo.com", StringComparison.OrdinalIgnoreCase);
     internal static bool IsYouTube(Uri u) => u.IsAbsoluteUri && u.Scheme == "https" && u.IsDefaultPort && u.UserInfo.Length == 0 && u.Fragment.Length == 0 && u.Host is "www.youtube.com" or "youtube.com";
     internal static PlaybackException Unsafe() => new("unsafe_resource", "The playback resource is not permitted.");
+    internal static readonly HttpRequestOptionsKey<Action> ObserveFirstBodyBytes = new("NativeStartupFirstBodyBytes");
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var capture = discoveryCapture.Value;
@@ -282,8 +284,13 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
                     if (response.Content.Headers.ContentLength > limit) throw new SpeculativeBodyTooLargeException();
                     await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
                     using var output = new MemoryStream(); byte[] buffer = new byte[speculative ? speculativeLimit + 1 : 65536]; int n;
+                    // Observe the first chunk before the existing bounded buffer hides wire-read timing.
+                    Action? firstBytes = cdn && response.StatusCode is (System.Net.HttpStatusCode.OK or System.Net.HttpStatusCode.PartialContent) &&
+                        request.Options.TryGetValue(ObserveFirstBodyBytes, out var observer) ? observer : null;
                     while ((n = await input.ReadAsync(buffer, cancellationToken)) != 0)
                     {
+                        firstBytes?.Invoke();
+                        firstBytes = null;
                         if (output.Length + n > limit)
                         {
                             if (speculative) throw new SpeculativeBodyTooLargeException();

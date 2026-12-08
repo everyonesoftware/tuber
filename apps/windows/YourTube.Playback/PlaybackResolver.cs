@@ -208,7 +208,12 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
 
     private static byte[] Serialize(XDocument mpd) => Encoding.UTF8.GetBytes(mpd.ToString(SaveOptions.DisableFormatting));
 
-    public async Task<PlaybackResource> ReadResourceAsync(PlaybackMedia media, Uri uri, ulong? offset, ulong? length, CancellationToken cancellationToken = default)
+    public Task<PlaybackResource> ReadResourceAsync(PlaybackMedia media, Uri uri, ulong? offset, ulong? length, CancellationToken cancellationToken = default) =>
+        ReadResourceAsync(media, uri, offset, length, null, cancellationToken);
+
+    // Only the initial native source supplies startup timing. Assembly reads and exports do not.
+    public async Task<PlaybackResource> ReadResourceAsync(PlaybackMedia media, Uri uri, ulong? offset, ulong? length,
+        PlaybackTiming? nativeStartup, CancellationToken cancellationToken)
     {
         try
         {
@@ -218,13 +223,13 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
             ulong start = offset ?? 0;
             if (start >= track.Size) throw InvalidRange();
             ulong count = length ?? track.Size - start;
-            return new(await FetchAsync(track, start, count, cancellationToken), track.Height > 0 ? "video/mp4" : "audio/mp4");
+            return new(await FetchAsync(track, start, count, cancellationToken, nativeStartup), track.Height > 0 ? "video/mp4" : "audio/mp4");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (PlaybackException) { throw; }
         catch { throw new PlaybackException("network_error", "The media resource could not be read."); }
     }
-    private async Task<byte[]> FetchAsync(MediaTrack track, ulong start, ulong count, CancellationToken token)
+    private async Task<byte[]> FetchAsync(MediaTrack track, ulong start, ulong count, CancellationToken token, PlaybackTiming? nativeStartup = null)
     {
         if (count == 0 || count > MaximumRead || start >= track.Size || count > track.Size - start) throw InvalidRange();
         if (!PublicTransport.IsCdn(track.Uri)) throw PublicTransport.Unsafe();
@@ -235,6 +240,10 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Get, target);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(RequestTimeout);
+        bool video = track.Height > 0;
+        bool observe = nativeStartup?.BeginNativeRead(video) == true;
+        if (observe)
+            request.Options.Set(PublicTransport.ObserveFirstBodyBytes, () => nativeStartup!.RecordNativeReadProgress(video, completed: false));
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
         if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent)) throw new PlaybackException("media_unavailable", "The public media resource is unavailable.");
         var range = response.Content.Headers.ContentRange;
@@ -247,6 +256,7 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
         catch (EndOfStreamException) { throw InvalidRange(); }
         // The extra byte checks chunked responses without buffering an unbounded body.
         if (await body.ReadAsync(new byte[1], deadline.Token).ConfigureAwait(false) != 0) throw InvalidRange();
+        if (observe) nativeStartup!.RecordNativeReadProgress(video, completed: true);
         return bytes;
     }
     private static string? Query(Uri uri, string key)

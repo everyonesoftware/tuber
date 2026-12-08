@@ -37,6 +37,7 @@ import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.ContentDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 
@@ -710,7 +711,7 @@ public final class MainActivity extends ComponentActivity {
         var timing = new PlaybackStartup(true, autoplay);
         startup = timing;
         onlineError = 0;
-        var attempt = new PublicVideoSource.Attempt();
+        var attempt = new PublicVideoSource.Attempt(timing.readyTiming);
         timing.setDiscovery(attempt.discovery);
         onlineAttempt = attempt;
         PublicVideoSource.Resolver resolver = resolverForTest == null ? PublicVideoSource::resolve : resolverForTest;
@@ -849,6 +850,19 @@ public final class MainActivity extends ComponentActivity {
         timing.mark(PlaybackStartup.Stage.ATTACHED);
         attached.setAudioAttributes(AudioAttributes.DEFAULT, true);
         attached.setHandleAudioBecomingNoisy(true);
+        attached.addAnalyticsListener(new AnalyticsListener() {
+            @Override public void onAudioDecoderInitialized(EventTime eventTime, String decoderName,
+                    long initializedTimestampMs, long initializationDurationMs) {
+                if (player == attached && startup == timing)
+                    timing.readyTiming.decoder(PlayerReadyTiming.Track.AUDIO, initializedTimestampMs, initializationDurationMs);
+            }
+
+            @Override public void onVideoDecoderInitialized(EventTime eventTime, String decoderName,
+                    long initializedTimestampMs, long initializationDurationMs) {
+                if (player == attached && startup == timing)
+                    timing.readyTiming.decoder(PlayerReadyTiming.Track.VIDEO, initializedTimestampMs, initializationDurationMs);
+            }
+        });
         attached.addListener(new Player.Listener() {
             @Override public void onIsPlayingChanged(boolean playing) {
                 if (player != attached) return;
@@ -868,7 +882,9 @@ public final class MainActivity extends ComponentActivity {
 
             @Override public void onPlaybackStateChanged(int state) {
                 if (player != attached) return;
+                if (state == Player.STATE_BUFFERING) timing.readyTiming.buffering();
                 if (state == Player.STATE_READY) timing.mark(PlaybackStartup.Stage.READY);
+                if (state == Player.STATE_ENDED) timing.ended();
                 overlay.refresh();
                 updateMiniTransport();
             }
@@ -879,6 +895,7 @@ public final class MainActivity extends ComponentActivity {
 
             @Override public void onPlayerError(PlaybackException error) {
                 if (player != attached) return;
+                timing.readyTiming.freeze();
                 if (playerMenu != null) playerMenu.dismiss();
                 if (onlineVideo == null) {
                     timing.failed();
@@ -902,6 +919,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void releasePlayer(boolean keepStartupFlyout) {
+        if (startup != null) startup.readyTiming.freeze();
         if (!keepStartupFlyout) dismissPlayerPanels();
         chaptersOpen = false;
         setChapters(Collections.emptyList());

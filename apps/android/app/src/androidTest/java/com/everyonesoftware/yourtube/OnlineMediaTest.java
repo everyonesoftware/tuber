@@ -127,6 +127,101 @@ public final class OnlineMediaTest {
         assertEquals(6, requests.get());
     }
 
+    @Test public void firstBodyBytePrecedesValidationAndOnlyARepeatedDispatchCountsAsRetry() throws Exception {
+        var now = new java.util.concurrent.atomic.AtomicLong(100);
+        var timing = new PlayerReadyTiming(now::get);
+        timing.attached(100);
+        var attempt = new PublicVideoSource.Attempt(timing);
+        var catalog = PublicVideoSource.catalog(ID, player(ID, 4096, 4096));
+        var requests = new AtomicInteger();
+        var http = new OkHttpClient.Builder().addInterceptor(chain -> {
+            int index = requests.incrementAndGet();
+            if (index == 1) {
+                var body = new ResponseBody() {
+                    private final okio.BufferedSource source = okio.Okio.buffer(new okio.Source() {
+                        private boolean started;
+                        @Override public long read(okio.Buffer sink, long count) throws IOException {
+                            if (started) { now.set(130); throw new IOException("private fixture failure"); }
+                            started = true;
+                            now.set(120);
+                            sink.writeByte(7);
+                            return 1;
+                        }
+                        @Override public okio.Timeout timeout() { return okio.Timeout.NONE; }
+                        @Override public void close() {}
+                    });
+                    @Override public okhttp3.MediaType contentType() { return null; }
+                    @Override public long contentLength() { return -1; }
+                    @Override public okio.BufferedSource source() { return source; }
+                };
+                return response(chain.request(), 200, new byte[0]).body(body).build();
+            }
+            now.set(index == 2 ? 150 : 170);
+            return response(chain.request(), 200, new byte[4]).build();
+        }).build();
+        var data = new PublicMediaDataSource(http, attempt, catalog.video(), catalog.audio());
+        byte[] bytes = new byte[4];
+        var audio = spec(PublicMediaDataSource.AUDIO, 100, 4);
+        data.open(audio);
+        assertThrows(IOException.class, () -> data.read(bytes, 0, 4));
+        data.close();
+        var failedRead = timing.snapshot().audio();
+        assertEquals(20, failedRead.firstByte());
+        assertEquals(-1, failedRead.complete());
+        assertEquals(0, failedRead.retries());
+        now.set(140);
+        data.open(audio);
+        assertEquals(4, data.read(bytes, 0, 4));
+        data.close();
+        var retried = timing.snapshot().audio();
+        assertEquals(20, retried.firstByte());
+        assertEquals(50, retried.complete());
+        assertEquals(1, retried.retries());
+        assertEquals(10, retried.retryWait());
+        timing.ready();
+        data.open(spec(PublicMediaDataSource.VIDEO, 100, 4));
+        assertEquals(4, data.read(bytes, 0, 4));
+        data.close();
+        assertEquals(-1, timing.snapshot().video().firstByte());
+        assertEquals(retried, timing.snapshot().audio());
+        assertEquals(3, requests.get());
+    }
+
+    @Test public void retiredReaderCannotExtendStartupBufferingOrRecordLateMedia() {
+        var now = new java.util.concurrent.atomic.AtomicLong(10);
+        var startup = new PlaybackStartup(true, now::get);
+        startup.mark(PlaybackStartup.Stage.ATTACHED);
+        var timing = startup.readyTiming;
+        var owner = new PublicVideoSource.Attempt(timing);
+        timing.buffering();
+        timing.dispatched(PlayerReadyTiming.Track.VIDEO, -1);
+        now.set(20);
+        timing.firstByte(PlayerReadyTiming.Track.VIDEO);
+        timing.decoder(PlayerReadyTiming.Track.VIDEO, 20, 15);
+        timing.dispatched(PlayerReadyTiming.Track.AUDIO, -1);
+        now.set(30);
+        timing.firstByte(PlayerReadyTiming.Track.AUDIO);
+        now.set(40);
+        owner.cancel();
+        var retired = timing.snapshot();
+        assertEquals(10, retired.video().firstByte());
+        assertEquals(20, retired.audio().firstByte());
+        assertEquals(10, retired.videoDecoder());
+        assertEquals(30, retired.buffering());
+        assertFalse(retired.bufferingActive());
+        assertFalse(retired.ready());
+        now.set(100);
+        timing.complete(PlayerReadyTiming.Track.AUDIO);
+        timing.decoder(PlayerReadyTiming.Track.AUDIO, 100, 25);
+        startup.failed();
+        assertEquals(retired, timing.snapshot());
+
+        var replacement = new PlaybackStartup(true, now::get);
+        replacement.mark(PlaybackStartup.Stage.ATTACHED);
+        assertEquals(-1, replacement.readyTiming.snapshot().audio().firstByte());
+        assertFalse(replacement.readyExpanded);
+    }
+
     private static DataSpec spec(Uri uri, long position, long length) {
         return new DataSpec.Builder().setUri(uri).setPosition(position).setLength(length).build();
     }

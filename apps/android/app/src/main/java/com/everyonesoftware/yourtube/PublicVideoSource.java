@@ -35,10 +35,14 @@ final class PublicVideoSource {
 
     static final class Attempt {
         final StreamDiscovery discovery = new StreamDiscovery();
+        final PlayerReadyTiming readyTiming;
         private final Set<Call> calls = new HashSet<>();
         private boolean cancelled;
         private List<VideoChapters.Chapter> chapters;
         private String description;
+
+        Attempt() { this(null); }
+        Attempt(PlayerReadyTiming readyTiming) { this.readyTiming = readyTiming; }
 
         synchronized boolean cancelled() { return cancelled; }
 
@@ -64,6 +68,7 @@ final class PublicVideoSource {
         synchronized void leave(Call call) { calls.remove(call); }
 
         synchronized void cancel() {
+            if (readyTiming != null) readyTiming.freeze();
             cancelled = true;
             chapters = null;
             description = null;

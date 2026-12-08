@@ -534,6 +534,11 @@ internal static class WiringTests
         StateTests.Verify(progressCode.Contains("details.Children.Add(reachabilityDetails);") &&
             progressCode.Contains("PlaybackProgressSummary.ReachabilityLines(state.Discovery, includeCount: false)"),
             "reachability diagnostics stay inside Find video streams and use the sanitized formatter");
+        StateTests.Verify(progressCode.Contains("playerReadyToggle.IsChecked = false;") &&
+            progressCode.Contains("PlaybackProgressSummary.PlayerReadyLines(state)") &&
+            progressCode.Contains("PlaybackProgressSummary.PlayerReadyStep ? playerReadyToggle") &&
+            progressCode.Contains("toggle.Checked +=") && progressCode.Contains("toggle.Unchecked +="),
+            "Player ready is an attempt-scoped disclosure populated from the same snapshot formatter as Copy");
         StateTests.Verify(Regex.IsMatch(progressCode, @"progressCopy\.Click \+= \(_, _\) => CopyPlaybackSummary\(\);") &&
             Regex.IsMatch(progressCode, @"void CopyPlaybackSummary\(\)\s*\{\s*if \(closed \|\| !playerProgressOpen \|\| settingsVisible[^;]+return;") &&
             progressCode.Contains("package.SetText(PlaybackProgressSummary.Format(state, startupAutoHeight, AppVersion));") &&
@@ -550,7 +555,7 @@ internal static class WiringTests
         StateTests.Verify(Regex.IsMatch(code, @"StartStartupTiming\(\)\s*\{\s*startupAutoHeight = startupQuality;\s*return PlaybackTiming\.StartForStartup\(\);") &&
             Regex.IsMatch(code, @"StartStartupTiming\)\s*\{\s*FindRecentProgressAsync = \(id, ct\) => controller\?\.FindRecentProgressAsync\(id, ct\)") &&
             code.Contains("CreateAsync(playbackResolver, media, ct, timing, startupAutoHeight)") &&
-            Regex.IsMatch(progressCode, @"displayedStartup = timing;\s*discoveryToggle\.IsChecked = false;\s*SetCopyFeedback\(string\.Empty\);"),
+            Regex.IsMatch(progressCode, @"displayedStartup = timing;\s*discoveryToggle\.IsChecked = false;\s*playerReadyToggle\.IsChecked = false;\s*SetCopyFeedback\(string\.Empty\);"),
             "each new attempt, including Retry, captures its settings and clears the previous disclosure and clipboard feedback");
         StateTests.Verify(!progressCode.Contains("Timing is for this startup attempt", StringComparison.Ordinal) &&
             progressCode.Contains("progressNote.Visibility = ToVisibility(note.Length > 0);") &&

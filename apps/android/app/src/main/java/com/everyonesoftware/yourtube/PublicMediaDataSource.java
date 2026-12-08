@@ -27,6 +27,10 @@ final class PublicMediaDataSource extends BaseDataSource {
     private long remaining;
     private byte[] buffer;
     private int offset;
+    // Only a new dispatch of the same failed range on this loader instance is observable.
+    private PlayerReadyTiming.Track failedTrack;
+    private long failedPosition, failedAt = -1;
+    private int failedCount;
 
     PublicMediaDataSource(OkHttpClient http, PublicVideoSource.Attempt attempt,
             PublicVideoSource.Track video, PublicVideoSource.Track audio) {
@@ -77,6 +81,11 @@ final class PublicMediaDataSource extends BaseDataSource {
         var url = track.url().newBuilder().addQueryParameter("range", range).build();
         Call call = http.newCall(new Request.Builder().url(url).header("Accept-Encoding", "identity").build());
         attempt.enter(call);
+        var timing = attempt.readyTiming;
+        var type = AUDIO.equals(uri) ? PlayerReadyTiming.Track.AUDIO : PlayerReadyTiming.Track.VIDEO;
+        long previousFailure = failedTrack == type && failedPosition == position && failedCount == count ? failedAt : -1;
+        failedAt = -1;
+        boolean observeFirstByte = timing != null && timing.dispatched(type, previousFailure);
         // Refuse redirects, including redirects to another CDN node: no alternate target is owned.
         try (Response response = call.execute()) {
             var body = response.body();
@@ -90,10 +99,18 @@ final class PublicMediaDataSource extends BaseDataSource {
                     || response.code() == 206 && ("bytes " + range + "/" + track.size()).equals(contentRange)))
                 throw PublicVideoSource.unavailable();
             var stream = body.source();
+            if (observeFirstByte && stream.request(1)) timing.firstByte(type);
             byte[] bytes = stream.readByteArray(count);
             if (!stream.exhausted() || attempt.cancelled()) throw PublicVideoSource.unavailable();
+            if (timing != null) timing.complete(type);
             return bytes;
         } catch (IOException ignored) {
+            if (timing != null) {
+                failedAt = timing.failureTime();
+                failedTrack = type;
+                failedPosition = position;
+                failedCount = count;
+            }
             throw PublicVideoSource.unavailable();
         } finally {
             attempt.leave(call);

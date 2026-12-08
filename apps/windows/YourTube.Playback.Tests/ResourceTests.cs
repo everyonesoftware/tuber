@@ -49,6 +49,70 @@ public sealed class ResourceTests
         var e = await Assert.ThrowsAsync<PlaybackException>(() => resolver.ResolveAsync("jNQXAC9IVRw"));
         Assert.Null(e.InnerException); Assert.DoesNotContain("PRIVATE_PROVIDER_BODY", e.ToString());
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeAudioReadMeasuresBodyBeforeValidatedCompletionWithoutExtraRequests(bool oversize)
+    {
+        using var original = new HttpMessageInvoker(ResolverTests.Network());
+        using var body = new HeldBody(oversize);
+        bool initialRead = false;
+        var handler = new Handler(request => initialRead
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }
+            : original.SendAsync(request, CancellationToken.None).GetAwaiter().GetResult());
+        using var resolver = new PlaybackResolver(handler);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var audio = ResolverTests.Track(true);
+        var timing = PlaybackTiming.StartForStartup();
+        var media = await resolver.AssembleAsync("jNQXAC9IVRw", "", "", "", TimeSpan.FromSeconds(1), [ResolverTests.Track(), audio], deadline.Token, timing);
+        Assert.Equal(default, timing.ReadStartup()!.PlayerReady.Audio);
+        var before = handler.Calls;
+        initialRead = true;
+        var read = resolver.ReadResourceAsync(media, audio.Uri, 0, 2, timing, deadline.Token);
+        try
+        {
+            await body.SecondRead.Task.WaitAsync(deadline.Token);
+            var partial = timing.ReadStartup()!.PlayerReady;
+            Assert.NotNull(partial.Audio.StartedMs);
+            Assert.True(partial.Audio.FirstByteMs >= partial.Audio.StartedMs);
+            Assert.Null(partial.Audio.CompletedMs);
+            Assert.Equal(default, partial.Video);
+        }
+        finally { body.Release.TrySetResult(); }
+        if (oversize)
+        {
+            Assert.Equal("invalid_range", (await Assert.ThrowsAsync<PlaybackException>(() => read)).Code);
+            Assert.Null(timing.ReadStartup()!.PlayerReady.Audio.CompletedMs);
+        }
+        else
+        {
+            Assert.Equal(new byte[] { 1, 2 }, (await read).Bytes);
+            var completed = timing.ReadStartup()!.PlayerReady.Audio;
+            Assert.True(completed.CompletedMs >= completed.FirstByteMs);
+        }
+        Assert.Equal(before + 1, handler.Calls);
+    }
+
+    private sealed class HeldBody(bool oversize) : MemoryStream
+    {
+        public override bool CanSeek => false;
+        public TaskCompletionSource SecondRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int reads;
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int n = ++reads;
+            if (n == 2)
+            {
+                SecondRead.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+            }
+            if (n > (oversize ? 3 : 2)) return 0;
+            buffer.Span[0] = (byte)n;
+            return 1;
+        }
+    }
     [Theory][InlineData("")][InlineData("https://www.youtube.com/watch?v=jNQXAC9IVRw")][InlineData("jNQXAC9IVRw\n")]
     public async Task RejectsNonCanonicalVideoIdsBeforeNetwork(string id)
     {

@@ -22,12 +22,16 @@ internal sealed partial class MainWindow
     private readonly TextBlock progressSummary = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock progressNote = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private readonly TextBlock reachabilityDetails = new() { FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(29, 0, 5, 4) };
+    private readonly TextBlock playerReadyDetails = new() { FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(5, 0, 5, 4) };
     private readonly Button progressRetry = new() { Content = "Retry playback", Visibility = Visibility.Collapsed };
     private readonly Button progressCopy = new() { Content = "Copy startup summary", IsEnabled = false };
     private readonly TextBlock copyFeedback = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private readonly List<StartupRow> progressRows = [];
     private readonly List<StartupRow> discoveryRows = [];
-    private readonly ToggleButton discoveryToggle = new() { Padding = new Thickness(0), BorderThickness = new Thickness(0),
+    private readonly ToggleButton discoveryToggle = StartupDisclosure();
+    private readonly ToggleButton playerReadyToggle = StartupDisclosure();
+    private static ToggleButton StartupDisclosure() => new() { Padding = new Thickness(0), BorderThickness = new Thickness(0),
+        IsChecked = false, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private PlaybackTiming? displayedStartup;
     private DispatcherQueueTimer? progressClock;
@@ -37,7 +41,6 @@ internal sealed partial class MainWindow
     private void WireStartupEnd(NativePlaybackSession session) => session.Ended += () =>
     {
         if (closed || !ReferenceEquals(playback.Active, session)) return;
-        playback.StartupTiming?.Mark(PlaybackTimingStage.NativePlaybackEnded);
         if (playerProgressOpen) RenderPlaybackProgress();
     };
 
@@ -58,17 +61,18 @@ internal sealed partial class MainWindow
         var rows = new StackPanel { Spacing = 1 };
         foreach (var label in PlaybackProgressSummary.StartupLabels)
         {
-            bool disclosure = progressRows.Count == 0;
-            var row = new StartupRow(label, disclosure: disclosure);
+            bool discovery = progressRows.Count == 0;
+            var toggle = discovery ? discoveryToggle : progressRows.Count == PlaybackProgressSummary.PlayerReadyStep ? playerReadyToggle : null;
+            var row = new StartupRow(label, disclosure: toggle is not null);
             progressRows.Add(row);
-            if (!disclosure) { rows.Children.Add(row.View); continue; }
-            discoveryToggle.Content = row.View;
-            discoveryToggle.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            AutomationProperties.SetName(discoveryToggle, label);
+            if (toggle is null) { rows.Children.Add(row.View); continue; }
+            toggle.Content = row.View;
+            AutomationProperties.SetName(toggle, label);
             AutomationProperties.SetAccessibilityView(row.View, AccessibilityView.Raw);
-            rows.Children.Add(discoveryToggle);
+            rows.Children.Add(toggle);
             var details = new StackPanel();
-            foreach (var detailLabel in PlaybackProgressSummary.DiscoveryLabels)
+            if (!discovery) details.Children.Add(playerReadyDetails);
+            else foreach (var detailLabel in PlaybackProgressSummary.DiscoveryLabels)
             {
                 var child = new StartupRow(detailLabel, detail: true);
                 discoveryRows.Add(child);
@@ -79,14 +83,14 @@ internal sealed partial class MainWindow
             var branch = new Border { Child = details, Margin = new Thickness(17, 0, 0, 4),
                 Padding = new Thickness(8, 0, 0, 0), BorderThickness = new Thickness(1, 0, 0, 0),
                 BorderBrush = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(100, 144, 144, 144)) };
-            void ShowDiscovery(bool expanded)
+            void ShowDetails(bool expanded)
             {
                 branch.Visibility = ToVisibility(expanded);
                 row.SetExpanded(expanded);
             }
-            discoveryToggle.Checked += (_, _) => ShowDiscovery(true);
-            discoveryToggle.Unchecked += (_, _) => ShowDiscovery(false);
-            ShowDiscovery(false);
+            toggle.Checked += (_, _) => ShowDetails(true);
+            toggle.Unchecked += (_, _) => ShowDetails(false);
+            ShowDetails(false);
             rows.Children.Add(branch);
         }
         feed.Children.Add(rows);
@@ -171,17 +175,20 @@ internal sealed partial class MainWindow
         {
             displayedStartup = timing;
             discoveryToggle.IsChecked = false;
+            playerReadyToggle.IsChecked = false;
             SetCopyFeedback(string.Empty);
         }
         progressCopy.IsEnabled = true;
         bool started = state.Completed == PlaybackStartupSnapshot.StepCount;
         SetText(progressSummary, state.Failed ? "Couldn’t start playback" : started ? "Playback started" :
-            state.EndedUnconfirmed ? "Video ended" : $"{state.Completed} of {PlaybackStartupSnapshot.StepCount} steps complete");
+            state.EndedUnconfirmed ? "Video ended" : state.SourceReplaced ? "Original player source replaced" :
+            $"{state.Completed} of {PlaybackStartupSnapshot.StepCount} steps complete");
         SetText(progressTotal, Seconds(state.ElapsedMs) + (started ? " to start" : " elapsed"));
         bool canRetry = playback.Error is not null && !playback.Busy;
         string note = state.Failed ? playback.Error ?? "Try loading this video again." : started
             ? (canRetry ? "Playback started, then stopped. You can retry." : string.Empty)
-            : state.EndedUnconfirmed ? "The video ended before startup timing could be confirmed." : StartupNotes[state.Completed];
+            : state.EndedUnconfirmed ? "The video ended before startup timing could be confirmed." :
+            state.SourceReplaced ? "The original source changed before startup timing could be confirmed." : StartupNotes[state.Completed];
         SetText(progressNote, note);
         progressNote.Visibility = ToVisibility(note.Length > 0);
         if (!canRetry && progressRetry.FocusState != FocusState.Unfocused)
@@ -191,6 +198,9 @@ internal sealed partial class MainWindow
             progressRows[i].Render(i, state);
         if (AutomationProperties.GetItemStatus(discoveryToggle) != progressRows[0].AccessibleStatus)
             AutomationProperties.SetItemStatus(discoveryToggle, progressRows[0].AccessibleStatus);
+        var readyStatus = progressRows[PlaybackProgressSummary.PlayerReadyStep].AccessibleStatus;
+        if (AutomationProperties.GetItemStatus(playerReadyToggle) != readyStatus)
+            AutomationProperties.SetItemStatus(playerReadyToggle, readyStatus);
         for (int i = 0; i < discoveryRows.Count; i++)
         {
             var duration = state.Discovery.Durations[i];
@@ -201,6 +211,7 @@ internal sealed partial class MainWindow
                 state.Completed > 0 ? "Not needed" : state.IsFinal ? "Not run" : "Waiting", checks);
         }
         SetText(reachabilityDetails, string.Join('\n', PlaybackProgressSummary.ReachabilityLines(state.Discovery, includeCount: false)));
+        SetText(playerReadyDetails, string.Join('\n', PlaybackProgressSummary.PlayerReadyLines(state)));
         if (state.IsFinal) progressClock?.Stop();
         else if (progressClock is { IsRunning: false }) progressClock.Start();
     }
@@ -258,7 +269,7 @@ internal sealed partial class MainWindow
         {
             bool current = index == snapshot.Completed;
             RenderStatus(current && !snapshot.IsFinal, current && snapshot.Failed, index < snapshot.Completed,
-                current && snapshot.EndedUnconfirmed, snapshot.StepDurations[index]);
+                current && snapshot.IsFinal && !snapshot.Failed, snapshot.StepDurations[index]);
         }
 
         public void RenderStatus(bool active, bool failed, bool done, bool unconfirmed, long? duration, string waiting = "Waiting", StreamCheckProgress? checks = null)

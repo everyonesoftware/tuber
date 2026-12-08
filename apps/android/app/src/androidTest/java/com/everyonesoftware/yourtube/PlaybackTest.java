@@ -25,12 +25,17 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
+import androidx.media3.common.Timeline;
 import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.AssetDataSource;
+import androidx.media3.datasource.TransferListener;
 import androidx.media3.exoplayer.dash.DashMediaSource;
+import androidx.media3.exoplayer.source.BaseMediaSource;
+import androidx.media3.exoplayer.source.MediaPeriod;
+import androidx.media3.exoplayer.upstream.Allocator;
 import androidx.media3.ui.PlayerView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -360,6 +365,78 @@ public final class PlaybackTest {
             assertTrue(playerWindow.findAccessibilityNodeInfosByText(activityString(R.string.player_no_captions)).isEmpty());
             scenario.onActivity(activity -> assertNotNull(stage(activity).getPlayer()));
         }
+    }
+
+    @Test public void playerReadyDetailsCopyWhileCollapsedAndShowRealDecoderAndBufferingTimes() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> activity.openSource(fixture(), false));
+            await(scenario, player -> player.getPlaybackState() == Player.STATE_READY, "paused startup ready");
+            var instrumentation = InstrumentationRegistry.getInstrumentation();
+            var ui = instrumentation.getUiAutomation();
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playbackProgress"), .5f, .5f);
+            var progress = awaitWindow(ui, "Player ready");
+            var ready = progress.findAccessibilityNodeInfosByText("Player ready").get(0);
+            assertTrue("Player ready must be a disclosure", ready.isCheckable());
+            assertFalse(ready.isChecked());
+            assertTrue(progress.findAccessibilityNodeInfosByText("Initial buffering").isEmpty());
+            assertTrue(progress.findAccessibilityNodeInfosByText("Copy startup summary").get(0)
+                    .performAction(AccessibilityNodeInfo.ACTION_CLICK));
+            scenario.onActivity(activity -> {
+                var clipboard = activity.getSystemService(android.content.ClipboardManager.class);
+                var clip = clipboard.getPrimaryClip();
+                assertNotNull(clip);
+                assertTrue(clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"));
+                String summary = clip.getItemAt(0).getText().toString();
+                for (String metric : new String[]{"Initial buffering", "Video decoder init", "Audio decoder init"}) {
+                    assertTrue(metric, summary.matches("(?s).*" + metric + ": [0-9]+\\.[0-9]{2} s.*"));
+                }
+                assertFalse(summary.contains("range"));
+                assertFalse(summary.contains("asset:"));
+            });
+            assertTrue(ready.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+            assertFalse(awaitWindow(ui, "Initial buffering").findAccessibilityNodeInfosByText("Video decoder init").isEmpty());
+        }
+    }
+
+    @Test public void playerEndingBeforeReadyFreezesStartupAsUnconfirmed() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            // The source has no initial timeline, then resolves to zero periods during preparation.
+            scenario.onActivity(activity -> activity.openSource(new BaseMediaSource() {
+                @Override public MediaItem getMediaItem() { return MediaItem.EMPTY; }
+                @Override protected void prepareSourceInternal(TransferListener listener) { refreshSourceInfo(Timeline.EMPTY); }
+                @Override public void maybeThrowSourceInfoRefreshError() {}
+                @Override public MediaPeriod createPeriod(MediaPeriodId id, Allocator allocator, long position) {
+                    throw new AssertionError("An empty timeline has no media periods");
+                }
+                @Override public void releasePeriod(MediaPeriod period) {}
+                @Override protected void releaseSourceInternal() {}
+            }, false));
+            await(scenario, player -> player.getPlaybackState() == Player.STATE_ENDED, "empty source ended without error");
+            var ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playbackProgress"), .5f, .5f);
+            var first = copyStartupSummary(scenario, ui);
+            assertTrue("Must observe initial buffering:\n" + first, first.matches("(?s).*Initial buffering: [0-9]+\\.[0-9]{2} s.*"));
+            SystemClock.sleep(250);
+            assertEquals("Startup and buffering clocks must stop at Ended", first, copyStartupSummary(scenario, ui));
+            assertTrue(first.contains("Startup: Startup unconfirmed"));
+            assertTrue(first.contains("Player ready: Not measured"));
+            assertTrue(first.matches("(?s).*Initial buffering: [0-9]+\\.[0-9]{2} s \\(Interrupted\\).*"));
+            awaitWindow(ui, "Startup unconfirmed");
+            await(scenario, player -> player.getPlaybackState() == Player.STATE_ENDED, "progress does not change playback");
+        }
+    }
+
+    private static String copyStartupSummary(ActivityScenario<MainActivity> scenario, android.app.UiAutomation ui) {
+        var window = awaitWindow(ui, "Copy startup summary");
+        assertTrue(window.findAccessibilityNodeInfosByText("Copy startup summary").get(0)
+                .performAction(AccessibilityNodeInfo.ACTION_CLICK));
+        var text = new AtomicReference<String>();
+        scenario.onActivity(activity -> {
+            var clip = activity.getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
+            assertNotNull(clip);
+            text.set(clip.getItemAt(0).getText().toString());
+        });
+        return text.get();
     }
 
     private static String activityString(int resource) {

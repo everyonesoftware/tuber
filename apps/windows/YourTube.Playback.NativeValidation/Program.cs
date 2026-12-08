@@ -165,6 +165,9 @@ public sealed partial class ProofApplication : Application, Microsoft.UI.Xaml.Ma
             lifecycle = await NativeLifecycleProof.RunAsync(element, resolver, mediaById, nextStage => stage = nextStage);
             if (fixture)
             {
+                stage = "player-ready-diagnostics";
+                var playerReady = await PlayerReadyProof.RunAsync(element);
+                Write(evidence, "player-ready.json", new { sourceSha, playerReady });
                 stage = "history-resume";
                 await CheckHistoryResumeAsync(element, resolver, mediaById[FixtureResolver.PrimaryId]);
                 stage = "quality-handoff";

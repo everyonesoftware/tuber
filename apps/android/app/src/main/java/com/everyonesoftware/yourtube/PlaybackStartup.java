@@ -15,13 +15,14 @@ final class PlaybackStartup {
 
     private final boolean online, autoplay;
     private final LongSupplier clock;
+    final PlayerReadyTiming readyTiming;
     private final long startedAt;
     private final long[] milestones = new long[STAGES.length];
     private long latestMillis;
-    private boolean failed;
+    private boolean failed, endedUnconfirmed;
     private PlaybackProgressFlyout flyout;
     private StreamDiscovery discovery;
-    boolean discoveryExpanded;
+    boolean discoveryExpanded, readyExpanded;
 
     PlaybackStartup(boolean online, boolean autoplay) {
         this(online, autoplay, SystemClock::elapsedRealtime);
@@ -36,19 +37,31 @@ final class PlaybackStartup {
         this.autoplay = autoplay;
         this.clock = clock;
         startedAt = clock.getAsLong();
+        readyTiming = new PlayerReadyTiming(clock);
         Arrays.fill(milestones, -1);
     }
 
     void mark(Stage stage) {
-        if (failed || !includes(stage) || milestoneMillis(stage) >= 0 || !autoplay && !isStarting()) return;
-        long measured = sinceStart();
+        if (failed || endedUnconfirmed || !includes(stage) || milestoneMillis(stage) >= 0 || !autoplay && !isStarting()) return;
+        long at = stage == Stage.READY ? readyTiming.ready() : clock.getAsLong();
+        long measured = at - startedAt;
+        if (stage == Stage.ATTACHED) readyTiming.attached(at);
         milestones[stage.ordinal()] = measured;
         latestMillis = measured;
         refresh();
     }
 
+    void ended() {
+        if (!isStarting()) return;
+        readyTiming.freeze();
+        latestMillis = sinceStart();
+        endedUnconfirmed = true;
+        refresh();
+    }
+
     void failed() {
-        if (failed) return;
+        if (failed || endedUnconfirmed) return;
+        readyTiming.freeze();
         // A later playback error must not turn the startup total into watch time.
         latestMillis = elapsedMillis();
         failed = true;
@@ -72,7 +85,7 @@ final class PlaybackStartup {
     }
 
     boolean isStarting() {
-        return !failed && endpointMillis() < 0;
+        return !failed && !endedUnconfirmed && endpointMillis() < 0;
     }
 
     private long endpointMillis() { return milestoneMillis(autoplay ? Stage.PLAYING : Stage.READY); }
@@ -82,6 +95,7 @@ final class PlaybackStartup {
     boolean failedToStart() { return failed && endpointMillis() < 0; }
 
     int resultLabel(StreamDiscovery.Snapshot snapshot) {
+        if (endedUnconfirmed) return R.string.playback_progress_unconfirmed;
         if (failedToStart()) {
             if (snapshot != null && snapshot.active == StreamDiscovery.Step.COMPATIBLE_TRACKS
                     && snapshot.counts != null && (snapshot.counts.video() == 0 || snapshot.counts.audio() == 0))
