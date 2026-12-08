@@ -45,6 +45,8 @@
     <string name="settings">Settings</string>
     <string name="close_settings">Close settings</string>
     <string name="settings_theme">Appearance theme</string>
+    <string name="settings_update_history">Update YouTube History</string>
+    <string name="settings_update_history_description">Report videos and watched progress to your selected YouTube identity. Experimental. Starts on each normal launch.</string>
     <string name="updates_current_version">Current Version: %1$s</string>
     <string name="updates_version_unknown">Unknown</string>
     <string name="updates_check">Check for updates</string>

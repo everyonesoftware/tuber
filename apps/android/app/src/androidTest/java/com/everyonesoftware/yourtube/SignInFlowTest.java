@@ -1612,6 +1612,146 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void nativePlaybackReportsStartAndFlushesWatchedRangeOnCloseForSelectedBrand() throws Exception {
+        var provider = new ReportingFake();
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "A recommendation");
+                scenario.onActivity(activity -> activity.findViewById(R.id.settings_button).performClick());
+                await(scenario, "Update YouTube History");
+                scenario.onActivity(activity -> activity.findViewById(R.id.settings_button).performClick());
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                assertTrue(provider.watchStarted.await(5, TimeUnit.SECONDS));
+                waitFor(scenario, activity -> {
+                    androidx.media3.ui.PlayerView view = activity.findViewById(R.id.player);
+                    return view.getPlayer().getCurrentPosition() > 900;
+                }, "enough media time for a final checkpoint");
+                scenario.onActivity(activity -> activity.getOnBackPressedDispatcher().onBackPressed());
+                assertTrue(provider.watchFlushed.await(5, TimeUnit.SECONDS));
+                assertEquals(1, provider.watchStarts.get());
+                await(scenario, "A recommendation");
+            }
+        });
+    }
+
+    @Test public void historyReportingDoesNotRefreshAnExpiringSession() throws Exception {
+        var provider = new ReportingFake() {
+            @Override public Session refresh(String token) throws Failure {
+                Session active = super.refresh(token);
+                // Valid when restored, but stale by the time the initial Home response is delivered.
+                return new Session(active.accessToken(), active.refreshToken(), System.currentTimeMillis() + 61_000);
+            }
+
+            @Override public HomePage homePage(Session session, Identity identity, String cursor) throws Failure {
+                long untilStale = session.expiresAtMs() - System.currentTimeMillis() - 60_000;
+                if (untilStale > 0) SystemClock.sleep(untilStale + 20);
+                return super.homePage(session, identity, cursor);
+            }
+        };
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "A recommendation");
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                assertFalse(provider.watchStarted.await(1_200, TimeUnit.MILLISECONDS));
+                assertEquals(1, provider.refreshes.get());
+                assertEquals("refresh-fixture", store.load().refreshToken());
+            }
+        });
+    }
+
+    @Test public void normalActivityFinishFlushesWatchedRange() throws Exception {
+        var provider = new ReportingFake();
+        provider.holdProgress = true;
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "A recommendation");
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                assertTrue(provider.watchStarted.await(5, TimeUnit.SECONDS));
+                waitFor(scenario, activity -> {
+                    androidx.media3.ui.PlayerView view = activity.findViewById(R.id.player);
+                    return view.getPlayer().getCurrentPosition() > 1000;
+                }, "enough media time to flush on exit");
+                scenario.onActivity(activity -> {
+                    activity.finish();
+                    // A second close during the same drain must preserve the finish callback.
+                    activity.getOnBackPressedDispatcher().onBackPressed();
+                });
+                assertTrue(provider.watchFlushed.await(5, TimeUnit.SECONDS));
+                assertFalse("Finishing must not retire the admitted checkpoint", provider.progressCancelled);
+                long deadline = SystemClock.elapsedRealtime() + 3_000;
+                while (scenario.getState() != androidx.lifecycle.Lifecycle.State.DESTROYED
+                        && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50);
+                assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, scenario.getState());
+            }
+        });
+    }
+
+    @Test public void historyOptOutSurvivesActivityRecreationAndPlaybackStillWorks() throws Exception {
+        var provider = new ReportingFake();
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "A recommendation");
+                scenario.onActivity(activity -> activity.findViewById(R.id.settings_button).performClick());
+                await(scenario, "Update YouTube History");
+                scenario.onActivity(activity -> {
+                    android.widget.Switch toggle = activity.findViewById(android.R.id.content).findViewWithTag("watchHistoryToggle");
+                    assertTrue(toggle.isChecked());
+                    toggle.performClick();
+                    assertFalse(toggle.isChecked());
+                });
+                scenario.recreate();
+                scenario.onActivity(activity -> {
+                    android.widget.Switch toggle = activity.findViewById(android.R.id.content).findViewWithTag("watchHistoryToggle");
+                    assertFalse(toggle.isChecked());
+                    activity.findViewById(R.id.settings_button).performClick();
+                });
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                assertFalse(provider.watchStarted.await(800, TimeUnit.MILLISECONDS));
+                scenario.onActivity(activity -> activity.getOnBackPressedDispatcher().onBackPressed());
+                assertEquals(0, provider.watchStarts.get());
+            }
+        });
+    }
+
+    private static class ReportingFake extends Fake {
+        final CountDownLatch watchStarted = new CountDownLatch(1), watchFlushed = new CountDownLatch(1);
+        final AtomicInteger watchStarts = new AtomicInteger();
+        boolean holdProgress;
+        volatile boolean progressCancelled;
+        private final WatchRecord record = new WatchRecord() {};
+        ReportingFake() { super(false); }
+
+        @Override public WatchRecord recordWatchStart(Session session, Identity identity, String id, long duration, long position,
+                java.util.function.BooleanSupplier cancelled) {
+            assertFalse(cancelled.getAsBoolean());
+            assertEquals("brand-page", identity.pageId());
+            assertEquals("ZYXWVUTSRQP", id);
+            assertTrue(position >= 0 && position < duration);
+            watchStarts.incrementAndGet();
+            watchStarted.countDown();
+            return record;
+        }
+
+        @Override public void recordWatchProgress(Session session, Identity identity, WatchRecord actual, long start, long end,
+                java.util.function.BooleanSupplier cancelled) {
+            assertFalse(cancelled.getAsBoolean());
+            assertEquals("brand-page", identity.pageId());
+            assertSame(record, actual);
+            assertTrue(start >= 0 && end - start >= 500);
+            if (holdProgress) SystemClock.sleep(400);
+            progressCancelled = cancelled.getAsBoolean();
+            watchFlushed.countDown();
+        }
+    }
+
     private interface Run { void run(YouTubeLoginStore store) throws Exception; }
     private static void withFixture(Fake fake, Run run) throws Exception {
         YouTubeLoginStore store = new YouTubeLoginStore(InstrumentationRegistry.getInstrumentation().getTargetContext());
@@ -1678,7 +1818,7 @@ public final class SignInFlowTest {
         return false;
     }
 
-    private static final class Fake implements YouTubeAuth {
+    private static class Fake implements YouTubeAuth {
         final boolean held;
         final AtomicInteger polls = new AtomicInteger();
         final AtomicInteger registrations = new AtomicInteger();

@@ -2,6 +2,7 @@ package com.everyonesoftware.yourtube;
 
 import java.net.URI;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /** Blocking provider operations for a worker thread. The caller owns session storage and UI. */
 interface YouTubeAuth {
@@ -78,6 +79,19 @@ interface YouTubeAuth {
     HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure, InterruptedException;
     default HistoryPage historyPage(Session session, Identity identity, String cursor) throws Failure, InterruptedException {
         return historyPage(session, identity, cursor, null);
+    }
+
+    /** Opaque acknowledgement owned by the account client that returned it. */
+    interface WatchRecord { }
+
+    default WatchRecord recordWatchStart(Session session, Identity identity, String videoId, long durationMs, long positionMs,
+                                        BooleanSupplier cancelled) throws Failure, InterruptedException {
+        throw new Failure(Problem.INVALID_RESPONSE);
+    }
+
+    default void recordWatchProgress(Session session, Identity identity, WatchRecord record, long startMs, long endMs,
+                                     BooleanSupplier cancelled) throws Failure, InterruptedException {
+        throw new Failure(Problem.INVALID_RESPONSE);
     }
 
     static boolean allowedActivation(URI uri) {

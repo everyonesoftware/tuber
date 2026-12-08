@@ -6,9 +6,11 @@ import java.net.ConnectException;
 import java.net.SocketException;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,7 +18,10 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,6 +48,15 @@ final class TvYouTubeAuth implements YouTubeAuth {
     private static final String BROWSER_VERSION = "22.lts.3.306369-gold";
     private static final String TOKEN_PATH = "/o/oauth2/token";
     private static final String HISTORY_PATH = "/youtubei/v1/browse";
+    private static final String PLAYER_PATH = "/youtubei/v1/player";
+    private static final String WATCH_START_PATH = "/api/stats/playback";
+    private static final String WATCH_PROGRESS_PATH = "/api/stats/watchtime";
+    // TV_DOWNGRADED profile used by Windows, not the regular TV browse profile.
+    private static final String WATCH_PLAYER_VERSION = "5.20260901";
+    private static final String WATCH_PLAYER_AGENT = "Mozilla/5.0 (DirectFB; Linux x86_64) Cobalt/4.13031-qa (unlike Gecko) Starboard/1";
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final BooleanSupplier ACTIVE = () -> false;
+    private static final int HEADERS_ONLY = 0;
     private static final int MAX_BOOTSTRAP = 8 * 1024 * 1024;
     private static final int MAX_PRIVATE = 4 * 1024 * 1024;
     private static final int MAX_DEPTH = 64;
@@ -59,6 +73,12 @@ final class TvYouTubeAuth implements YouTubeAuth {
     interface Transport {
         Reply fetch(URI uri, Map<String, String> headers, String body, int limit)
                 throws IOException, InterruptedException, Failure;
+
+        default Reply fetch(URI uri, Map<String, String> headers, String body, int limit, BooleanSupplier cancelled)
+                throws IOException, InterruptedException, Failure {
+            checkCancelled(cancelled);
+            return fetch(uri, headers, body, limit);
+        }
     }
     interface Delay { void sleep(long millis) throws InterruptedException; }
     record Reply(int status, String body, boolean hasRetryAfter) {
@@ -186,6 +206,131 @@ final class TvYouTubeAuth implements YouTubeAuth {
             accounts.add(new Identity(name, present(byline) ? byline : null, pageId));
         }
         return true;
+    }
+
+    private record RecordedWatch(TvYouTubeAuth owner, Identity identity, String videoId,
+                                 long durationMs, String nonce, String trackingQuery) implements WatchRecord {
+        @Override public String toString() { return "WatchRecord[redacted]"; }
+    }
+
+    @Override public WatchRecord recordWatchStart(Session session, Identity identity, String videoId, long durationMs,
+                                                 long positionMs, BooleanSupplier cancelled) throws Failure, InterruptedException {
+        checkCancelled(cancelled);
+        validateSession(session);
+        if (identity == null || (identity.pageId() != null && !validHeader(identity.pageId()))
+                || !HistoryResults.isVideoId(videoId) || durationMs <= 0 || positionMs < 0 || positionMs > durationMs) throw invalid();
+
+        Client client = bootstrap(cancelled);
+        int timestamp = discoverWatchContext(videoId, cancelled);
+        checkCancelled(cancelled);
+        validateSession(session);
+        byte[] nonceBytes = new byte[12];
+        RANDOM.nextBytes(nonceBytes);
+        String nonce = Base64.getUrlEncoder().withoutPadding().encodeToString(nonceBytes);
+        String pageId = identity.pageId();
+        JSONObject playerClient = object("clientName", "TVHTML5", "clientVersion", WATCH_PLAYER_VERSION,
+                "clientScreen", "WATCH", "userAgent", WATCH_PLAYER_AGENT, "acceptLanguage", "en",
+                "acceptRegion", "US", "utcOffsetMinutes", "0", "visitorData", client.visitor());
+        JSONObject payload = object("context", object("client", playerClient, "user", tvUser(pageId)), "videoId", videoId,
+                "cpn", nonce, "playbackContext", object("contentPlaybackContext", object("html5Preference", "HTML5_PREF_WANTS",
+                        "lactMilliseconds", 60000, "signatureTimestamp", timestamp), "devicePlaybackCapabilities",
+                        object("supportsVp9Encoding", true, "supportXhr", false)));
+        var headers = watchHeaders(session, pageId, WATCH_PLAYER_AGENT);
+        headers.put("X-Youtube-Client-Name", "7");
+        headers.put("X-Youtube-Client-Version", WATCH_PLAYER_VERSION);
+        if (!client.visitor().isEmpty()) headers.put("X-Goog-Visitor-Id", client.visitor());
+        Reply reply = exchange(ORIGIN.resolve(PLAYER_PATH), Collections.unmodifiableMap(headers), payload.toString(), MAX_PRIVATE, false, cancelled);
+        if (!successful(reply)) throw invalid();
+        JSONObject player = json(reply.body());
+        if (player.has("error") || watchLookupSignedOut(player)
+                || !"OK".equals(at(player, "playabilityStatus", "status"))
+                || !videoId.equals(at(player, "videoDetails", "videoId"))) throw invalid();
+        String query = WatchPlayerContext.trackingQuery(string(at(player, "playbackTracking", "videostatsWatchtimeUrl", "baseUrl")));
+        if (query == null) throw invalid();
+        var record = new RecordedWatch(this, identity, videoId, durationMs, nonce, query);
+        sendWatchTracking(session, record, WATCH_START_PATH, "&cmt=" + watchSeconds(positionMs), cancelled);
+        return record;
+    }
+
+    private static boolean watchLookupSignedOut(Object value) {
+        if (value instanceof JSONObject object) {
+            if (Boolean.TRUE.equals(object.opt("loggedOut")) || object.has("tvSignInRenderer")) return true;
+            for (var keys = object.keys(); keys.hasNext();) {
+                String key = keys.next();
+                Object child = object.opt(key);
+                if ("tabRenderer".equals(key) && Boolean.FALSE.equals(at(child, "selected"))) continue;
+                if (watchLookupSignedOut(child)) return true;
+            }
+        } else if (value instanceof JSONArray array) {
+            for (int i = 0; i < array.length(); i++) if (watchLookupSignedOut(array.opt(i))) return true;
+        }
+        return false;
+    }
+
+    @Override public void recordWatchProgress(Session session, Identity identity, WatchRecord handle, long startMs,
+                                              long endMs, BooleanSupplier cancelled) throws Failure, InterruptedException {
+        checkCancelled(cancelled);
+        validateSession(session);
+        // A rotated session is allowed; a value-equal Identity from another selection is not.
+        if (!(handle instanceof RecordedWatch record) || record.owner() != this || record.identity() != identity
+                || startMs < 0 || endMs <= startMs || endMs > record.durationMs()) throw invalid();
+        String end = watchSeconds(endMs);
+        sendWatchTracking(session, record, WATCH_PROGRESS_PATH,
+                "&st=" + watchSeconds(startMs) + "&et=" + end + "&cmt=" + end, cancelled);
+    }
+
+    private int discoverWatchContext(String videoId, BooleanSupplier cancelled) throws Failure, InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
+        // Distinguish the discovery budget from retirement of the caller's attempt.
+        var timedOut = new AtomicBoolean();
+        BooleanSupplier stop = () -> {
+            if (cancelled.getAsBoolean()) return true;
+            if (System.nanoTime() - deadline < 0) return false;
+            timedOut.set(true);
+            return true;
+        };
+        try {
+            String path = WatchPlayerContext.scriptPath(watchPublic("/watch?v=" + videoId, stop));
+            if (path == null) throw invalid();
+            int timestamp = WatchPlayerContext.signatureTimestamp(watchPublic(path, stop));
+            checkCancelled(stop);
+            if (timestamp <= 0) throw invalid();
+            return timestamp;
+        } catch (InterruptedException interrupted) {
+            if (timedOut.get() && !cancelled.getAsBoolean()) throw new Failure(Problem.NETWORK);
+            throw interrupted;
+        }
+    }
+
+    private String watchPublic(String path, BooleanSupplier cancelled) throws Failure, InterruptedException {
+        Reply reply = exchange(ORIGIN.resolve(path), Collections.emptyMap(), null, MAX_BOOTSTRAP, false, cancelled);
+        if (!successful(reply)) throw invalid();
+        return reply.body();
+    }
+
+    private void sendWatchTracking(Session session, RecordedWatch record, String path, String position,
+                                   BooleanSupplier cancelled) throws Failure, InterruptedException {
+        checkCancelled(cancelled);
+        validateSession(session);
+        URI target = ORIGIN.resolve(path + "?ns=yt&ver=2&docid=" + record.videoId() + "&len=" + watchSeconds(record.durationMs())
+                + position + "&cpn=" + record.nonce() + record.trackingQuery());
+        var headers = Collections.unmodifiableMap(watchHeaders(session, record.identity().pageId(), AGENT));
+        if (!successful(exchange(target, headers, null, HEADERS_ONLY, false, cancelled))) throw invalid();
+    }
+
+    private static LinkedHashMap<String, String> watchHeaders(Session session, String pageId, String agent) {
+        var headers = new LinkedHashMap<String, String>();
+        headers.put("User-Agent", agent);
+        headers.put("Referer", ORIGIN + "/tv");
+        headers.put("Authorization", "Bearer " + session.accessToken());
+        if (pageId != null) headers.put("X-Goog-PageId", pageId);
+        return headers;
+    }
+
+    private static boolean successful(Reply reply) { return reply.status() >= 200 && reply.status() < 300; }
+
+    private static String watchSeconds(long millis) {
+        return java.math.BigDecimal.valueOf(millis, 3).stripTrailingZeros().toPlainString();
     }
 
     private JSONObject browse(Session session, Identity identity, String browseId, String cursor) throws Failure, InterruptedException {
@@ -620,15 +765,18 @@ final class TvYouTubeAuth implements YouTubeAuth {
         return null;
     }
 
-    private Client bootstrap() throws Failure, InterruptedException {
-        checkInterrupted();
+    private Client bootstrap() throws Failure, InterruptedException { return bootstrap(ACTIVE); }
+
+    private Client bootstrap(BooleanSupplier cancelled) throws Failure, InterruptedException {
+        checkCancelled(cancelled);
         Client cached = discovered;
         if (cached != null) return cached;
         discoveryLock.lockInterruptibly();
         try {
+            checkCancelled(cancelled);
             cached = discovered;
             if (cached != null) return cached;
-            String html = get(ORIGIN.resolve("/tv"));
+            String html = get(ORIGIN.resolve("/tv"), cancelled);
             String path = "";
             for (Pattern pattern : SCRIPT_PATHS) {
                 path = match(pattern, html);
@@ -639,10 +787,10 @@ final class TvYouTubeAuth implements YouTubeAuth {
             if (!"https".equalsIgnoreCase(script.getScheme()) || !"www.youtube.com".equalsIgnoreCase(script.getHost())
                     || (script.getPort() != -1 && script.getPort() != 443) || script.getRawUserInfo() != null
                     || script.getRawFragment() != null || script.getPath().isEmpty()) throw invalid();
-            Matcher credentials = CREDENTIALS.matcher(get(script));
+            Matcher credentials = CREDENTIALS.matcher(get(script, cancelled));
             if (!credentials.find()) throw invalid();
             String version = match(VERSION, html);
-            checkInterrupted();
+            checkCancelled(cancelled);
             cached = new Client(credentials.group(1), credentials.group(2), version.isEmpty() ? "7.20260901.15.00" : version,
                     match(VISITOR, html));
             discovered = cached;
@@ -652,8 +800,8 @@ final class TvYouTubeAuth implements YouTubeAuth {
         }
     }
 
-    private String get(URI uri) throws Failure, InterruptedException {
-        Reply reply = exchange(uri, Collections.singletonMap("User-Agent", AGENT), null, MAX_BOOTSTRAP, false);
+    private String get(URI uri, BooleanSupplier cancelled) throws Failure, InterruptedException {
+        Reply reply = exchange(uri, Collections.singletonMap("User-Agent", AGENT), null, MAX_BOOTSTRAP, false, cancelled);
         if (reply.status() != 200) throw new Failure(reply.status() >= 500 || reply.status() == 429 ? Problem.NETWORK : Problem.INVALID_RESPONSE);
         return reply.body();
     }
@@ -723,18 +871,23 @@ final class TvYouTubeAuth implements YouTubeAuth {
 
     private Reply exchange(URI uri, Map<String, String> headers, String body, int limit, boolean polling)
             throws Failure, InterruptedException {
-        checkInterrupted();
+        return exchange(uri, headers, body, limit, polling, ACTIVE);
+    }
+
+    private Reply exchange(URI uri, Map<String, String> headers, String body, int limit, boolean polling, BooleanSupplier cancelled)
+            throws Failure, InterruptedException {
+        checkCancelled(cancelled);
         try {
-            Reply reply = transport.fetch(uri, headers, body, limit);
-            checkInterrupted();
+            Reply reply = transport.fetch(uri, headers, body, limit, cancelled);
+            checkCancelled(cancelled);
             return reply;
         } catch (IOException problem) {
-            checkInterrupted();
+            checkCancelled(cancelled);
             var diagnostic = problem instanceof TransportFailure safe ? safe.diagnostic : transportDiagnostic(problem, false);
             throw new Failure(polling && diagnostic == ApprovalDiagnostic.TIMEOUT ? Problem.POLL_TRANSIENT : Problem.NETWORK,
                     polling ? diagnostic : null);
         } catch (IllegalArgumentException ignored) {
-            checkInterrupted();
+            checkCancelled(cancelled);
             throw new Failure(Problem.NETWORK, polling ? ApprovalDiagnostic.REQUEST : null);
         }
     }
@@ -764,6 +917,11 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
                 .cookieJar(CookieJar.NO_COOKIES).callTimeout(20, TimeUnit.SECONDS)
                 .addNetworkInterceptor(chain -> {
+                    // An enqueued call can outlive its attempt before OkHttp reaches the socket.
+                    var cancelled = chain.request().tag(BooleanSupplier.class);
+                    if (cancelled != null && cancelled.getAsBoolean()) throw new IOException();
+                    var sent = chain.request().tag(WatchWrite.class);
+                    if (sent != null && !sent.admitted.compareAndSet(false, true)) throw new IOException();
                     Response response = chain.proceed(chain.request());
                     // OkHttp can replay a 503 with Retry-After: 0 even with connection retries off.
                     return response.code() == 503 ? response.newBuilder().removeHeader("Retry-After").build() : response;
@@ -771,13 +929,25 @@ final class TvYouTubeAuth implements YouTubeAuth {
 
         HttpTransport(Call.Factory client) { this.client = client; }
 
+        // Tracking is a mutation despite the method being GET. Refuse any second network hop
+        // even if OkHttp proposes a follow-up that is not controlled by retryOnConnectionFailure.
+        private static final class WatchWrite {
+            final AtomicBoolean admitted = new AtomicBoolean();
+        }
+
         @Override public Reply fetch(URI uri, Map<String, String> headers, String body, int limit)
+                throws IOException, InterruptedException, Failure { return fetch(uri, headers, body, limit, ACTIVE); }
+
+        @Override public Reply fetch(URI uri, Map<String, String> headers, String body, int limit, BooleanSupplier cancelled)
                 throws IOException, InterruptedException, Failure {
             Request.Builder request = new Request.Builder().url(uri.toASCIIString());
+            if (cancelled != ACTIVE) request.tag(BooleanSupplier.class, cancelled);
+            if (limit == HEADERS_ONLY) request.tag(WatchWrite.class, new WatchWrite());
             headers.forEach(request::header);
             if (body != null) request.post(RequestBody.create(body, JSON));
             Call call = client.newCall(request.build());
             var pending = new CompletableFuture<Reply>();
+            checkCancelled(cancelled);
             call.enqueue(new Callback() {
                 @Override public void onFailure(Call ignored, IOException problem) {
                     pending.completeExceptionally(new TransportFailure(problem, false));
@@ -786,7 +956,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
                     try (Response closeable = response) {
                         int status = closeable.code();
                         boolean historyForbidden = status == 403 && HISTORY_PATH.equals(uri.getRawPath());
-                        if ((status >= 300 && status < 400) || status == 401 || (status == 403 && !historyForbidden)
+                        if (limit == HEADERS_ONLY || (status >= 300 && status < 400) || status == 401 || (status == 403 && !historyForbidden)
                                 || status == 429 || status >= 500) {
                             pending.complete(new Reply(status, "", closeable.header("Retry-After") != null));
                             return;
@@ -810,7 +980,12 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 }
             });
             try {
-                return pending.get();
+                if (cancelled == ACTIVE) return pending.get();
+                while (true) {
+                    checkCancelled(cancelled);
+                    try { return pending.get(50, TimeUnit.MILLISECONDS); }
+                    catch (TimeoutException ignored) { /* Recheck ownership without waiting for network completion. */ }
+                }
             } catch (InterruptedException interrupted) {
                 call.cancel();
                 throw interrupted;
@@ -828,9 +1003,13 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 "acceptLanguage", "en", "acceptRegion", "US", "utcOffsetMinutes", "0", "webpSupport", false,
                 "animatedWebpSupport", true, "tvAppInfo", object("appQuality", "TV_APP_QUALITY_FULL_ANIMATION", "zylonLeftNav", true));
         if (!client.visitor().isEmpty()) put(info, "visitorData", client.visitor());
+        return object("client", info, "user", tvUser(pageId));
+    }
+
+    private static JSONObject tvUser(String pageId) throws Failure {
         JSONObject user = object("enableSafetyMode", false, "lockedSafetyMode", false);
         if (pageId != null) put(user, "onBehalfOfUser", pageId);
-        return object("client", info, "user", user);
+        return user;
     }
 
     private void validateSession(Session session) throws Failure, InterruptedException {
@@ -876,6 +1055,11 @@ final class TvYouTubeAuth implements YouTubeAuth {
     private static Failure invalid() { return new Failure(Problem.INVALID_RESPONSE); }
     private static void checkInterrupted() throws InterruptedException {
         if (Thread.interrupted()) throw new InterruptedException();
+    }
+
+    private static void checkCancelled(BooleanSupplier cancelled) throws InterruptedException {
+        checkInterrupted();
+        if (cancelled == null || cancelled.getAsBoolean()) throw new InterruptedException();
     }
 
     private static URI parseUri(String value) throws Failure {

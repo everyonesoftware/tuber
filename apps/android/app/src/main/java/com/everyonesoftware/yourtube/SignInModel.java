@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** Main-thread state, retained while Android recreates the activity. */
@@ -21,6 +22,7 @@ public final class SignInModel extends ViewModel {
 
     // One ordered lane for credential operations, including when an activity is closed/reopened.
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
+    private static final ExecutorService WATCH_WORK = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable expiry = this::expireCode;
     private YouTubeAuth api;
@@ -31,7 +33,8 @@ public final class SignInModel extends ViewModel {
     private volatile long generation;
     private Runnable observer;
     private Runnable homeObserver;
-    private YouTubeAuth.Session session;
+    private volatile YouTubeAuth.Session session;
+    private volatile long watchAccountEpoch;
     private boolean saved;
     private boolean hasSelection;
     private boolean persistSelection;
@@ -297,6 +300,35 @@ public final class SignInModel extends ViewModel {
 
     private record Refreshed(YouTubeAuth.Session session, boolean stored) { }
 
+
+    interface WatchWork<T> {
+        T run(YouTubeAuth api, YouTubeAuth.Session session, BooleanSupplier cancelled)
+                throws YouTubeAuth.Failure, InterruptedException;
+    }
+
+    <T> void reportWatch(YouTubeAuth.Identity identity, BooleanSupplier retired, WatchWork<T> work, Consumer<T> done) {
+        if (identity != selected || session == null || !saved || persistSelection || screen != Screen.HISTORY) {
+            main.post(() -> done.accept(null));
+            return;
+        }
+        long owner = watchAccountEpoch;
+        BooleanSupplier cancelled = () -> retired.getAsBoolean() || watchAccountEpoch != owner;
+        WATCH_WORK.execute(() -> {
+            T result = null;
+            try {
+                // Optional writes do not refresh or rotate the grant. The normal account/feed
+                // lane owns credential recovery; a stale access token is not worth risking it.
+                var active = session;
+                if (active != null && active.expiresAtMs() > System.currentTimeMillis() + 60_000
+                        && !cancelled.getAsBoolean()) result = work.run(api, active, cancelled);
+            } catch (YouTubeAuth.Failure | InterruptedException ignored) {
+                // Never replay a write whose result was ambiguous or sign out on failure.
+            }
+            T completed = result;
+            main.post(() -> done.accept(cancelled.getAsBoolean() ? null : completed));
+        });
+    }
+
     void ensureHome() {
         if (hasSelectionSaveError()) return;
         if (!homeLoaded && !homeFailed) refreshHome();
@@ -428,6 +460,7 @@ public final class SignInModel extends ViewModel {
     }
 
     private void invalidate() {
+        watchAccountEpoch++;
         generation++;
         if (pending != null) pending.cancel(true);
         pending = null;
@@ -547,6 +580,7 @@ public final class SignInModel extends ViewModel {
 
     @Override protected void onCleared() {
         detach();
+        watchAccountEpoch++;
         // Close drops UI results, not an ordered credential mutation. Explicit sign-out still
         // cancels the current operation and queues its clear after any already-running save.
         if (finishOnClose) {

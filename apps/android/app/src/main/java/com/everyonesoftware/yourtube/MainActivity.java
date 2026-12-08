@@ -9,6 +9,8 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -19,6 +21,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
@@ -77,6 +80,12 @@ public final class MainActivity extends ComponentActivity {
     private final ExecutorService onlineWorker = Executors.newFixedThreadPool(2);
     private YouTubeAuth.Video onlineVideo;
     private YouTubeAuth.Identity onlineOwner;
+    private PlaybackHistory watchHistory;
+    private PlaybackHistory closingWatchHistory;
+    private boolean finishingAfterWatch;
+    private boolean updateHistory = true;
+    private final Handler watchClock = new Handler(Looper.getMainLooper());
+    private final Runnable watchTick = this::sampleWatchHistory;
     private PublicVideoSource.Attempt onlineAttempt;
     private int onlineError;
     private long resumePosition;
@@ -110,6 +119,7 @@ public final class MainActivity extends ComponentActivity {
         status = findViewById(R.id.status);
         local = savedInstanceState != null && savedInstanceState.getBoolean("local");
         if (savedInstanceState != null) {
+            updateHistory = savedInstanceState.getBoolean("updateHistory", true);
             try { page = PhoneTabs.Page.valueOf(savedInstanceState.getString("tab", PhoneTabs.Page.Home.name())); }
             catch (IllegalArgumentException ignored) { page = PhoneTabs.Page.Home; }
         }
@@ -180,6 +190,27 @@ public final class MainActivity extends ComponentActivity {
         var cardLayout = new LinearLayout.LayoutParams(-1, -2);
         cardLayout.topMargin = PhoneTheme.dp(settings, 24);
         settingsContent.addView(updatesCard, cardLayout);
+        var historyToggle = new Switch(this);
+        historyToggle.setSaveEnabled(false);
+        historyToggle.setTag("watchHistoryToggle");
+        historyToggle.setText(R.string.settings_update_history);
+        historyToggle.setMinHeight(PhoneTheme.dp(settings, 48));
+        historyToggle.setChecked(updateHistory);
+        theme.bind(historyToggle, p -> historyToggle.setTextColor(p.text));
+        historyToggle.setOnCheckedChangeListener((button, enabled) -> {
+            updateHistory = enabled;
+            if (!enabled) {
+                watchClock.removeCallbacks(watchTick);
+                if (watchHistory != null) watchHistory.disable();
+                if (closingWatchHistory != null) closingWatchHistory.retire();
+                closingWatchHistory = null;
+            } else startWatchSampling();
+        });
+        settingsContent.addView(historyToggle, new LinearLayout.LayoutParams(-1, -2));
+        var historyDescription = new TextView(this);
+        historyDescription.setText(R.string.settings_update_history_description);
+        theme.bind(historyDescription, p -> historyDescription.setTextColor(p.muted));
+        settingsContent.addView(historyDescription);
         var updates = new ViewModelProvider(this).get(AndroidUpdateModel.class);
         updatesSettings = new AndroidUpdatesSettings(this, updatesCard, theme, this::openBrowser, updates);
         settingsButton.setOnClickListener(v -> setSettingsOpen(!settings.isShown()));
@@ -534,7 +565,10 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void renderDestination() {
-        if (onlineVideo != null && (onlineOwner != signIn.selected || !isBrowsing())) closePlayer();
+        if (onlineVideo != null && (onlineOwner != signIn.selected || !isBrowsing())) {
+            cancelWatchHistory();
+            closePlayer();
+        }
         if (!awaitingApproval()) {
             browserReturnArmed = false;
             browserFocusLost = false;
@@ -671,6 +705,12 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void closePlayer() {
+        watchClock.removeCallbacks(watchTick);
+        if (watchHistory != null) {
+            watchHistory.close();
+            closingWatchHistory = watchHistory;
+            watchHistory = null;
+        }
         setFullscreen(false);
         clearOnline();
         source = null;
@@ -686,6 +726,7 @@ public final class MainActivity extends ComponentActivity {
     private void openOnline(YouTubeAuth.Video video) {
         if (!started || local || settings.isShown() || signIn.selected == null
                 || !HistoryResults.isVideoId(video.videoId())) return;
+        cancelWatchHistory();
         clearOnline();
         onlineVideo = video;
         onlineOwner = signIn.selected;
@@ -766,6 +807,42 @@ public final class MainActivity extends ComponentActivity {
         onlineError = 0;
     }
 
+    private void startWatchSampling() {
+        if (!started || player == null || !player.isPlaying() || !updateHistory || onlineOwner == null
+                || onlineOwner != signIn.selected || onlineVideo == null) return;
+        if (watchHistory == null) watchHistory = new PlaybackHistory(signIn, onlineOwner, onlineVideo.videoId());
+        watchClock.removeCallbacks(watchTick);
+        sampleWatchHistory();
+    }
+
+    private void sampleWatchHistory() {
+        if (!started || player == null || !player.isPlaying() || watchHistory == null) return;
+        watchHistory.observe(player.getCurrentPosition(), player.getDuration(), player.getPlaybackParameters().speed);
+        watchClock.postDelayed(watchTick, 200);
+    }
+
+    private void stopWatchSampling() {
+        watchClock.removeCallbacks(watchTick);
+        if (watchHistory != null) watchHistory.flush();
+    }
+
+    private void cancelWatchHistory() {
+        watchClock.removeCallbacks(watchTick);
+        if (watchHistory != null) watchHistory.retire();
+        if (closingWatchHistory != null) closingWatchHistory.retire();
+        watchHistory = closingWatchHistory = null;
+    }
+
+    @Override public void finish() {
+        if (finishingAfterWatch) return;
+        var reporting = watchHistory == null ? closingWatchHistory : watchHistory;
+        if (reporting == null) { super.finish(); return; }
+        finishingAfterWatch = true;
+        watchClock.removeCallbacks(watchTick);
+        if (player != null) player.pause();
+        reporting.close(() -> super.finish());
+    }
+
     private void updateKeepAwake() {
         if (local && !settings.isShown() && player != null && player.isPlaying()) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -776,10 +853,12 @@ public final class MainActivity extends ComponentActivity {
         super.onSaveInstanceState(outState);
         outState.putBoolean("local", local && onlineVideo == null);
         outState.putBoolean("settingsOpen", settings.isShown());
+        outState.putBoolean("updateHistory", updateHistory);
         outState.putString("tab", page.name());
     }
 
     @Override protected void onDestroy() {
+        cancelWatchHistory();
         dismissPlayerPanels();
         if (accountScreen != null) accountScreen.dispose();
         clearOnline();
@@ -804,6 +883,7 @@ public final class MainActivity extends ComponentActivity {
 
     void openSource(MediaSource source, boolean autoplay, List<VideoChapters.Chapter> chapters) {
         resetPlayerViewport();
+        cancelWatchHistory();
         clearOnline();
         releasePlayer();
         this.source = source;
@@ -866,7 +946,10 @@ public final class MainActivity extends ComponentActivity {
         attached.addListener(new Player.Listener() {
             @Override public void onIsPlayingChanged(boolean playing) {
                 if (player != attached) return;
-                if (playing) timing.mark(PlaybackStartup.Stage.PLAYING);
+                if (playing) {
+                    timing.mark(PlaybackStartup.Stage.PLAYING);
+                    startWatchSampling();
+                } else stopWatchSampling();
                 overlay.refresh();
                 overlay.armHide();
                 updateKeepAwake();
@@ -877,7 +960,14 @@ public final class MainActivity extends ComponentActivity {
             }
 
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
-                if (player == attached) overlay.refresh();
+                if (player == attached) {
+                    if (watchHistory != null) watchHistory.breakSegment();
+                    overlay.refresh();
+                }
+            }
+
+            @Override public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters parameters) {
+                if (player == attached && watchHistory != null) watchHistory.breakSegment();
             }
 
             @Override public void onPlaybackStateChanged(int state) {
@@ -919,6 +1009,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void releasePlayer(boolean keepStartupFlyout) {
+        stopWatchSampling();
         if (startup != null) startup.readyTiming.freeze();
         if (!keepStartupFlyout) dismissPlayerPanels();
         chaptersOpen = false;
