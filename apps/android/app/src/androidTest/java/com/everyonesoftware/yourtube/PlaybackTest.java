@@ -780,7 +780,10 @@ public final class PlaybackTest {
         Rect bounds = new Rect();
         assertTrue(overlay.getGlobalVisibleRect(bounds));
         int lastX = -1, lastY = -1;
-        for (String action : new String[]{"like", "save", "download", "speed", "quality", "captions", "share", "fullscreen"}) {
+        for (String action : new String[]{"like", "save"})
+            assertFalse(action + " is not available for local playback",
+                    control(root, "playerAction:" + action).getGlobalVisibleRect(new Rect()));
+        for (String action : new String[]{"download", "speed", "quality", "captions", "share", "fullscreen"}) {
             View button = control(root, "playerAction:" + action);
             Rect target = new Rect();
             assertTrue(action, button.getGlobalVisibleRect(target));

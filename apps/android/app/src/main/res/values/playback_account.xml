@@ -1,0 +1,31 @@
+<resources>
+    <string name="playback_unlike">Remove like</string>
+    <string name="playback_recheck_like">Recheck Like status</string>
+    <string name="playback_liked">Liked</string>
+    <string name="playback_not_liked">Not liked</string>
+    <string name="playback_saved">Saved</string>
+    <string name="playback_not_saved">Not saved</string>
+    <string name="playback_action_unknown">Not yet confirmed</string>
+    <string name="playback_action_working">Working</string>
+    <string name="playback_like_unconfirmed">Like change not confirmed. Tap the Like icon to recheck.</string>
+    <string name="playback_like_unavailable">Could not check Like status. Tap the Like icon to retry.</string>
+    <string name="playback_dismiss_account_notice">Dismiss Like message</string>
+    <string name="playback_save_to">Save to…</string>
+    <string name="playback_close_save">Close Save picker</string>
+    <string name="playback_loading_playlists">Loading playlists…</string>
+    <string name="playback_playlists_unavailable">Could not load playlists.</string>
+    <string name="playback_no_editable_playlists">No editable playlists were returned.</string>
+    <string name="playback_reload_playlists">Reload playlists</string>
+    <string name="playback_save_unconfirmed">Change not confirmed. Reload playlists to check what was saved.</string>
+    <string name="playback_new_playlist">New playlist</string>
+    <string name="playback_playlist_title">Title</string>
+    <string name="playback_playlist_visibility">Visibility</string>
+    <string name="playback_visibility_private">Private</string>
+    <string name="playback_visibility_unlisted">Unlisted</string>
+    <string name="playback_visibility_public">Public</string>
+    <string name="playback_cancel_playlist">Cancel</string>
+    <string name="playback_create_playlist">Create</string>
+    <string name="playback_creating_playlist">Creating playlist…</string>
+    <string name="playback_create_disclosure">Creating a playlist adds this video to it. With Public or Unlisted visibility, other people may see the video in the playlist.</string>
+    <string name="playback_create_unconfirmed">YouTube may have created the playlist with this video. Check the playlist and its visibility before creating another.</string>
+</resources>

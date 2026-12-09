@@ -56,6 +56,7 @@ import net.everyonesoftware.android.updates.GitHubApkClient;
 @UnstableApi
 public final class MainActivity extends ComponentActivity {
     static YouTubeAuth authForTest;
+    static PlaybackAccountActions.Backend videoActionsForTest;
     static Consumer<URI> browserForTest;
     static PublicVideoSource.Resolver resolverForTest;
     static GitHubApkClient updateClientForTest;
@@ -65,6 +66,8 @@ public final class MainActivity extends ComponentActivity {
     private PlayerView stage;
     private PlayerOverlay overlay;
     private PlayerCaptions captions;
+    private PlaybackAccountActions accountActions;
+    private boolean accountPlaybackReady;
     private PlayerChapterPanel chapterPanel;
     private List<VideoChapters.Chapter> chapters = Collections.emptyList();
     private boolean chaptersOpen;
@@ -171,6 +174,9 @@ public final class MainActivity extends ComponentActivity {
         overlay.bind(stage, theme, this::openPlaybackProgress,
                 this::closePlayer, this::togglePlayback, this::openPlayerAction, this::openPlayerVolume,
                 () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
+        accountActions = new PlaybackAccountActions(this, theme, findViewById(R.id.portrait_account_actions),
+                findViewById(R.id.video_account_notice), findViewById(R.id.dismiss_video_account_notice), overlay,
+                authForTest == null ? PlaybackAccountActions.provider() : videoActionsForTest, overlay::armHide);
         findViewById(R.id.local_player).addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
                 overlay.setViewportHeight(b - t));
         sponsorSettings = new SponsorBlockSettings(this);
@@ -291,6 +297,7 @@ public final class MainActivity extends ComponentActivity {
         if (!open) updatesSettings.abandonInstall();
         if (open) {
             dismissPlayerPanels();
+            accountActions.clear();
             chaptersOpen = false;
             renderAccountSettings();
         }
@@ -418,6 +425,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void dismissPlayerPanels() {
+        if (accountActions != null) accountActions.dismiss();
         if (playerMenu != null) playerMenu.dismiss();
         if (startup != null) startup.dismiss();
         if (playerOptions != null) {
@@ -524,7 +532,7 @@ public final class MainActivity extends ComponentActivity {
         if (!ownsPlayer(owner)) return;
 
         switch (action) {
-            case LIKE, SAVE -> showPlayerOptions(PlayerOptions.message(this, action.label, R.string.player_account_action_unavailable));
+            case LIKE, SAVE -> openAccountAction(action == PlayerOverlay.Action.SAVE, anchor);
             case DOWNLOAD -> showPlayerOptions(PlayerOptions.message(this, action.label, R.string.player_export_unavailable));
             case SPEED, QUALITY, CAPTIONS -> openPlayerMenu(action, anchor);
             case SHARE -> shareVideo();
@@ -533,6 +541,20 @@ public final class MainActivity extends ComponentActivity {
                 if (!anchor.isInTouchMode()) anchor.requestFocus();
             }
         }
+    }
+
+    void openAccountAction(boolean save, View anchor) {
+        if (!canUseVideoAccountActions() || !anchor.isShown()) return;
+        if (save && !accountActions.showing()) dismissPlayerPanels();
+        accountActions.invoke(save, anchor, signIn, overlay.usesDock() && player != null);
+        if (!save) overlay.armHide();
+    }
+
+    private boolean canUseVideoAccountActions() {
+        return started && local && !finishingAfterWatch && !isFinishing() && !settings.isShown()
+                && onlineVideo != null && onlineOwner != null && signIn.selected == onlineOwner
+                && signIn.screen == SignInModel.Screen.HISTORY
+                && (onlineError != 0 || accountPlaybackReady);
     }
 
     private void shareVideo() {
@@ -632,9 +654,10 @@ public final class MainActivity extends ComponentActivity {
         renderChapterVisibility();
 
         TextView onlineTitle = findViewById(R.id.online_title);
-        onlineTitle.setVisibility(onlineVideo == null ? View.GONE : View.VISIBLE);
+        findViewById(R.id.online_metadata).setVisibility(onlineVideo == null ? View.GONE : View.VISIBLE);
         onlineTitle.setText(onlineVideo == null ? null : onlineVideo.title());
         renderOnlineByline();
+        renderAccountActions();
         TextView description = findViewById(R.id.online_description);
         String text = onlineAttempt == null ? null : onlineAttempt.description();
         description.setText(text);
@@ -671,6 +694,12 @@ public final class MainActivity extends ComponentActivity {
         label.setTooltipText(onlineVideo == null ? null : VideoPublication.tooltip(this, onlineVideo, age, onlinePublicationDate));
     }
 
+    private void renderAccountActions() {
+        if (accountActions != null && signIn != null) accountActions.render(onlineVideo,
+                onlineOwner == signIn.selected ? onlineOwner : null, canUseVideoAccountActions(),
+                !overlay.usesDock() || player == null, signIn);
+    }
+
     private void togglePlayback() {
         if (player == null) return;
         if (player.getPlaybackState() == Player.STATE_ENDED) {
@@ -692,6 +721,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void closePlayer() {
+        accountActions.clear();
         rememberOnlinePosition();
         watchClock.removeCallbacks(watchTick);
         if (watchHistory != null) {
@@ -699,8 +729,8 @@ public final class MainActivity extends ComponentActivity {
             closingWatchHistory = watchHistory;
             watchHistory = null;
         }
-        setFullscreen(false);
         clearOnline();
+        setFullscreen(false);
         source = null;
         playWhenAttached = false;
         resumePosition = 0;
@@ -739,6 +769,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void resolveOnline(boolean autoplay) {
+        accountPlaybackReady = false;
         resetPlayerViewport();
         retireOnlineAttempt();
         source = null;
@@ -795,6 +826,8 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void clearOnline() {
+        accountPlaybackReady = false;
+        if (accountActions != null) accountActions.clear();
         retireOnlineAttempt();
         if (publicationDates != null) publicationDates.unbind(findViewById(R.id.online_title));
         onlinePublicationDate = null;
@@ -843,6 +876,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override public void finish() {
         if (finishingAfterWatch) return;
+        if (accountActions != null) accountActions.clear();
         if (captions != null) captions.reset();
         if (sponsorPlayback != null) sponsorPlayback.clear();
         var reporting = watchHistory == null ? closingWatchHistory : watchHistory;
@@ -918,6 +952,8 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onStop() {
         rememberOnlinePosition();
         started = false;
+        accountPlaybackReady = false;
+        if (accountActions != null) accountActions.clear();
         if (publicationDates != null) publicationDates.setActive(false);
         if (onlineVideo != null) {
             Long checkpoint = signIn.playbackPosition(onlineVideo.videoId());
@@ -998,6 +1034,8 @@ public final class MainActivity extends ComponentActivity {
                 sponsorPlayback.refresh();
                 if (state == Player.STATE_BUFFERING) timing.readyTiming.buffering();
                 if (state == Player.STATE_READY) {
+                    accountPlaybackReady = true;
+                    renderAccountActions();
                     if (resumePercent != 0) {
                         int percent = resumePercent;
                         resumePercent = 0;

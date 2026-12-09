@@ -64,6 +64,7 @@ public final class PlayerOverlay extends FrameLayout {
     private final LinearLayout overflowRow;
     private final ImageButton play, rewind, forward, progress, close, fullscreen, volume;
     private final ImageButton[] actionButtons = new ImageButton[ACTIONS.length];
+    private final RollingAccountGlyph likeGlyph, saveGlyph;
     private final ChapterTimeBar seek;
     private final TextView time;
     private final TextView captionText;
@@ -154,6 +155,9 @@ public final class PlayerOverlay extends FrameLayout {
         overflow.addView(overflowRow, new FrameLayout.LayoutParams(-2, -1));
         for (Action action : ACTIONS) actionButtons[action.ordinal()] = button(action.icon, action.label,
                 "playerAction:" + action.key, false);
+        likeGlyph = RollingAccountGlyph.attach(actionButtons[Action.LIKE.ordinal()], false);
+        saveGlyph = RollingAccountGlyph.attach(actionButtons[Action.SAVE.ordinal()], true);
+        setAccountActionsVisible(false);
         fullscreen = actionButtons[Action.FULLSCREEN.ordinal()];
         addView(dock, new LayoutParams(-1, -2, Gravity.BOTTOM));
         captionUnderline = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
@@ -241,6 +245,25 @@ public final class PlayerOverlay extends FrameLayout {
                 armHide();
             }
         });
+    }
+
+    void setAccountActionsVisible(boolean visible) {
+        int visibility = visible ? VISIBLE : GONE;
+        actionButtons[Action.LIKE.ordinal()].setVisibility(visibility);
+        actionButtons[Action.SAVE.ordinal()].setVisibility(visibility);
+    }
+
+    void paintAccountActions(PhoneTheme.Palette p, Boolean liked, Boolean saved, boolean liking, boolean saving) {
+        PlaybackAccountActions.paintIcon(actionButtons[Action.LIKE.ordinal()], likeGlyph, Color.WHITE, p, false, liked, liking);
+        PlaybackAccountActions.paintIcon(actionButtons[Action.SAVE.ordinal()], saveGlyph, Color.WHITE, p, true, saved, saving);
+    }
+
+    void focusAccountLike() {
+        var button = actionButtons[Action.LIKE.ordinal()];
+        if (button.getVisibility() == VISIBLE) {
+            setControls(true);
+            button.requestFocus();
+        }
     }
 
     private void paintPalette() {

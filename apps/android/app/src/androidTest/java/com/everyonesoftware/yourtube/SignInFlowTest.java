@@ -691,6 +691,414 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void signedInPortraitShowsIconOnlyAccountActionsBesideVideoDetails() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> OnlineMediaTest.fixture(id, attempt);
+            var actions = new PlaybackActionsFixture();
+            MainActivity.videoActionsForTest = actions;
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    View like = root.findViewWithTag("portraitLike"), save = root.findViewWithTag("portraitSave");
+                    assertNotNull("Missing portrait Like icon", like);
+                    assertNotNull("Missing portrait Save icon", save);
+                    assertTrue(like.isShown() && save.isShown());
+                    assertTrue(like instanceof ImageView && save instanceof ImageView);
+                    assertNotNull(like.getContentDescription());
+                    assertNotNull(save.getContentDescription());
+                    View title = activity.findViewById(R.id.online_title), byline = activity.findViewById(R.id.online_channel);
+                    int[] action = new int[2], text = new int[2];
+                    like.getLocationInWindow(action);
+                    for (View detail : List.of(title, byline)) {
+                        detail.getLocationInWindow(text);
+                        assertTrue("Icons must sit to the right of the video details", action[0] >= text[0] + detail.getWidth());
+                    }
+                    int dp48 = PhoneTheme.dp(like, 48);
+                    assertTrue(like.getWidth() >= dp48 && save.getWidth() >= dp48);
+                });
+                waitFor(scenario, activity -> hasState(activity.findViewById(android.R.id.content)
+                        .findViewWithTag("portraitLike"), "Not liked"), "confirmed initial Like state");
+                assertEquals(0, actions.pickerReads.get());
+                try {
+                    tap(scenario, "portraitLike");
+                    assertTrue(actions.likeEntered.await(5, TimeUnit.SECONDS));
+                    scenario.onActivity(activity -> {
+                        var like = (ImageView) activity.findViewById(android.R.id.content).findViewWithTag("portraitLike");
+                        assertTrue(like.getDrawable() instanceof RollingAccountGlyph);
+                        assertTrue(hasState(like, "Working"));
+                        like.performClick();
+                    });
+                    assertEquals(1, actions.likeWrites.get());
+                } finally { actions.releaseLike.countDown(); }
+                waitFor(scenario, activity -> hasState(activity.findViewById(android.R.id.content)
+                        .findViewWithTag("portraitLike"), "Liked"), "confirmed Like");
+                assertEquals("brand-page", actions.identity.get());
+                scenario.onActivity(activity -> {
+                    var stage = (androidx.media3.ui.PlayerView) activity.findViewById(R.id.player);
+                    stage.performClick();
+                });
+                tap(scenario, "playerAction:fullscreen");
+                waitFor(scenario, activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    View dockLike = root.findViewWithTag("playerAction:like");
+                    View dockSave = root.findViewWithTag("playerAction:save");
+                    return dockLike != null && dockLike.isShown() && hasState(dockLike, "Liked") && dockSave != null && dockSave.isShown()
+                            && !root.findViewWithTag("portraitLike").isShown();
+                }, "fullscreen dock retains the confirmed Like");
+            }
+        });
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void savePickerOpensReadOnlyAndChangesMembershipAndPrivateCreation() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> { throw new java.io.IOException("fixture"); };
+            var actions = new PlaybackActionsFixture();
+            MainActivity.videoActionsForTest = actions;
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                tap(scenario, "portraitSave");
+                waitFor(scenario, activity -> hasState(dialogTag("savedListRow"), "Not saved"), "Watch Later unchecked");
+                assertEquals(1, actions.pickerReads.get());
+                assertEquals(0, actions.saveWrites.get());
+                scenario.onActivity(activity -> assertTrue(dialogTag("savedListRow").performClick()));
+                waitFor(scenario, activity -> hasState(dialogTag("savedListRow"), "Saved"), "Watch Later saved");
+                assertEquals(1, actions.saveWrites.get());
+                scenario.onActivity(activity -> {
+                    assertTrue(dialogTag("newPlaylist").performClick());
+                    assertTrue(((android.widget.RadioButton) dialogTag("PRIVATE")).isChecked());
+                    assertFalse(dialogTag("createPlaylist").isEnabled());
+                    ((EditText) dialogTag("playlistTitle")).setText("Walking videos");
+                    assertTrue(dialogTag("createPlaylist").performClick());
+                });
+                waitFor(scenario, activity -> dialogTag("newPlaylist") != null, "returns to picker after create");
+                assertEquals(1, actions.creates.get());
+                assertEquals(VideoAccountClient.Visibility.PRIVATE, actions.createdVisibility.get());
+                scenario.onActivity(activity -> assertTrue(dialogTag("closeSavePicker").performClick()));
+                waitFor(scenario, activity -> hasState(activity.findViewById(android.R.id.content)
+                        .findViewWithTag("portraitSave"), "Saved"), "confirmed toolbar bookmark");
+            }
+        });
+    }
+
+    @android.annotation.TargetApi(29)
+    private static View dialogTag(String tag) {
+        for (var root : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+            View view = root.findViewWithTag(tag);
+            if (view != null && view.isShown()) return view;
+        }
+        return null;
+    }
+
+    private static boolean hasState(View view, String expected) {
+        return view != null && expected.contentEquals(String.valueOf(androidx.core.view.ViewCompat.getStateDescription(view)));
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void outsideDismissalRetiresSavePreflightBeforeTheDialogDetaches() throws Exception {
+        verifyNativePickerDismissal(false);
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void backDismissalRetiresSavePreflightBeforeTheDialogDetaches() throws Exception {
+        verifyNativePickerDismissal(true);
+    }
+
+    private void verifyNativePickerDismissal(boolean back) throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> { throw new java.io.IOException("fixture"); };
+            var entered = new CountDownLatch(1);
+            var detached = new CountDownLatch(1);
+            var workerObserved = new CountDownLatch(1);
+            var retired = new AtomicBoolean();
+            MainActivity.videoActionsForTest = new PlaybackActionsFixture() {
+                @Override public List<VideoAccountClient.Playlist> changeMembership(YouTubeAuth.Session s,
+                        YouTubeAuth.Identity i, String video, String id, boolean wanted,
+                        java.util.function.BooleanSupplier guard) {
+                    entered.countDown();
+                    try {
+                        if (detached.await(5, TimeUnit.SECONDS)) retired.set(guard.getAsBoolean());
+                    } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                    finally { workerObserved.countDown(); }
+                    return null;
+                }
+            };
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                tap(scenario, "portraitSave");
+                waitFor(scenario, activity -> dialogTag("savedListRow") != null, "editable playlist");
+                scenario.onActivity(activity -> {
+                    View root = dialogTag("savedListRow").getRootView();
+                    root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                        @Override public void onViewAttachedToWindow(View view) { }
+                        @Override public void onViewDetachedFromWindow(View view) {
+                            detached.countDown();
+                            try { workerObserved.await(3, TimeUnit.SECONDS); }
+                            catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                        }
+                    });
+                    assertTrue(dialogTag("savedListRow").performClick());
+                });
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                var instrumentation = InstrumentationRegistry.getInstrumentation();
+                if (back) instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+                else {
+                    long downAt = SystemClock.uptimeMillis();
+                    for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                        MotionEvent event = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, 50, 120, 0);
+                        event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                        try { instrumentation.sendPointerSync(event); } finally { event.recycle(); }
+                    }
+                }
+                assertTrue("Native dismissal should detach the dialog", detached.await(5, TimeUnit.SECONDS));
+                assertTrue(workerObserved.await(5, TimeUnit.SECONDS));
+                assertTrue("Edit preflight must be retired before the window detaches", retired.get());
+            } finally { detached.countDown(); }
+        });
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void explicitSaveRenewsATokenThatBecameStaleDuringPlayback() throws Exception {
+        var provider = new Fake(false) {
+            private int issued;
+            @Override public Session refresh(String token) throws Failure {
+                Session active = super.refresh(token);
+                return ++issued == 1 ? new Session(active.accessToken(), active.refreshToken(), System.currentTimeMillis() + 64_000)
+                        : new Session(active.accessToken(), "fixture-rotated", System.currentTimeMillis() + 600_000);
+            }
+            @Override public HomePage homePage(Session session, Identity identity, String cursor) throws Failure {
+                long untilStale = session.expiresAtMs() - System.currentTimeMillis() - 60_000;
+                if (untilStale > 0 && untilStale <= 4_000) SystemClock.sleep(untilStale + 10);
+                return super.homePage(session, identity, cursor);
+            }
+        };
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> { throw new java.io.IOException("fixture"); };
+            var actions = new PlaybackActionsFixture();
+            MainActivity.videoActionsForTest = actions;
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                assertEquals(1, provider.refreshes.get());
+                tap(scenario, "portraitSave");
+                waitFor(scenario, activity -> dialogTag("savedListRow") != null, "Save loads after renewal");
+                assertEquals(2, provider.refreshes.get());
+                assertEquals("fixture-rotated", store.load().refreshToken());
+                assertEquals("brand-page", store.load().pageId());
+                assertEquals(1, actions.pickerReads.get());
+                assertEquals(0, actions.saveWrites.get());
+            }
+        });
+    }
+
+    @Test public void reopeningAfterVideoRenewalSaveFailureRecoversWithoutTheRetiredGrant() throws Exception {
+        var provider = rotationAfterHomeDenial();
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var blocked = new java.io.File(context.getNoBackupFilesDir(), "youtube-sign-in/login.new");
+        var obstruction = new java.io.File(blocked, "obstruction");
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var dispatched = new AtomicInteger();
+            var completed = new CountDownLatch(1);
+            try {
+                try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                    await(scenario, "Recommended");
+                    scenario.onActivity(activity -> signInModel(activity).refreshHome());
+                    waitFor(scenario, activity -> signInModel(activity).homeFailed, "Home refresh denies access");
+                    assertTrue(blocked.mkdir());
+                    assertTrue(obstruction.createNewFile());
+                    scenario.onActivity(activity -> {
+                        var model = signInModel(activity);
+                        model.runVideoAction(model.selected, () -> false, true,
+                                (active, cancelled) -> dispatched.incrementAndGet(), result -> completed.countDown());
+                    });
+                    assertTrue(completed.await(5, TimeUnit.SECONDS));
+                    assertEquals(2, provider.refreshes.get());
+                    assertEquals(0, dispatched.get());
+                    assertTrue("The prior encrypted login is still on disk", "refresh-fixture".equals(store.load().refreshToken()));
+                }
+                assertTrue(obstruction.delete());
+                assertTrue(blocked.delete());
+                try (var reopened = ActivityScenario.launch(MainActivity.class)) {
+                    await(reopened, "Recommended");
+                    assertEquals("Only restoration and the explicit renewal may use the old grant", 2, provider.oldTokenRequests.get());
+                    assertTrue("The replacement grant is durable", "replacement-fixture".equals(store.load().refreshToken()));
+                    assertEquals("brand-page", store.load().pageId());
+                }
+            } finally {
+                obstruction.delete();
+                blocked.delete();
+            }
+        });
+    }
+
+    @Test public void queuedVideoAndWatchWorkCannotAdoptAnUnstoredSession() throws Exception {
+        var provider = rotationAfterHomeDenial();
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var blocked = new java.io.File(context.getNoBackupFilesDir(), "youtube-sign-in/login.new");
+        var obstruction = new java.io.File(blocked, "obstruction");
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var entered = new CountDownLatch(3);
+            var releaseWorkers = new CountDownLatch(1);
+            var completed = new CountDownLatch(2);
+            var videoDispatches = new AtomicInteger();
+            var watchDispatches = new AtomicInteger();
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Recommended");
+                try {
+                    scenario.onActivity(activity -> {
+                        var model = signInModel(activity);
+                        for (int i = 0; i < 2; ++i) model.runVideoAction(model.selected, () -> false, false,
+                                (active, cancelled) -> { entered.countDown(); releaseWorkers.await(); return null; },
+                                ignored -> {});
+                        model.reportWatch(model.selected, () -> false,
+                                (api, active, cancelled) -> { entered.countDown(); releaseWorkers.await(); return null; },
+                                ignored -> {});
+                    });
+                    assertTrue("All video and watch workers are occupied", entered.await(5, TimeUnit.SECONDS));
+                    scenario.onActivity(activity -> {
+                        var model = signInModel(activity);
+                        model.runVideoAction(model.selected, () -> false, true,
+                                (active, cancelled) -> videoDispatches.incrementAndGet(), ignored -> completed.countDown());
+                        model.reportWatch(model.selected, () -> false,
+                                (api, active, cancelled) -> watchDispatches.incrementAndGet(), ignored -> completed.countDown());
+                        model.refreshHome();
+                    });
+                    waitFor(scenario, activity -> signInModel(activity).homeFailed, "first Home refresh denies access");
+                    assertTrue(blocked.mkdir());
+                    assertTrue(obstruction.createNewFile());
+                    scenario.onActivity(activity -> signInModel(activity).refreshHome());
+                    waitFor(scenario, activity -> signInModel(activity).homeFailed, "second Home refresh cannot persist the rotated grant");
+                    assertEquals(2, provider.refreshes.get());
+                    assertTrue("The replacement grant is not yet durable", "refresh-fixture".equals(store.load().refreshToken()));
+                    releaseWorkers.countDown();
+                    assertTrue("Both queued requests complete", completed.await(5, TimeUnit.SECONDS));
+                    assertEquals("Queued video and watch dispatch counts", List.of(0, 0),
+                            List.of(videoDispatches.get(), watchDispatches.get()));
+                } finally {
+                    releaseWorkers.countDown();
+                    obstruction.delete();
+                    blocked.delete();
+                    scenario.onActivity(activity -> signInModel(activity).signOut());
+                    await(scenario, "Connect your YouTube account");
+                    assertNull(store.load());
+                }
+            }
+        });
+    }
+
+    private static Fake rotationAfterHomeDenial() {
+        return new Fake(false) {
+            @Override public Session refresh(String token) throws Failure {
+                refreshes.incrementAndGet();
+                if ("refresh-fixture".equals(token)) {
+                    int oldRequests = oldTokenRequests.incrementAndGet();
+                    if (oldRequests == 1) return Fake.session();
+                    if (oldRequests != 2) throw new Failure(Problem.REFRESH_GRANT_REJECTED);
+                } else if (!"replacement-fixture".equals(token)) {
+                    throw new Failure(Problem.REFRESH_GRANT_REJECTED);
+                }
+                return new Session("replacement-access", "replacement-fixture", Fake.expiry());
+            }
+            @Override public HomePage homePage(Session session, Identity identity, String cursor) throws Failure {
+                if (homeReads.get() == 1) {
+                    homeReads.incrementAndGet();
+                    throw new Failure(Problem.AUTH_REQUIRED);
+                }
+                return super.homePage(session, identity, cursor);
+            }
+        };
+    }
+
+    private static SignInModel signInModel(MainActivity activity) {
+        return new androidx.lifecycle.ViewModelProvider(activity).get(SignInModel.class);
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void unconfirmedCreateShowsReconciledRowsWithoutASecondWriteOrReload() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> { throw new java.io.IOException("fixture"); };
+            var actions = new PlaybackActionsFixture() {
+                @Override public VideoAccountClient.Creation createPlaylist(YouTubeAuth.Session s, YouTubeAuth.Identity i,
+                        String video, String title, VideoAccountClient.Visibility visibility, java.util.function.BooleanSupplier guard) {
+                    var created = super.createPlaylist(s, i, video, title, visibility, guard);
+                    return created == null ? null : new VideoAccountClient.Creation(created.rows(), false);
+                }
+            };
+            MainActivity.videoActionsForTest = actions;
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                tap(scenario, "portraitSave");
+                waitFor(scenario, activity -> dialogTag("newPlaylist") != null, "editable playlists");
+                scenario.onActivity(activity -> {
+                    assertTrue(dialogTag("newPlaylist").performClick());
+                    ((EditText) dialogTag("playlistTitle")).setText("Reconciled list");
+                    assertTrue(dialogTag("createPlaylist").performClick());
+                });
+                waitFor(scenario, activity -> {
+                    View close = dialogTag("closeSavePicker");
+                    if (close == null) return false;
+                    View root = close.getRootView();
+                    return visible(root, "Reconciled list") && visible(root, activity.getString(R.string.playback_create_unconfirmed));
+                }, "warning and freshly reconciled playlist shown together");
+                assertEquals(1, actions.creates.get());
+                assertEquals(1, actions.pickerReads.get());
+                scenario.onActivity(activity -> assertNull(dialogTag("reloadPlaylists")));
+            }
+        });
+    }
+
+    private static class PlaybackActionsFixture implements PlaybackAccountActions.Backend {
+        final AtomicInteger likeWrites = new AtomicInteger(), saveWrites = new AtomicInteger(),
+                creates = new AtomicInteger(), pickerReads = new AtomicInteger();
+        final CountDownLatch likeEntered = new CountDownLatch(1), releaseLike = new CountDownLatch(1);
+        final AtomicReference<String> identity = new AtomicReference<>();
+        final AtomicReference<VideoAccountClient.Visibility> createdVisibility = new AtomicReference<>();
+        volatile boolean saved;
+
+        public Boolean readLike(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video, java.util.function.BooleanSupplier guard) {
+            return false;
+        }
+        public Boolean changeLike(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video, boolean wanted,
+                                  java.util.function.BooleanSupplier guard) throws InterruptedException {
+            identity.set(i.pageId());
+            likeWrites.incrementAndGet();
+            likeEntered.countDown();
+            return releaseLike.await(10, TimeUnit.SECONDS) && !guard.getAsBoolean() ? wanted : null;
+        }
+        public List<VideoAccountClient.Playlist> readPlaylists(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video,
+                                                              java.util.function.BooleanSupplier guard) {
+            pickerReads.incrementAndGet();
+            return rows();
+        }
+        public List<VideoAccountClient.Playlist> changeMembership(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video,
+                                                                 String id, boolean wanted, java.util.function.BooleanSupplier guard) {
+            if (!id.equals("WL") || guard.getAsBoolean()) return null;
+            saveWrites.incrementAndGet();
+            saved = wanted;
+            return rows();
+        }
+        public VideoAccountClient.Creation createPlaylist(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video,
+                                                                String title, VideoAccountClient.Visibility visibility,
+                                                                java.util.function.BooleanSupplier guard) {
+            if (guard.getAsBoolean()) return null;
+            creates.incrementAndGet();
+            createdVisibility.set(visibility);
+            return new VideoAccountClient.Creation(List.of(rows().get(0),
+                    new VideoAccountClient.Playlist("PL0123456789abcdefghijklmnopqrstuv", title, visibility, true)), true);
+        }
+        List<VideoAccountClient.Playlist> rows() {
+            return List.of(new VideoAccountClient.Playlist("WL", "Watch Later", VideoAccountClient.Visibility.PRIVATE, saved));
+        }
+    }
+
     @Test public void reopeningHomeVideoStartsAtTheLastNativePositionWithoutHistoryReporting() throws Exception {
         var provider = new ReportingFake();
         withFixture(provider, store -> {
@@ -2196,6 +2604,7 @@ public final class SignInFlowTest {
         finally {
             fake.release.countDown();
             MainActivity.authForTest = null;
+            MainActivity.videoActionsForTest = null;
             MainActivity.browserForTest = null;
             VideoThumbnails.httpForTest = null;
             VideoPublicationDates.httpForTest = null;

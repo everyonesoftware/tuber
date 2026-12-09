@@ -5,6 +5,7 @@ import android.os.Looper;
 import androidx.lifecycle.ViewModel;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,11 +24,16 @@ public final class SignInModel extends ViewModel {
 
     // One ordered lane for credential operations, including when an activity is closed/reopened.
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
+    // WORK only. The store's stable device ID survives a new store instance; only the
+    // replacement refresh grant is held here, never an access token or identity selection.
+    private static final HashMap<String, String> PENDING_ROTATIONS = new HashMap<>();
     private static final ExecutorService WATCH_WORK = Executors.newSingleThreadExecutor();
+    private static final ExecutorService VIDEO_WORK = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable expiry = this::expireCode;
     private YouTubeAuth api;
     private YouTubeLoginStore store;
+    private String credentialScope; // WORK only
     private Future<?> pending;
     private boolean finishOnClose;
     private boolean automaticApproval;
@@ -95,9 +101,15 @@ public final class SignInModel extends ViewModel {
             var record = store.load();
             if (record == null) return null;
             current(owner);
+            String replacement = PENDING_ROTATIONS.get(credentialScope());
+            if (replacement != null) {
+                record = new YouTubeLoginStore.Saved(replacement, record.hasSelection(), record.pageId());
+                saveRecord(record);
+            }
+            current(owner);
             var restored = api.refresh(record.refreshToken());
             var updated = new YouTubeLoginStore.Saved(restored.refreshToken(), record.hasSelection(), record.pageId());
-            boolean stored = record.refreshToken().equals(restored.refreshToken()) || trySave(updated);
+            boolean stored = record.refreshToken().equals(restored.refreshToken()) || trySave(updated, true);
             return new Restored(restored, updated, stored);
         }, result -> {
             if (result == null) { show(Screen.WELCOME); return; }
@@ -111,7 +123,7 @@ public final class SignInModel extends ViewModel {
 
     private void saveRotation(Restored result) {
         run(Retry.RESTORE, true, owner -> {
-            store.save(result.record);
+            saveRecord(result.record);
             return result;
         }, this::finishRestore);
     }
@@ -125,15 +137,28 @@ public final class SignInModel extends ViewModel {
 
     private record Restored(YouTubeAuth.Session session, YouTubeLoginStore.Saved record, boolean stored) { }
 
-    private boolean trySave(YouTubeLoginStore.Saved record) {
-        try { store.save(record); return true; }
-        catch (YouTubeLoginStore.Failure ignored) { return false; }
+    private String credentialScope() throws YouTubeLoginStore.Failure {
+        if (credentialScope == null) credentialScope = store.deviceId();
+        return credentialScope;
+    }
+
+    private void saveRecord(YouTubeLoginStore.Saved record) throws YouTubeLoginStore.Failure {
+        store.save(record);
+        PENDING_ROTATIONS.remove(credentialScope);
+    }
+
+    private boolean trySave(YouTubeLoginStore.Saved record, boolean rotated) {
+        try { saveRecord(record); return true; }
+        catch (YouTubeLoginStore.Failure ignored) {
+            if (rotated) PENDING_ROTATIONS.put(credentialScope, record.refreshToken());
+            return false;
+        }
     }
 
     void begin() {
         if (screen != Screen.WELCOME && !(screen == Screen.ERROR && retry == Retry.BEGIN)) return;
         show(Screen.REQUEST);
-        run(Retry.BEGIN, owner -> api.begin(store.deviceId()), result -> {
+        run(Retry.BEGIN, owner -> api.begin(credentialScope()), result -> {
             authorization = result;
             if (expireCode()) return;
             show(Screen.CODE);
@@ -287,8 +312,9 @@ public final class SignInModel extends ViewModel {
             run(recovery, true, owner -> {
                 current(owner);
                 var active = api.refresh(snapshot.refreshToken());
-                boolean mustSave = persist || !snapshot.refreshToken().equals(active.refreshToken());
-                boolean stored = !mustSave || trySave(new YouTubeLoginStore.Saved(active.refreshToken(), true, identity.pageId()));
+                boolean rotated = !snapshot.refreshToken().equals(active.refreshToken());
+                boolean stored = !(persist || rotated)
+                        || trySave(new YouTubeLoginStore.Saved(active.refreshToken(), true, identity.pageId()), rotated);
                 return new Refreshed(active, stored);
             }, result -> {
                 session = result.session;
@@ -301,7 +327,7 @@ public final class SignInModel extends ViewModel {
             });
         } else if (persistSelection) {
             run(recovery, true, owner -> {
-                store.save(new YouTubeLoginStore.Saved(snapshot.refreshToken(), true, identity.pageId()));
+                saveRecord(new YouTubeLoginStore.Saved(snapshot.refreshToken(), true, identity.pageId()));
                 return null;
             }, ignored -> {
                 saved = true;
@@ -320,25 +346,97 @@ public final class SignInModel extends ViewModel {
     }
 
     <T> void reportWatch(YouTubeAuth.Identity identity, BooleanSupplier retired, WatchWork<T> work, Consumer<T> done) {
-        if (identity != selected || session == null || !saved || persistSelection || screen != Screen.HISTORY) {
+        var snapshot = session;
+        if (identity != selected || snapshot == null || !saved || persistSelection || screen != Screen.HISTORY) {
             main.post(() -> done.accept(null));
             return;
         }
         long owner = watchAccountEpoch;
-        BooleanSupplier cancelled = () -> retired.getAsBoolean() || watchAccountEpoch != owner;
+        BooleanSupplier cancelled = () -> retired.getAsBoolean() || watchAccountEpoch != owner
+                || session != snapshot;
         WATCH_WORK.execute(() -> {
             T result = null;
             try {
                 // Optional writes do not refresh or rotate the grant. The normal account/feed
                 // lane owns credential recovery; a stale access token is not worth risking it.
-                var active = session;
-                if (active != null && active.expiresAtMs() > System.currentTimeMillis() + 60_000
-                        && !cancelled.getAsBoolean()) result = work.run(api, active, cancelled);
+                if (snapshot.expiresAtMs() > System.currentTimeMillis() + 60_000 && !cancelled.getAsBoolean())
+                    result = work.run(api, snapshot, cancelled);
             } catch (YouTubeAuth.Failure | InterruptedException ignored) {
                 // Never replay a write whose result was ambiguous or sign out on failure.
             }
             T completed = result;
             main.post(() -> done.accept(cancelled.getAsBoolean() ? null : completed));
+        });
+    }
+
+    interface VideoWork<T> {
+        T run(YouTubeAuth.Session session, BooleanSupplier cancelled) throws YouTubeAuth.Failure, InterruptedException;
+    }
+
+    <T> void runVideoAction(YouTubeAuth.Identity identity, BooleanSupplier retired, boolean explicit,
+                            VideoWork<T> work, Consumer<T> done) {
+        var snapshot = session;
+        if (identity != selected || snapshot == null || !saved || screen != Screen.HISTORY || retired.getAsBoolean()) {
+            main.post(() -> done.accept(null));
+            return;
+        }
+        if (explicit && (persistSelection || snapshot.expiresAtMs() <= System.currentTimeMillis() + 60_000)) {
+            renewForVideoAction(identity, retired, snapshot, work, done);
+            return;
+        }
+        if (persistSelection) {
+            main.post(() -> done.accept(null));
+            return;
+        }
+        long owner = watchAccountEpoch;
+        VIDEO_WORK.execute(() -> {
+            T result = null;
+            // The credential lane alone may rotate grants. Every step uses this identity
+            // and the session admitted on the main thread, never a queued replacement.
+            BooleanSupplier cancelled = () -> retired.getAsBoolean() || watchAccountEpoch != owner
+                    || session != snapshot || snapshot.expiresAtMs() <= System.currentTimeMillis();
+            try { if (!cancelled.getAsBoolean()) result = work.run(snapshot, cancelled); }
+            catch (YouTubeAuth.Failure | InterruptedException ignored) { }
+            T delivered = result;
+            main.post(() -> done.accept(cancelled.getAsBoolean() ? null : delivered));
+        });
+    }
+
+    private <T> void renewForVideoAction(YouTubeAuth.Identity identity, BooleanSupplier retired,
+                                         YouTubeAuth.Session snapshot, VideoWork<T> work, Consumer<T> done) {
+        // Do not take over an existing credential/feed operation. Keep feed dispatch and identity
+        // switching gated during renewal, just as during their own durable credential writes.
+        if (pending != null || loading || homeLoading || subscriptionsLoading) {
+            main.post(() -> done.accept(null));
+            return;
+        }
+        loading = true;
+        boolean needsStorage = persistSelection;
+        run(Retry.HISTORY, true, generation -> {
+            current(generation);
+            if (retired.getAsBoolean()) return new Refreshed(null, false);
+            if (needsStorage) return new Refreshed(snapshot,
+                    trySave(new YouTubeLoginStore.Saved(snapshot.refreshToken(), true, identity.pageId()), false));
+            YouTubeAuth.Session active = snapshot;
+            try {
+                if (snapshot.expiresAtMs() <= System.currentTimeMillis() + 60_000)
+                    active = api.refresh(snapshot.refreshToken());
+            } catch (YouTubeAuth.Failure | InterruptedException ignored) {
+                return new Refreshed(null, false);
+            }
+            // Once refresh was dispatched, persist any rotated grant even if its picker closed.
+            boolean mustSave = !snapshot.refreshToken().equals(active.refreshToken());
+            return new Refreshed(active, !mustSave
+                    || trySave(new YouTubeLoginStore.Saved(active.refreshToken(), true, identity.pageId()), true));
+        }, renewed -> {
+            loading = false;
+            finishOnClose = false;
+            if (renewed.session() != null) {
+                session = renewed.session();
+                persistSelection = !renewed.stored();
+            }
+            if (!renewed.stored() || retired.getAsBoolean()) done.accept(null);
+            else runVideoAction(identity, retired, false, work, done);
         });
     }
 
@@ -504,7 +602,14 @@ public final class SignInModel extends ViewModel {
         clearMemory();
         clearing = true;
         show(Screen.RESTORE);
-        run(Retry.SIGN_OUT, true, owner -> { store.clear(); return null; }, ignored -> {
+        run(Retry.SIGN_OUT, true, owner -> {
+            if (!PENDING_ROTATIONS.isEmpty()) {
+                try { PENDING_ROTATIONS.remove(credentialScope()); }
+                catch (YouTubeLoginStore.Failure ignored) { /* Still revoke the encrypted login. */ }
+            }
+            store.clear();
+            return null;
+        }, ignored -> {
             clearing = false;
             show(Screen.WELCOME);
         });
