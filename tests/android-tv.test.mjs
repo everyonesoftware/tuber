@@ -21,7 +21,15 @@ test('TV keeps its remote-only launcher and grants only Internet access for acco
 
 test('TV release inputs cover the reused Android account implementation', () => {
   const tv = JSON.parse(readFileSync(new URL('../.github/release.json', import.meta.url), 'utf8')).platforms['android-tv'];
-  for (const file of ['YouTubeAuth', 'TvYouTubeAuth', 'YouTubeLoginStore', 'HistoryResults', 'WatchPlayerContext']) {
+  for (const file of ['YouTubeAuth', 'TvYouTubeAuth', 'YouTubeLoginStore', 'HistoryResults', 'WatchPlayerContext', 'VideoThumbnails']) {
     assert.ok(tv.inputs.includes(`apps/android/app/src/main/java/com/everyonesoftware/yourtube/${file}.java`), file);
   }
+});
+
+test('TV leaves the navigation rail free of account labels and keeps the header account action', () => {
+  const activity = readFileSync(new URL('../apps/android-tv/src/main/java/com/everyonesoftware/tuber/tv/LivingRoomActivity.java', import.meta.url), 'utf8');
+  const railLayout = activity.slice(activity.indexOf('LinearLayout nav = column()'), activity.indexOf('View divider = new View(this)'));
+  assert.doesNotMatch(railLayout, /signed_out|railAccount/);
+  assert.match(activity, /R\.string\.switch_accounts/);
+  assert.match(activity, /R\.string\.current_profile/);
 });

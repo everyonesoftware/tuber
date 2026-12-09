@@ -23,7 +23,7 @@ import okhttp3.Response;
 import okio.BufferedSource;
 
 /** Optional public images. Video URLs are canonical; avatars have a separate exact-host policy. */
-final class VideoThumbnails {
+public final class VideoThumbnails {
     private static final int MAX_PENDING = 4;
     private static final int MAX_BYTES = 256 * 1024;
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
@@ -38,6 +38,7 @@ final class VideoThumbnails {
     static Call.Factory httpForTest;
     private final Call.Factory http;
     private final View viewport;
+    private final int bindingTag;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<ImageView, Entry> attached = new LinkedHashMap<>();
     private final Rect visible = new Rect();
@@ -47,8 +48,9 @@ final class VideoThumbnails {
     private int pending;
     private boolean active = true;
 
-    VideoThumbnails(View viewport) {
+    public VideoThumbnails(View viewport, int bindingTag) {
         this.viewport = viewport;
+        this.bindingTag = bindingTag;
         http = httpForTest == null ? HTTP : httpForTest;
         viewport.getViewTreeObserver().addOnPreDrawListener(() -> {
             if (active && viewport.isShown()) loadVisible();
@@ -56,38 +58,42 @@ final class VideoThumbnails {
         });
     }
 
-    void setActive(boolean active) {
+    public void setActive(boolean active) {
         if (this.active == active) return;
         this.active = active;
         if (active) viewport.invalidate();
         else for (Entry entry : attached.values()) entry.cancel();
     }
 
-    void clearCache() { cache.evictAll(); }
+    public void clearCache() { cache.evictAll(); }
 
     void bind(ImageView image, String videoId) {
         if (!HistoryResults.isVideoId(videoId)) return;
         bindImage(image, "https://i.ytimg.com/vi/" + videoId + "/mqdefault.jpg", false);
     }
 
-    void bindAvatar(ImageView image, String url) {
+    public void bindAvatar(ImageView image, String url) {
         String validated = TvYouTubeAuth.subscriptionAvatarUrl(url);
         bindImage(image, validated != null && URI.create(validated).getRawQuery() == null ? validated : null, true);
     }
 
     private void bindImage(ImageView image, String url, boolean avatar) {
-        Object previous = image.getTag(R.id.image_binding);
+        Object previous = image.getTag(bindingTag);
         if (previous instanceof View.OnAttachStateChangeListener listener) image.removeOnAttachStateChangeListener(listener);
         unbind(image);
-        image.setTag(R.id.image_binding, null);
+        image.setTag(bindingTag, null);
         if (url == null) return;
         var binding = new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View view) { attached.put(image, new Entry(url, avatar)); }
             @Override public void onViewDetachedFromWindow(View view) { unbind(image); }
         };
-        image.setTag(R.id.image_binding, binding);
+        image.setTag(bindingTag, binding);
         image.addOnAttachStateChangeListener(binding);
-        if (image.isAttachedToWindow()) binding.onViewAttachedToWindow(image);
+        if (image.isAttachedToWindow()) {
+            binding.onViewAttachedToWindow(image);
+            // A late binding on an idle header must schedule the visibility check itself.
+            viewport.invalidate();
+        }
     }
 
     private void unbind(ImageView image) {

@@ -6,7 +6,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -18,6 +17,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import com.everyonesoftware.yourtube.TvAccounts;
+import com.everyonesoftware.yourtube.VideoThumbnails;
+import java.util.Objects;
 
 public final class LivingRoomActivity extends Activity {
     // Root Cellar uses the same color roles and artwork as the phone app.
@@ -39,9 +40,13 @@ public final class LivingRoomActivity extends Activity {
     private LinearLayout content;
 
     private View first, second;
-    private TextView accountAvatar, railAccount, accountSettings, accountStatus;
+    private TextView accountAvatar, accountSettings, accountStatus;
+    private FrameLayout avatarFrame;
+    private ImageView avatarPhoto;
+    private VideoThumbnails avatars;
     private TvAccountPanel accountPanel;
     private TvAccounts.Account currentAccount;
+    private String currentPhoto;
     private Destination destination = Destination.HOME;
     private int homeFocus = R.string.open_search;
 
@@ -76,8 +81,26 @@ public final class LivingRoomActivity extends Activity {
         accountAvatar.setBackground(avatarBackground);
         var avatarSize = new LinearLayout.LayoutParams(dp(44), dp(44));
         avatarSize.leftMargin = dp(12);
-        header.addView(accountAvatar, avatarSize);
-        accountAvatar.setVisibility(View.GONE);
+        avatarFrame = new FrameLayout(this);
+        avatarFrame.addView(accountAvatar, new FrameLayout.LayoutParams(MATCH, MATCH));
+        avatarPhoto = new ImageView(this) {
+            @Override protected void onDraw(android.graphics.Canvas canvas) {
+                if (getDrawable() != null) canvas.drawColor(SURFACE);
+                super.onDraw(canvas);
+            }
+        };
+        avatarPhoto.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatarPhoto.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        avatarPhoto.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        avatarPhoto.setClipToOutline(true);
+        avatarFrame.addView(avatarPhoto, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        header.addView(avatarFrame, avatarSize);
+        avatarFrame.setVisibility(View.GONE);
+        avatars = new VideoThumbnails(header, R.id.image_binding);
         header.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         TextView settings = action(R.string.settings, () -> select(Destination.SETTINGS, R.string.settings));
         settings.setText("\u2699\uFE0E");
@@ -100,12 +123,6 @@ public final class LivingRoomActivity extends Activity {
             rail[entry.ordinal()] = item;
             add(nav, item, dp(47), 6);
         }
-        nav.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1));
-        railAccount = label(R.string.signed_out, 15, MUTED, false);
-        railAccount.setPadding(dp(13), 0, 0, dp(6));
-        railAccount.setSingleLine(true);
-        railAccount.setEllipsize(TextUtils.TruncateAt.END);
-        add(nav, railAccount, WRAP, 0);
 
         View divider = new View(this);
         divider.setBackgroundColor(BORDER);
@@ -128,24 +145,33 @@ public final class LivingRoomActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        avatars.bindAvatar(avatarPhoto, null);
+        avatars.setActive(false);
+        avatars.clearCache();
         if (accountPanel != null) accountPanel.destroy();
         super.onDestroy();
     }
 
     void focusSettings() { rail[Destination.SETTINGS.ordinal()].requestFocus(); }
 
-    private void updateAccount(TvAccounts.Account active) {
+    private void updateAccount(TvAccounts.Directory snapshot) {
+        var active = snapshot.active();
+        String photo = snapshot.activePhoto();
+        boolean changed = !Objects.equals(currentAccount, active) || !Objects.equals(currentPhoto, photo);
         currentAccount = active;
-        accountAvatar.setVisibility(active == null ? View.GONE : View.VISIBLE);
+        avatarFrame.setVisibility(active == null ? View.GONE : View.VISIBLE);
+        if (changed) {
+            currentPhoto = photo;
+            avatars.clearCache();
+            // Rebinding retires the previous request, including a late fetch/decode completion.
+            avatars.bindAvatar(avatarPhoto, photo);
+        }
         if (active != null) {
-            String name = active.profileLabel();
-            accountAvatar.setText(new String(Character.toChars(Character.toUpperCase(name.codePointAt(0)))));
-            accountAvatar.setContentDescription(getString(R.string.current_profile, name));
-            railAccount.setText(name);
+            accountAvatar.setText(new String(Character.toChars(Character.toUpperCase(active.accountLabel().codePointAt(0)))));
+            accountAvatar.setContentDescription(getString(R.string.current_profile, active.profileLabel()));
         } else {
             accountAvatar.setText("");
             accountAvatar.setContentDescription(null);
-            railAccount.setText(R.string.signed_out);
         }
         if (accountSettings != null) {
             int action = active == null ? R.string.connect_youtube : R.string.manage_accounts;

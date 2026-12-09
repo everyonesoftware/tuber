@@ -15,7 +15,8 @@ interface YouTubeAuth {
         @Override public String toString() { return "Session[redacted]"; }
     }
 
-    record Identity(String name, String byline, String pageId) {
+    record Identity(String name, String byline, String pageId, String photoUrl) {
+        Identity(String name, String byline, String pageId) { this(name, byline, pageId, null); }
         @Override public String toString() { return "Identity[redacted]"; }
     }
 

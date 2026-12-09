@@ -45,7 +45,7 @@ abstract class TvAccountSources : DefaultTask() {
 
 val tvAccountSources = tasks.register<TvAccountSources>("tvAccountSources") {
     val phone = layout.projectDirectory.dir("../android/app/src/main/java/com/everyonesoftware/yourtube")
-    sources.from(listOf("YouTubeAuth", "TvYouTubeAuth", "YouTubeLoginStore", "HistoryResults", "WatchPlayerContext")
+    sources.from(listOf("YouTubeAuth", "TvYouTubeAuth", "YouTubeLoginStore", "HistoryResults", "WatchPlayerContext", "VideoThumbnails")
         .map { phone.file("$it.java") })
     output.set(layout.buildDirectory.dir("generated/tvAccountSources"))
 }

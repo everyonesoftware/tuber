@@ -85,7 +85,7 @@ final class SignInScreen {
 
         this.theme = theme;
         this.publicationDates = publicationDates;
-        thumbnails = new VideoThumbnails(scroll);
+        thumbnails = new VideoThumbnails(scroll, R.id.image_binding);
         subscriptionHeading = activity.findViewById(R.id.subscriptions_heading);
         ViewCompat.setAccessibilityHeading(subscriptionHeading, true);
         theme.bind(subscriptionHeading, p -> subscriptionHeading.setTextColor(p.text));

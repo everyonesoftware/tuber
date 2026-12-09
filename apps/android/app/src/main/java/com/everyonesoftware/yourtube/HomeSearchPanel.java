@@ -54,7 +54,7 @@ final class HomeSearchPanel {
         feed = activity.findViewById(R.id.account_refresh);
         scroll = activity.findViewById(R.id.home_search_scroll);
         content = activity.findViewById(R.id.home_search_results);
-        thumbnails = new VideoThumbnails(scroll);
+        thumbnails = new VideoThumbnails(scroll, R.id.image_binding);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams spacing = (LinearLayout.LayoutParams) bar.getLayoutParams();
         spacing.topMargin = dp(8);

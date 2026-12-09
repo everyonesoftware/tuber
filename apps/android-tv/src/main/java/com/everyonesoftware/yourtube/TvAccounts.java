@@ -34,6 +34,12 @@ public final class TvAccounts {
     // Worker-confined; survives Activity recreation but is never saved (Session has an access token).
     private record SlotKey(File directory, String slot) { }
     private static final HashMap<SlotKey, YouTubeAuth.Session> PENDING_REFRESH = new HashMap<>();
+    // Populated only by approval or an explicit profile lookup, never by artwork restore.
+    // Worker-confined and never written to the account store.
+    private record OwnerPhoto(String label, String source) {
+        @Override public String toString() { return "OwnerPhoto[redacted]"; }
+    }
+    private static final HashMap<SlotKey, OwnerPhoto> OWNER_PHOTOS = new HashMap<>();
     // When even the durable marker fails, keep the slot blocked and retryable in this process.
     private static final LinkedHashSet<SlotKey> UNRECORDED_SIGN_OUTS = new LinkedHashSet<>();
     private final File directory;
@@ -43,9 +49,12 @@ public final class TvAccounts {
     private final RefreshTransport refreshTransport;
     private boolean checkedLegacy;
 
+    static TvYouTubeAuth.Transport transportForTest;
+
     public TvAccounts(Context context) {
         this(new File(context.getNoBackupFilesDir(), "tv-accounts"),
-                context.getPackageName() + ".youtube-sign-in.v1", new TvYouTubeAuth.HttpTransport());
+                context.getPackageName() + ".youtube-sign-in.v1",
+                transportForTest == null ? new TvYouTubeAuth.HttpTransport() : transportForTest);
     }
 
     TvAccounts(File directory, String aliasPrefix, TvYouTubeAuth.Transport transport) {
@@ -77,9 +86,9 @@ public final class TvAccounts {
         Saved withRefresh(String grant, boolean pending) { return new Saved(account, grant, pageId, pending); }
     }
 
-    public record Directory(List<Account> accounts, String retrySignOut) {
+    public record Directory(List<Account> accounts, String retrySignOut, String activePhoto) {
         public Directory { accounts = Collections.unmodifiableList(new ArrayList<>(accounts)); }
-        public Directory(List<Account> accounts) { this(accounts, null); }
+        public Directory(List<Account> accounts) { this(accounts, null, null); }
         public Account active() { return accounts.isEmpty() ? null : accounts.get(0); }
         public boolean canAdd() { return retrySignOut == null && accounts.size() < MAX_ACCOUNTS; }
         @Override public String toString() { return "Directory[redacted]"; }
@@ -107,17 +116,20 @@ public final class TvAccounts {
         private final String refreshToken;
         private final List<YouTubeAuth.Identity> identities;
         private final List<Profile> profiles;
+        private final Directory directory;
         private Choice(String slot, String refreshToken, List<YouTubeAuth.Identity> identities,
-                       Saved existing) {
+                       Saved existing, Directory directory) {
             this.slot = slot;
             this.refreshToken = refreshToken;
             this.identities = identities;
+            this.directory = directory;
             var available = new ArrayList<Profile>();
             for (var identity : identities) available.add(new Profile(display(identity.name()),
                     identity.pageId() != null, existing != null && Objects.equals(existing.pageId(), identity.pageId())));
             this.profiles = Collections.unmodifiableList(available);
         }
         public List<Profile> profiles() { return profiles; }
+        public Directory directory() { return directory; }
     }
 
     public static final class Failure extends Exception {
@@ -133,7 +145,7 @@ public final class TvAccounts {
             // The failed removal can be retried without trusting or displaying any saved rows.
             String retry = firstUnrecordedSignOut();
             if (retry == null) throw failure;
-            return new Directory(Collections.emptyList(), retry);
+            return new Directory(Collections.emptyList(), retry, null);
         }
     }
 
@@ -155,7 +167,7 @@ public final class TvAccounts {
     }
 
     public Choice profiles(Approval approval) throws Failure, InterruptedException {
-        try { return new Choice(null, approval.session.refreshToken(), identities(approval.session), null); }
+        try { return new Choice(null, approval.session.refreshToken(), identities(approval.session), null, null); }
         catch (YouTubeAuth.Failure failure) { throw mapped(failure); }
     }
 
@@ -181,8 +193,20 @@ public final class TvAccounts {
             write(rows);
             PENDING_REFRESH.remove(key);
             if (savingPending && renewed.expiresAtMs() <= System.currentTimeMillis()) return profiles(id);
-            return new Choice(id, renewed.refreshToken(), identities(renewed), previous);
+            var identities = identities(renewed);
+            rememberOwnerPhoto(id, ownerIdentity(identities));
+            return new Choice(id, renewed.refreshToken(), identities, previous, snapshot(rows));
         } catch (YouTubeAuth.Failure failure) { throw mapped(failure); }
+    }
+
+    private static YouTubeAuth.Identity ownerIdentity(List<YouTubeAuth.Identity> identities) {
+        return identities.stream().filter(row -> row.pageId() == null).findFirst().orElse(null);
+    }
+
+    private void rememberOwnerPhoto(String id, YouTubeAuth.Identity owner) {
+        var key = new SlotKey(directory, id);
+        if (owner == null || owner.photoUrl() == null) OWNER_PHOTOS.remove(key);
+        else OWNER_PHOTOS.put(key, new OwnerPhoto(display(owner.name()), owner.photoUrl()));
     }
 
     @FunctionalInterface private interface RefreshMarker { void write() throws Failure; }
@@ -260,12 +284,13 @@ public final class TvAccounts {
         if (previous != null && (previous.refreshing() || !previous.refreshGrant().equals(choice.refreshToken)))
             throw storage();
         String slot = previous == null ? UUID.randomUUID().toString() : previous.account().id();
-        String owner = choice.identities.stream().filter(row -> row.pageId() == null).findFirst()
-                .map(row -> display(row.name())).orElse(display(identity.name()));
+        var owner = ownerIdentity(choice.identities);
+        String accountLabel = display(owner == null ? identity.name() : owner.name());
         rows.remove(previous);
-        rows.add(0, new Saved(new Account(slot, owner, display(identity.name())), choice.refreshToken,
+        rows.add(0, new Saved(new Account(slot, accountLabel, display(identity.name())), choice.refreshToken,
                 identity.pageId(), false));
         write(rows);
+        rememberOwnerPhoto(slot, owner);
         return snapshot(rows);
     }
 
@@ -274,6 +299,7 @@ public final class TvAccounts {
         var root = directory.toPath();
         Path marker = root.resolve("sign-out-" + id);
         var key = new SlotKey(directory, id);
+        OWNER_PHOTOS.remove(key);
         try {
             Files.createDirectories(root);
             if (!Files.isRegularFile(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS)) Files.createFile(marker);
@@ -309,7 +335,13 @@ public final class TvAccounts {
     private Directory snapshot(List<Saved> rows) {
         var accounts = new ArrayList<Account>();
         for (var row : rows) if (!isUnrecorded(row.account().id())) accounts.add(row.account());
-        return new Directory(accounts, firstUnrecordedSignOut());
+        String source = null;
+        if (!accounts.isEmpty()) {
+            var active = accounts.get(0);
+            var photo = OWNER_PHOTOS.get(new SlotKey(directory, active.id()));
+            if (photo != null && photo.label().equals(active.accountLabel())) source = photo.source();
+        }
+        return new Directory(accounts, firstUnrecordedSignOut(), source);
     }
 
     private String firstUnrecordedSignOut() {
@@ -350,7 +382,9 @@ public final class TvAccounts {
                 String id = path.getFileName().toString().substring("sign-out-".length());
                 if (!isSlot(id) || !Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
                 rows.removeIf(row -> row.account().id().equals(id));
-                PENDING_REFRESH.remove(new SlotKey(directory, id));
+                var key = new SlotKey(directory, id);
+                PENDING_REFRESH.remove(key);
+                OWNER_PHOTOS.remove(key);
                 markers.add(path);
             }
         } catch (NoSuchFileException absent) { return rows; }

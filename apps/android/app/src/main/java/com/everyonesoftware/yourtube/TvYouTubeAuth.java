@@ -203,7 +203,8 @@ final class TvYouTubeAuth implements YouTubeAuth {
                     if (pageId == null) pageId = candidate;
                 }
             }
-            accounts.add(new Identity(name, present(byline) ? byline : null, pageId));
+            accounts.add(new Identity(name, present(byline) ? byline : null, pageId,
+                    avatarUrl(at(account, "accountPhoto", "thumbnails"), false)));
         }
         return true;
     }
@@ -512,10 +513,14 @@ final class TvYouTubeAuth implements YouTubeAuth {
     }
 
     private static String subscriptionAvatar(JSONObject tab) {
-        if (!(at(tab, "thumbnail", "thumbnails") instanceof JSONArray images)) return null;
+        return avatarUrl(at(tab, "thumbnail", "thumbnails"), true);
+    }
+
+    private static String avatarUrl(Object thumbnails, boolean allowQuery) {
+        if (!(thumbnails instanceof JSONArray images)) return null;
         for (int i = 0; i < images.length(); i++) {
             String url = subscriptionAvatarUrl(string(at(images.opt(i), "url")));
-            if (url != null) return url;
+            if (url != null && (allowQuery || URI.create(url).getRawQuery() == null)) return url;
         }
         return null;
     }

@@ -34,6 +34,7 @@
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/YouTubeLoginStore.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/HistoryResults.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/WatchPlayerContext.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/VideoThumbnails.java",
         "apps/android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png"
       ]
     },

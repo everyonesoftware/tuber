@@ -26,7 +26,7 @@ final class TvAccountPanel {
     private static final int TEXT = 0xfff2f1e4, MUTED = 0xffc5cbba, ACCENT = 0xffc8df9f;
     private final LivingRoomActivity activity;
     private final TvAccounts accounts;
-    private final Consumer<TvAccounts.Account> header;
+    private final Consumer<TvAccounts.Directory> header;
     private TvAccounts.Directory directory = new TvAccounts.Directory(Collections.emptyList());
     private Dialog dialog;
     private LinearLayout body;
@@ -34,7 +34,7 @@ final class TvAccountPanel {
     private int generation;
     private boolean busyCommit;
 
-    TvAccountPanel(LivingRoomActivity activity, Consumer<TvAccounts.Account> header) {
+    TvAccountPanel(LivingRoomActivity activity, Consumer<TvAccounts.Directory> header) {
         this.activity = activity;
         this.header = header;
         accounts = new TvAccounts(activity);
@@ -101,7 +101,7 @@ final class TvAccountPanel {
 
     private void update(TvAccounts.Directory snapshot) {
         directory = snapshot;
-        header.accept(snapshot.active());
+        header.accept(snapshot);
     }
 
     private void renderAccounts() {
@@ -178,8 +178,10 @@ final class TvAccountPanel {
 
     private void changeProfile(String id) {
         // An issued token rotation must be saved even if the Activity is closed.
-        start(true, R.string.account_looking_up, () -> accounts.profiles(id),
-                this::renderProfiles, () -> changeProfile(id));
+        start(true, R.string.account_looking_up, () -> accounts.profiles(id), choice -> {
+            update(choice.directory());
+            renderProfiles(choice);
+        }, () -> changeProfile(id));
     }
 
     static Bitmap activationQr(String address) throws com.google.zxing.WriterException {
@@ -216,6 +218,7 @@ final class TvAccountPanel {
         action(R.string.account_remove_action, () -> {
             var remaining = new java.util.ArrayList<>(directory.accounts());
             remaining.removeIf(account -> account.id().equals(active.id()));
+            // Clear the retiring picture immediately. The worker supplies fallback artwork after removal.
             update(new TvAccounts.Directory(remaining));
             removeAccount(active.id());
         });
