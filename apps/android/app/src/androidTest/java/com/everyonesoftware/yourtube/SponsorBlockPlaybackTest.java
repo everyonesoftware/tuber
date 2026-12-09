@@ -5,6 +5,8 @@ import static org.junit.Assert.*;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -21,6 +23,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.net.URI;
 import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -224,45 +229,92 @@ public final class SponsorBlockPlaybackTest {
         seedHome();
         useResponse("{\"actionType\":\"skip\",\"category\":\"sponsor\",\"segment\":[0, 8]}");
         context.getSharedPreferences("sponsor_block", 0).edit().putBoolean("enabled", true).commit();
+        var main = new Handler(Looper.getMainLooper());
         try (var scenario = ActivityScenario.launch(MainActivity.class)) {
             openVideo(scenario);
-            await(scenario, a -> actionVisible(a) && player(a).isPlaying(), "playing portrait Skip Sponsors");
             var playingPill = new AtomicReference<Rect>();
-            scenario.onActivity(a -> {
+            await(scenario, a -> {
+                if (!actionVisible(a) || !player(a).isPlaying() || !portraitChromeShown(a)) return false;
                 assertPill(a, "Skip Sponsors");
                 playingPill.set(screenBounds(tagged(a, "sponsorBlockAction")));
-            });
-            await(scenario, a -> player(a).isPlaying() && actionVisible(a) && !tagged(a, "closePlayer").isShown(),
-                    "Skip Sponsors stays up after the chrome hides");
-            scenario.onActivity(a -> {
+                return true;
+            }, "playing portrait Skip Sponsors before the chrome fades");
+            await(scenario, a -> {
+                if (tagged(a, "closePlayer").isShown() || !player(a).isPlaying()) return false;
+                assertTrue("Skip Sponsors stays up after the chrome hides", actionVisible(a));
                 assertPill(a, "Skip Sponsors");
                 assertEquals("An idle fade must not move the Skip Sponsors hit target",
                         playingPill.get(), screenBounds(tagged(a, "sponsorBlockAction")));
-            });
-            scenario.onActivity(a -> player(a).pause());
+                // Pause in the same observation, before playback can leave the Ask segment.
+                assertTrue("Playback is still inside the sponsor segment", player(a).getCurrentPosition() < 8000);
+                player(a).pause();
+                return true;
+            }, "portrait chrome completes its idle fade during the sponsor segment");
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             var action = new AtomicReference<Rect>();
+            var owned = new AtomicReference<Player>();
+            var samples = new AtomicReference<List<FutureTask<UndoSample>>>();
             scenario.onActivity(a -> {
                 assertPausedPortraitPill(a, "Skip Sponsors");
                 action.set(screenBounds(tagged(a, "sponsorBlockAction")));
+                owned.set(player(a));
+                owned.get().addListener(new Player.Listener() {
+                    @Override public void onPositionDiscontinuity(Player.PositionInfo before, Player.PositionInfo after, int reason) {
+                        if (reason == Player.DISCONTINUITY_REASON_SEEK && after.positionMs == 8000) {
+                            long skipAt = SystemClock.uptimeMillis();
+                            owned.get().removeListener(this);
+                            // Observe on the UI looper, without waiting for an idle traversal from the test thread.
+                            samples.set(List.of(
+                                    sampleUndo(main, a, skipAt, 2500),
+                                    sampleUndo(main, a, skipAt, 4500),
+                                    sampleUndo(main, a, skipAt, 5500)));
+                        }
+                    }
+                });
             });
-            long clicked = SystemClock.uptimeMillis();
             tap(action.get());
-            await(scenario, a -> actionVisible(a) && "Undo".contentEquals(((Button) tagged(a, "sponsorBlockAction")).getText())
-                    && player(a).getCurrentPosition() == 8000, "Undo replaces Skip after the native seek");
+            await(scenario, a -> samples.get() != null && player(a) == owned.get() && !owned.get().getPlayWhenReady()
+                    && actionVisible(a) && "Undo".contentEquals(((Button) tagged(a, "sponsorBlockAction")).getText())
+                    && owned.get().getCurrentPosition() == 8000, "Undo replaces Skip after the native seek");
             scenario.onActivity(a -> {
                 assertPausedPortraitPill(a, "Undo");
                 assertEquals(action.get().right, screenBounds(tagged(a, "sponsorBlockAction")).right);
             });
-            await(scenario, a -> {
-                float alpha = tagged(a, "sponsorBlockAction").getAlpha();
-                return actionVisible(a) && alpha > .35f && alpha < .65f;
-            }, "Undo gradually fades while still available");
-            SystemClock.sleep(Math.max(0, clicked + 4500 - SystemClock.uptimeMillis()));
-            scenario.onActivity(a -> assertTrue("Undo is available near the end of its five seconds", actionVisible(a)));
-            SystemClock.sleep(Math.max(0, clicked + 5500 - SystemClock.uptimeMillis()));
-            scenario.onActivity(a -> assertFalse("Undo is gone after the five-second window", actionVisible(a)));
+            List<FutureTask<UndoSample>> observations = samples.get();
+            UndoSample middle = observations.get(0).get(12, TimeUnit.SECONDS);
+            UndoSample nearEnd = observations.get(1).get(12, TimeUnit.SECONDS);
+            UndoSample expired = observations.get(2).get(12, TimeUnit.SECONDS);
+            for (UndoSample sample : List.of(middle, nearEnd, expired)) {
+                assertSame("Skip keeps the same native player", owned.get(), sample.player());
+                assertTrue("The native media clock stays paused at the skip target: " + sample, sample.pausedAtTarget());
+            }
+            assertTrue("Midpoint sample must precede expiry: " + middle, middle.ageMs() < 3250);
+            assertTrue("Undo gradually fades while still available: " + middle,
+                    middle.shown() && middle.alpha() > .35f && middle.alpha() < .65f);
+            assertTrue("Pre-expiry sample missed the five-second window: " + nearEnd, nearEnd.ageMs() < 5000);
+            assertTrue("Undo is available near the end of its five seconds: " + nearEnd, nearEnd.shown());
+            assertFalse("Undo is gone after the five-second window: " + expired, expired.shown());
+        } finally {
+            main.removeCallbacksAndMessages(null);
         }
+    }
+
+    private record UndoSample(long ageMs, boolean shown, float alpha, Player player, boolean pausedAtTarget) {
+        @Override public String toString() { return ageMs + "ms, shown=" + shown + ", alpha=" + alpha; }
+    }
+
+    private static FutureTask<UndoSample> sampleUndo(Handler main, MainActivity activity, long skipAt, long delay) {
+        var task = new FutureTask<>(() -> {
+            long age = SystemClock.uptimeMillis() - skipAt;
+            View action = tagged(activity, "sponsorBlockAction");
+            Player owner = player(activity);
+            var sample = new UndoSample(age, action.isShown(), action.getAlpha(), owner,
+                    owner != null && !owner.getPlayWhenReady() && owner.getCurrentPosition() == 8000);
+            android.util.Log.i("SponsorPortrait", "scheduled=" + delay + "ms, actual=" + sample);
+            return sample;
+        });
+        main.postAtTime(task, skipAt + delay);
+        return task;
     }
 
     @Test public void defaultAskWaitsForClickAndSkipsOnTheSamePlayer() throws Exception {
