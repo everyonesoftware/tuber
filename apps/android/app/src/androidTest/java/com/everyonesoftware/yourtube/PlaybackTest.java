@@ -794,7 +794,7 @@ public final class PlaybackTest {
         assertEquals("Fullscreen is right-aligned", bounds.right, lastX + PhoneTheme.dp(root, 48));
     }
 
-    @Test public void nowPlayingClosesWithoutAMiniPlayerOrRecommendationShelf() {
+    @Test public void nowPlayingClosesAndReleasesPlaybackBeforeReturningToHome() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> activity.openSource(fixture(), true));
             await(scenario, player -> player.isPlaying() && player.getCurrentPosition() > 500, "start playback");
@@ -804,13 +804,11 @@ public final class PlaybackTest {
                 assertNotNull("Now playing title", title);
                 assertFalse(title.isShown());
                 assertFalse(containsLabel(root, "More to watch"));
-                View minimize = root.findViewWithTag("minimizePlayer");
-                assertNotNull(minimize);
-                assertFalse(minimize.isShown());
+                assertFalse(activity.findViewById(R.id.back_from_local).isShown());
                 assertTrue(control(root, "closePlayer").performClick());
                 assertFalse(stage(activity).isShown());
                 assertNull(stage(activity).getPlayer());
-                assertFalse(activity.findViewById(R.id.mini_player).isShown());
+
                 for (String tab : new String[]{"Home", "Subscriptions", "History"}) {
                     assertTrue("Missing bottom tab: " + tab, root.findViewWithTag("tab:" + tab).isShown());
                 }
@@ -840,21 +838,18 @@ public final class PlaybackTest {
         }
     }
 
-    @Test public void endedMiniPlayerOffersReplayInOneTap() {
+    @Test public void endedVideoOffersReplayInThePlayer() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> activity.openSource(fixture(), true));
             await(scenario, player -> player.isPlaying() && player.getDuration() > 1000, "before seeking to end");
             scenario.onActivity(activity -> {
                 Player player = stage(activity).getPlayer();
-                activity.findViewById(R.id.minimize_player).performClick();
                 player.seekTo(player.getDuration() - 50);
             });
-            await(scenario, player -> player.getPlaybackState() == Player.STATE_ENDED, "minimized playback ends");
+            await(scenario, player -> player.getPlaybackState() == Player.STATE_ENDED, "playback ends");
             scenario.onActivity(activity -> {
-                View toggle = activity.findViewById(R.id.toggle_mini_player);
-                assertTrue(toggle.isShown());
-                assertEquals(activity.getString(R.string.nav_play), toggle.getContentDescription());
-                assertTrue(toggle.performClick());
+                assertTrue(stage(activity).isShown());
+                assertTrue(stage(activity).performClick());
             });
             await(scenario, player -> player.isPlaying() && player.getCurrentPosition() < 5000, "replay near start");
         }

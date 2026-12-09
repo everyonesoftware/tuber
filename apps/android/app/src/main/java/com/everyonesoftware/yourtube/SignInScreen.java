@@ -200,9 +200,6 @@ final class SignInScreen {
         homeSearch.close(false);
     }
 
-    View miniCard(YouTubeAuth.Video video) {
-        return new BrowseVideoCard(context, theme, thumbnails, publicationDates, video, true, true);
-    }
 
     void renderAccountSettings(LinearLayout group, Runnable closeSettings, Runnable viewHistory) {
         group.removeAllViews();

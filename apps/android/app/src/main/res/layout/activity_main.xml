@@ -5,9 +5,9 @@
     android:orientation="vertical" android:padding="16dp">
     <LinearLayout android:id="@+id/app_header" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:gravity="center_vertical" android:orientation="horizontal">
-        <Button android:id="@+id/minimize_player" android:tag="minimizePlayer" android:visibility="gone"
+        <Button android:id="@+id/back_from_local" android:visibility="gone"
             android:layout_width="48dp" android:layout_height="48dp" android:minWidth="0dp"
-            android:contentDescription="@string/nav_minimize_player" android:text="@string/nav_minimize_icon" />
+            android:contentDescription="@string/nav_close_player" android:text="@string/nav_close_icon" />
         <ImageView android:id="@+id/brand_mark" android:layout_width="36dp" android:layout_height="36dp"
             android:importantForAccessibility="no" android:scaleType="fitCenter" />
         <TextView android:id="@+id/brand_title" android:layout_width="0dp" android:layout_height="wrap_content"
@@ -96,16 +96,7 @@
             android:layout_height="match_parent" android:visibility="gone" android:fillViewport="true"
             android:clickable="true" />
     </FrameLayout>
-    <LinearLayout android:id="@+id/mini_player" android:orientation="horizontal" android:visibility="gone"
-        android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
-        <FrameLayout android:id="@+id/restore_player" android:layout_width="0dp"
-            android:layout_height="wrap_content" android:layout_weight="1" />
-        <Button android:id="@+id/toggle_mini_player" android:tag="toggleMiniPlayer" android:layout_width="48dp"
-            android:layout_height="48dp" android:minWidth="0dp" />
-        <Button android:id="@+id/dismiss_mini_player" android:tag="dismissMiniPlayer" android:layout_width="48dp"
-            android:layout_height="48dp" android:minWidth="0dp" android:contentDescription="@string/nav_close_player"
-            android:text="@string/nav_close_icon" />
-    </LinearLayout>
+
     <LinearLayout android:id="@+id/phone_tabs" android:orientation="horizontal"
         android:layout_width="match_parent" android:layout_height="wrap_content" />
 </LinearLayout>

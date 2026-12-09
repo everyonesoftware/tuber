@@ -82,7 +82,7 @@ public final class SignInEntryTest {
                 local.performClick();
                 assertTrue(activity.findViewById(R.id.open_video).isShown());
                 assertTrue(visible(root, "Now playing"));
-                root.findViewWithTag("minimizePlayer").performClick();
+                activity.findViewById(R.id.back_from_local).performClick();
                 assertTrue(visible(root, "Sign in to YouTube"));
             });
         }

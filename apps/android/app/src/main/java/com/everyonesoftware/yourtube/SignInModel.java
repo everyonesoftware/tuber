@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
@@ -35,6 +36,8 @@ public final class SignInModel extends ViewModel {
     private Runnable homeObserver;
     private volatile YouTubeAuth.Session session;
     private volatile long watchAccountEpoch;
+    private static final int MAX_PLAYBACK_POSITIONS = 256;
+    private final LinkedHashMap<String, Long> playbackPositions = new LinkedHashMap<>(16, .75f, true);
     private boolean saved;
     private boolean hasSelection;
     private boolean persistSelection;
@@ -540,7 +543,19 @@ public final class SignInModel extends ViewModel {
         loading = false;
     }
 
+    Long playbackPosition(String id) {
+        return playbackPositions.get(id);
+    }
+
+    void rememberPlaybackPosition(YouTubeAuth.Identity owner, String id, long position) {
+        if (owner == null || owner != selected) return;
+        playbackPositions.put(id, position);
+        if (playbackPositions.size() > MAX_PLAYBACK_POSITIONS)
+            playbackPositions.remove(playbackPositions.keySet().iterator().next());
+    }
+
     private void invalidate() {
+        playbackPositions.clear();
         watchAccountEpoch++;
         generation++;
         if (pending != null) pending.cancel(true);

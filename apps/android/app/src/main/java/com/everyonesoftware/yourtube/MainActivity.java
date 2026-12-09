@@ -92,6 +92,7 @@ public final class MainActivity extends ComponentActivity {
     private PublicVideoSource.Attempt onlineAttempt;
     private int onlineError;
     private long resumePosition;
+    private int resumePercent;
     private boolean started;
     private boolean playWhenAttached;
     private boolean local;
@@ -106,7 +107,7 @@ public final class MainActivity extends ComponentActivity {
     private AndroidUpdatesSettings updatesSettings;
     private ImageButton settingsButton;
     private LinearLayout settingsAccount;
-    private YouTubeAuth.Video miniCardVideo;
+
     private VideoPublicationDates publicationDates;
     private java.time.LocalDate onlinePublicationDate;
     private ViewGroup destinations;
@@ -165,15 +166,10 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         tabs = new PhoneTabs(findViewById(R.id.phone_tabs), theme, this::selectPage);
-        View mini = findViewById(R.id.mini_player);
-        theme.bind(mini, p -> mini.setBackgroundColor(p.surface));
-        playerAction(R.id.minimize_player, () -> setLocal(false));
-
-        playerAction(R.id.dismiss_mini_player, this::closePlayer);
-        playerAction(R.id.toggle_mini_player, this::toggleMiniPlayer);
+        playerAction(R.id.back_from_local, this::closePlayer);
         chapterPanel.bind(theme, this::seekChapter, () -> setChaptersOpen(false));
         overlay.bind(stage, theme, this::openPlaybackProgress,
-                this::closePlayer, this::toggleMiniPlayer, this::openPlayerAction, this::openPlayerVolume,
+                this::closePlayer, this::togglePlayback, this::openPlayerAction, this::openPlayerVolume,
                 () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
         findViewById(R.id.local_player).addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
                 overlay.setViewportHeight(b - t));
@@ -321,7 +317,7 @@ public final class MainActivity extends ComponentActivity {
 
     private void renderAccountSettings() {
         accountScreen.renderAccountSettings(settingsAccount, () -> setSettingsOpen(false), () -> {
-            if (local) setLocal(false);
+            if (local) closePlayer();
             selectPage(PhoneTabs.Page.History);
         });
     }
@@ -615,11 +611,7 @@ public final class MainActivity extends ComponentActivity {
         applyPlayerInsets(findViewById(R.id.root));
         if (publicationDates != null) publicationDates.setActive(started && !settingsOpen);
         settingsButton.setVisibility(settingsOpen || local || browse || signIn == null ? View.VISIBLE : View.GONE);
-        if (!local && !browse && source != null) {
-            // The account flow owns the screen; don't leave transport running out of reach.
-            playWhenAttached = false;
-            if (player != null) player.pause();
-        }
+
         findViewById(R.id.local_player).setVisibility(local ? View.VISIBLE : View.GONE);
         findViewById(R.id.browse_host).setVisibility(local ? View.GONE : View.VISIBLE);
         if (accountScreen != null) accountScreen.setFeedVisible(!settingsOpen && !local);
@@ -628,7 +620,7 @@ public final class MainActivity extends ComponentActivity {
         boolean brandedBrowse = page == PhoneTabs.Page.Home || page == PhoneTabs.Page.Subscriptions;
         title.setText(watch ? R.string.nav_now_playing : !settingsOpen && browse && !brandedBrowse ? page.label : R.string.app_name);
         findViewById(R.id.brand_mark).setVisibility(!local && (!browse || brandedBrowse) ? View.VISIBLE : View.GONE);
-        findViewById(R.id.minimize_player).setVisibility(watch && !hasMedia ? View.VISIBLE : View.GONE);
+        findViewById(R.id.back_from_local).setVisibility(watch && !hasMedia ? View.VISIBLE : View.GONE);
         findViewById(R.id.open_video).setVisibility(onlineVideo == null ? View.VISIBLE : View.GONE);
         findViewById(R.id.local_hint).setVisibility(hasMedia ? View.GONE : View.VISIBLE);
         overlay.setVisibility(hasMedia ? View.VISIBLE : View.GONE);
@@ -638,8 +630,7 @@ public final class MainActivity extends ComponentActivity {
                 ? View.VISIBLE : View.GONE);
         if (!watch || !overlay.canChooseChapter()) chaptersOpen = false;
         renderChapterVisibility();
-        findViewById(R.id.mini_player).setVisibility(!settingsOpen && !local && browse && hasMedia ? View.VISIBLE : View.GONE);
-        renderMiniCard();
+
         TextView onlineTitle = findViewById(R.id.online_title);
         onlineTitle.setVisibility(onlineVideo == null ? View.GONE : View.VISIBLE);
         onlineTitle.setText(onlineVideo == null ? null : onlineVideo.title());
@@ -662,16 +653,7 @@ public final class MainActivity extends ComponentActivity {
         int recoveryVisibility = onlineVideo != null && onlineError != 0 ? View.VISIBLE : View.GONE;
         findViewById(R.id.playback_recovery).setVisibility(recoveryVisibility);
         tabs.render(page, !settingsOpen && !local && browse);
-        updateMiniTransport();
         updateKeepAwake();
-    }
-
-    private void updateMiniTransport() {
-        Button toggle = findViewById(R.id.toggle_mini_player);
-        boolean playing = player != null && player.getPlaybackState() != Player.STATE_ENDED && player.getPlayWhenReady();
-        toggle.setText(playing ? R.string.nav_pause_icon : R.string.nav_play_icon);
-        toggle.setContentDescription(getString(playing ? R.string.nav_pause : R.string.nav_play));
-        toggle.setEnabled(player != null);
     }
 
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
@@ -689,27 +671,7 @@ public final class MainActivity extends ComponentActivity {
         label.setTooltipText(onlineVideo == null ? null : VideoPublication.tooltip(this, onlineVideo, age, onlinePublicationDate));
     }
 
-    private void renderMiniCard() {
-        ViewGroup host = findViewById(R.id.restore_player);
-        if (host.getChildCount() != 0 && miniCardVideo == onlineVideo) return;
-        miniCardVideo = onlineVideo;
-        host.removeAllViews();
-        View card;
-        if (onlineVideo == null) {
-            var button = new Button(this);
-            button.setText(R.string.nav_now_playing);
-            bindAction(button, false);
-            card = button;
-        } else {
-            card = accountScreen.miniCard(onlineVideo);
-        }
-        card.setTag("restorePlayer");
-        card.setMinimumHeight(PhoneTheme.dp(card, 54));
-        card.setOnClickListener(view -> setLocal(true));
-        host.addView(card, new ViewGroup.LayoutParams(-1, -2));
-    }
-
-    private void toggleMiniPlayer() {
+    private void togglePlayback() {
         if (player == null) return;
         if (player.getPlaybackState() == Player.STATE_ENDED) {
             player.seekTo(0);
@@ -718,7 +680,19 @@ public final class MainActivity extends ComponentActivity {
         else player.play();
     }
 
+    private void rememberOnlinePosition() {
+        if (player == null || onlineVideo == null || !isBrowsing() || player.getPlayerError() != null) return;
+        int state = player.getPlaybackState();
+        long position = player.getCurrentPosition();
+        long duration = player.getDuration();
+        if (state == Player.STATE_ENDED && duration > 0)
+            signIn.rememberPlaybackPosition(onlineOwner, onlineVideo.videoId(), 0);
+        else if (state == Player.STATE_READY && position >= 0 && position < duration)
+            signIn.rememberPlaybackPosition(onlineOwner, onlineVideo.videoId(), position);
+    }
+
     private void closePlayer() {
+        rememberOnlinePosition();
         watchClock.removeCallbacks(watchTick);
         if (watchHistory != null) {
             watchHistory.close();
@@ -749,13 +723,19 @@ public final class MainActivity extends ComponentActivity {
             onlinePublicationDate = date;
             renderOnlineByline();
         });
-        resumePosition = 0;
+        Long checkpoint = signIn.playbackPosition(video.videoId());
+        resumePosition = checkpoint == null ? 0 : checkpoint;
+        Integer percent = video.percentWatched();
+        resumePercent = checkpoint == null && percent != null && percent > 0 && percent < 100 ? percent : 0;
         local = true;
         resolveOnline(true);
     }
 
     private void retryOnlinePlayback() {
-        if (onlineVideo != null && started && onlineError != 0) resolveOnline(true);
+        if (onlineVideo == null || !started || onlineError == 0) return;
+        resumePosition = 0;
+        resumePercent = 0;
+        resolveOnline(true);
     }
 
     private void resolveOnline(boolean autoplay) {
@@ -821,6 +801,7 @@ public final class MainActivity extends ComponentActivity {
         onlineVideo = null;
         onlineOwner = null;
         onlineError = 0;
+        resumePercent = 0;
     }
 
     private void startSponsorPlayback() {
@@ -935,9 +916,13 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override protected void onStop() {
+        rememberOnlinePosition();
         started = false;
         if (publicationDates != null) publicationDates.setActive(false);
-        if (player != null) resumePosition = player.getCurrentPosition();
+        if (onlineVideo != null) {
+            Long checkpoint = signIn.playbackPosition(onlineVideo.videoId());
+            if (checkpoint != null) resumePosition = checkpoint;
+        } else if (player != null) resumePosition = player.getCurrentPosition();
         playWhenAttached = false;
         if (onlineVideo != null) {
             retireOnlineAttempt();
@@ -993,7 +978,7 @@ public final class MainActivity extends ComponentActivity {
             }
 
             @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
-                if (player == attached) { overlay.refresh(); updateMiniTransport(); }
+                if (player == attached) overlay.refresh();
             }
 
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
@@ -1012,10 +997,25 @@ public final class MainActivity extends ComponentActivity {
                 if (player != attached) return;
                 sponsorPlayback.refresh();
                 if (state == Player.STATE_BUFFERING) timing.readyTiming.buffering();
-                if (state == Player.STATE_READY) timing.mark(PlaybackStartup.Stage.READY);
-                if (state == Player.STATE_ENDED) timing.ended();
+                if (state == Player.STATE_READY) {
+                    if (resumePercent != 0) {
+                        int percent = resumePercent;
+                        resumePercent = 0;
+                        long duration = attached.getDuration();
+                        // Compute from native duration, not the possibly rounded display label.
+                        if (duration > 0 && attached.isCurrentMediaItemSeekable()) {
+                            resumePosition = (long) (duration * (percent / 100.0));
+                            attached.seekTo(resumePosition);
+                        }
+                        attached.setPlayWhenReady(playWhenAttached);
+                    }
+                    timing.mark(PlaybackStartup.Stage.READY);
+                }
+                if (state == Player.STATE_ENDED) {
+                    timing.ended();
+                    rememberOnlinePosition();
+                }
                 overlay.refresh();
-                updateMiniTransport();
             }
 
             @Override public void onRenderedFirstFrame() {
@@ -1038,10 +1038,9 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         attached.setMediaSource(source, resumePosition);
-        attached.setPlayWhenReady(playWhenAttached);
+        attached.setPlayWhenReady(playWhenAttached && resumePercent == 0);
         attached.prepare();
         startSponsorPlayback();
-        updateMiniTransport();
     }
 
     private void releasePlayer() {
@@ -1062,6 +1061,5 @@ public final class MainActivity extends ComponentActivity {
         overlay.setSession(null, false, fullscreen, false);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (retiring != null) retiring.release();
-        updateMiniTransport();
     }
 }

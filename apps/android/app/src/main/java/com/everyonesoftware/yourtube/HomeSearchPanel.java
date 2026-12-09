@@ -239,7 +239,7 @@ final class HomeSearchPanel {
         if (videos.isEmpty()) message(R.string.home_search_empty);
         for (var result : videos) {
             var video = result.video();
-            var card = new BrowseVideoCard(activity, theme, thumbnails, dates, video, true, false, result.duration());
+            var card = new BrowseVideoCard(activity, theme, thumbnails, dates, video, true, result.duration());
             card.setTag("homeSearchVideo:" + video.videoId());
             card.setOnClickListener(v -> {
                 if (!available() || !active || card.getParent() != content || !card.isShown()) return;

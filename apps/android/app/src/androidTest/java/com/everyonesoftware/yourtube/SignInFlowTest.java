@@ -155,14 +155,12 @@ public final class SignInFlowTest {
                 tap(scenario, "tab:History");
                 scenario.onActivity(activity -> {
                     activity.openSource(PlaybackTest.fixture(), true);
-                    activity.findViewById(R.id.minimize_player).performClick();
-                    assertTrue(activity.findViewById(R.id.mini_player).isShown());
+                    activity.getOnBackPressedDispatcher().onBackPressed();
                 });
                 tap(scenario, "signin");
                 scenario.onActivity(activity -> {
-                    assertFalse(activity.findViewById(R.id.mini_player).isShown());
                     androidx.media3.ui.PlayerView stage = activity.findViewById(R.id.player);
-                    assertFalse(stage.getPlayer().getPlayWhenReady());
+                    assertNull(stage.getPlayer());
                 });
                 tap(scenario, "browser");
                 returnFromBrowser(scenario);
@@ -666,6 +664,115 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void reopeningHomeVideoStartsAtTheLastNativePositionWithoutHistoryReporting() throws Exception {
+        var provider = new ReportingFake();
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> OnlineMediaTest.fixture(id, attempt);
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Recommended");
+                scenario.onActivity(activity -> activity.findViewById(R.id.settings_button).performClick());
+                await(scenario, "Update YouTube History");
+                scenario.onActivity(activity -> {
+                    android.widget.Switch toggle = activity.findViewById(android.R.id.content).findViewWithTag("watchHistoryToggle");
+                    assertTrue(toggle.isChecked());
+                    toggle.performClick();
+                    assertFalse(toggle.isChecked());
+                    activity.findViewById(R.id.settings_button).performClick();
+                });
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                var original = new AtomicReference<androidx.media3.common.Player>();
+                scenario.onActivity(activity -> {
+                    var stage = (androidx.media3.ui.PlayerView) activity.findViewById(R.id.player);
+                    original.set(stage.getPlayer());
+                    original.get().pause();
+                    original.get().seekTo(5000);
+                });
+                waitFor(scenario, activity -> original.get().getPlaybackState() == androidx.media3.common.Player.STATE_READY
+                        && Math.abs(original.get().getCurrentPosition() - 5000) < 200, "settled native seek");
+                tap(scenario, "closePlayer");
+                scenario.onActivity(activity -> assertNull(((androidx.media3.ui.PlayerView)
+                        activity.findViewById(R.id.player)).getPlayer()));
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(activity -> {
+                    var reopened = ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer();
+                    assertNotSame(original.get(), reopened);
+                    assertTrue("Reopened from Home below saved offset: " + reopened.getCurrentPosition(),
+                            reopened.getCurrentPosition() >= 4800);
+                });
+                assertEquals(0, provider.watchStarts.get());
+            }
+        });
+    }
+
+    @Test public void historyCardUsesItsPartialProgressUntilTheVideoFinishes() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> OnlineMediaTest.fixture(id, attempt);
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Recommended");
+                tap(scenario, "tab:History");
+                tap(scenario, "historyVideo:01234567890");
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(activity -> {
+                    var player = ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer();
+                    long expected = Math.round(player.getDuration() * .62);
+                    assertTrue("History card did not use partial progress: " + player.getCurrentPosition(),
+                            player.getCurrentPosition() >= expected - 200 && player.getCurrentPosition() < expected + 2000);
+                    player.seekTo(player.getDuration() - 50);
+                });
+                waitFor(scenario, activity -> ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player))
+                        .getPlayer().getPlaybackState() == androidx.media3.common.Player.STATE_ENDED, "video completion");
+                scenario.onActivity(activity -> activity.getOnBackPressedDispatcher().onBackPressed());
+                tap(scenario, "historyVideo:01234567890");
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(activity -> assertTrue("Completed video must ignore the stale 62% card",
+                        ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer().getCurrentPosition() < 4000));
+            }
+        });
+    }
+
+    @Test public void aSessionPositionFollowsTheVideoAcrossFeedsButNotAcrossIdentities() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> OnlineMediaTest.fixture(id, attempt);
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:History");
+                tap(scenario, "historyVideo:01234567890");
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(activity -> {
+                    var player = ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer();
+                    player.pause();
+                    player.seekTo(5000);
+                });
+                waitFor(scenario, activity -> {
+                    var player = ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer();
+                    return player.getPlaybackState() == androidx.media3.common.Player.STATE_READY
+                            && Math.abs(player.getCurrentPosition() - 5000) < 200;
+                }, "settled History position");
+                scenario.onActivity(activity -> activity.getOnBackPressedDispatcher().onBackPressed());
+                tap(scenario, "tab:Home");
+                tap(scenario, "homeVideo:01234567890");
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(activity -> {
+                    assertTrue(((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player))
+                            .getPlayer().getCurrentPosition() >= 4800);
+                    activity.getOnBackPressedDispatcher().onBackPressed();
+                });
+                tap(scenario, "settings");
+                tap(scenario, "switch");
+                tap(scenario, "identity0");
+                await(scenario, "Owner recommendation");
+                tap(scenario, "homeVideo:01234567890");
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(activity -> assertTrue("Another identity must not inherit the offset",
+                        ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer().getCurrentPosition() < 3500));
+            }
+        });
+    }
+
     @Test public void failedPlaybackOffersRetryAndOnlyExplicitlyOpensYouTube() throws Exception {
         withFixture(new Fake(false), store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
@@ -1009,7 +1116,7 @@ public final class SignInFlowTest {
         });
     }
 
-    @Test public void openingIdentityChooserCancelsMinimizedPlaybackBeforeSelectionChanges() throws Exception {
+    @Test public void closingBeforeOpeningIdentityChooserCancelsPendingPlayback() throws Exception {
         withFixture(new Fake(false), store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             var active = new AtomicReference<PublicVideoSource.Attempt>();
@@ -1145,7 +1252,7 @@ public final class SignInFlowTest {
                 tap(scenario, "closePlayer");
                 scenario.onActivity(activity -> {
                     assertTrue(visible(activity.findViewById(R.id.account_content), "1 day ago"));
-                    assertFalse(activity.findViewById(R.id.mini_player).isShown());
+                    assertNull(((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer());
                 });
             }
         });
@@ -1525,7 +1632,6 @@ public final class SignInFlowTest {
                 tap(scenario, "viewHistory");
                 await(scenario, "Brand history");
                 scenario.onActivity(activity -> {
-                    assertFalse(activity.findViewById(R.id.mini_player).isShown());
                     assertNull(((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer());
                 });
             }

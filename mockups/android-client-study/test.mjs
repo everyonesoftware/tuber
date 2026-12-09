@@ -51,6 +51,7 @@ try {
   await jump('Subscriptions');await click('[data-value="Studio Frames"]');await has('3D became');
   assert.equal(await page.locator('#screen .card').count(),2);
   await click('#screen [data-id="4"]');await has('3D became');await geometry();
+  assert.deepEqual(await page.locator('#toolbar button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Close player']);
   assert.equal(await page.locator('#screen').getByText('More to watch',{exact:true}).count(),0);
   await action('save','#screen');await has('Watch Later','#sheet');await geometry();
   await click('[data-save="0"]');await action('new-list');await page.locator('#list-name').fill('Trip list');
@@ -60,7 +61,13 @@ try {
   await action('full');await geometry();await page.locator('[aria-label="Exit fullscreen"]').click();
   await action('player-options');await action('quality');await page.locator('#sheet').getByText('720p',{exact:true}).click();
   if(process.env.CAPTURE&&width===1080){await page.mouse.move(0,0);await page.screenshot({path:`${process.env.CAPTURE}-watch.png`});}
-  await action('minimize');await has('3D became','#mini');await has('3D became');await action('restore-watch');
+  await page.getByRole('button',{name:'Close player',exact:true}).press('Enter');
+  await checkTabs('Subscriptions');await has('3D became');
+  assert.equal(await page.locator('.watch-stage').count(),0);
+  assert.ok(await page.locator('#screen').evaluate(el=>el===document.activeElement));
+  const browse=await page.locator('#screen').boundingBox(),nav=await page.locator('#nav').boundingBox();
+  assert.ok(Math.abs(browse.y+browse.height-nav.y)<1,'Browse content reaches the tab bar');
+  await click('#screen [data-id="4"]');await has('3D became');
   await action('download','#screen');await page.locator('#download-mode').selectOption('Audio only');await page.locator('#download-format').selectOption('MP3');
   await page.locator('#download-quality').selectOption('192 kbps');await action('download-location');await geometry();await action('download-start');
   await has('MP3 · 192 kbps · Downloading');await click('#screen [data-act="file-info"][data-id="2"]');

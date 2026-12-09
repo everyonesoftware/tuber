@@ -20,16 +20,11 @@ import android.widget.TextView;
 final class BrowseVideoCard extends LinearLayout {
     BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails, VideoPublicationDates dates,
             YouTubeAuth.Video video, boolean compact) {
-        this(context, theme, thumbnails, dates, video, compact, false);
+        this(context, theme, thumbnails, dates, video, compact, "");
     }
 
     BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails, VideoPublicationDates dates,
-            YouTubeAuth.Video video, boolean compact, boolean mini) {
-        this(context, theme, thumbnails, dates, video, compact, mini, "");
-    }
-
-    BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails, VideoPublicationDates dates,
-            YouTubeAuth.Video video, boolean compact, boolean mini, String duration) {
+            YouTubeAuth.Video video, boolean compact, String duration) {
         super(context);
         setOrientation(compact ? HORIZONTAL : VERTICAL);
         setGravity(Gravity.CENTER_VERTICAL);
@@ -79,11 +74,11 @@ final class BrowseVideoCard extends LinearLayout {
             badgeLayout.bottomMargin = dp(4);
             artwork.addView(badge, badgeLayout);
         }
-        addView(artwork, new LinearLayout.LayoutParams(mini ? dp(62) : compact ? dp(112) : -1, -2));
+        addView(artwork, new LinearLayout.LayoutParams(compact ? dp(112) : -1, -2));
 
-        String label = context.getString(mini ? R.string.video_restore_player : R.string.auth_history_open_video, video.title());
+        String label = context.getString(R.string.auth_history_open_video, video.title());
         Integer percent = video.percentWatched();
-        boolean hasProgress = !mini && percent != null && percent >= 0 && percent <= 100;
+        boolean hasProgress = percent != null && percent >= 0 && percent <= 100;
         if (hasProgress) {
             var progress = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
             progress.setTag("videoProgress");
@@ -103,9 +98,9 @@ final class BrowseVideoCard extends LinearLayout {
         addView(metadata, compact ? new LayoutParams(0, -2, 1) : new LayoutParams(-1, -2));
         var title = new TextView(context);
         title.setText(video.title());
-        title.setTextSize(mini ? 13 : compact ? 15 : 17);
+        title.setTextSize(compact ? 15 : 17);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setMaxLines(mini ? 1 : compact ? 3 : 4);
+        title.setMaxLines(compact ? 3 : 4);
         title.setEllipsize(TextUtils.TruncateAt.END);
         theme.bind(title, p -> title.setTextColor(p.text));
         metadata.addView(title);
@@ -115,14 +110,14 @@ final class BrowseVideoCard extends LinearLayout {
         boolean hasChannel = video.channel() != null && !video.channel().trim().isEmpty();
         if (hasChannel) {
             channel.setText(video.channel());
-            channel.setTextSize(mini ? 11 : compact ? 13 : 14);
+            channel.setTextSize(compact ? 13 : 14);
             channel.setMaxLines(1);
             channel.setEllipsize(TextUtils.TruncateAt.END);
             theme.bind(channel, p -> channel.setTextColor(p.muted));
             byline.addView(channel, new LayoutParams(-2, -2, 1));
             label = context.getString(R.string.video_card_details, label, video.channel());
         }
-        int size = mini ? 11 : compact ? 13 : 14;
+        int size = compact ? 13 : 14;
         var separator = new TextView(context);
         if (hasChannel) {
             separator.setText(R.string.video_age_separator);

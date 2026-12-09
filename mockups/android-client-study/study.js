@@ -1,5 +1,5 @@
 const icons = {
- home:'M3 10l9-7 9 7v10h-6v-6H9v6H3z', subs:'M4 9h16a1 1 0 0 1 1 1v9H3v-9a1 1 0 0 1 1-1z M7 6h10 M9 3h6 M10 12l5 2.5-5 2.5z', history:'M3 12a9 9 0 1 1 2 5.7 M3 5v7h7 M12 7v5l3 2', user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21v-2c0-6 16-6 16 0v2', search:'M15.5 15.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0z', more:'M4 12h.1 M12 12h.1 M20 12h.1', back:'M19 12H5 M12 5l-7 7 7 7', next:'m9 5 7 7-7 7', close:'m6 6 12 12 M18 6 6 18', play:'m8 5 12 7-12 7z', pause:'M9 5v14 M15 5v14', down:'m6 9 6 6 6-6', full:'M8 4H4v4 M16 4h4v4 M4 16v4h4 M20 16v4h-4', settings:'M5 5h14v14H5z M8 9h8 M8 15h8 M10 7v4 M14 13v4', refresh:'M20 9a8 8 0 1 0 0 7 M20 4v5h-5', like:'M7 10v10H3V10z M7 19l3 1h8l3-8-2-2h-5l1-5-2-2-6 7', save:'M6 4h12v17l-6-4-6 4z', download:'M12 3v12 M7 10l5 5 5-5 M4 16v4h16v-4', share:'M12 15V3 M8 7l4-4 4 4 M6 11H4v9h16v-9h-2', folder:'M3 6h7l2 2h9v12H3z', cc:'M3 6h18v12H3z M10 10H7v4h3 M17 10h-3v4h3', list:'M4 6h16 M4 11h16 M4 16h9', check:'m5 12 4 4L19 6', copy:'M8 8h12v12H8z M16 5V4H4v12h1', file:'M5 3h9l5 5v13H5z M14 3v5h5', volume:'M3 9h4l5-4v14l-5-4H3z M15 9c2 1 2 5 0 6 M18 6c4 3 4 9 0 12'
+ home:'M3 10l9-7 9 7v10h-6v-6H9v6H3z', subs:'M4 9h16a1 1 0 0 1 1 1v9H3v-9a1 1 0 0 1 1-1z M7 6h10 M9 3h6 M10 12l5 2.5-5 2.5z', history:'M3 12a9 9 0 1 1 2 5.7 M3 5v7h7 M12 7v5l3 2', user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21v-2c0-6 16-6 16 0v2', search:'M15.5 15.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0z', more:'M4 12h.1 M12 12h.1 M20 12h.1', back:'M19 12H5 M12 5l-7 7 7 7', next:'m9 5 7 7-7 7', close:'m6 6 12 12 M18 6 6 18', play:'m8 5 12 7-12 7z', pause:'M9 5v14 M15 5v14', full:'M8 4H4v4 M16 4h4v4 M4 16v4h4 M20 16v4h-4', settings:'M5 5h14v14H5z M8 9h8 M8 15h8 M10 7v4 M14 13v4', refresh:'M20 9a8 8 0 1 0 0 7 M20 4v5h-5', like:'M7 10v10H3V10z M7 19l3 1h8l3-8-2-2h-5l1-5-2-2-6 7', save:'M6 4h12v17l-6-4-6 4z', download:'M12 3v12 M7 10l5 5 5-5 M4 16v4h16v-4', share:'M12 15V3 M8 7l4-4 4 4 M6 11H4v9h16v-9h-2', folder:'M3 6h7l2 2h9v12H3z', cc:'M3 6h18v12H3z M10 10H7v4h3 M17 10h-3v4h3', list:'M4 6h16 M4 11h16 M4 16h9', check:'m5 12 4 4L19 6', copy:'M8 8h12v12H8z M16 5V4H4v12h1', file:'M5 3h9l5 5v13H5z M14 3v5h5', volume:'M3 9h4l5-4v14l-5-4H3z M15 9c2 1 2 5 0 6 M18 6c4 3 4 9 0 12'
 };
 const svg = (key) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${key==='more'?3.2:1.8}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[key]}"/></svg>`;
 const act = (name, attrs='') => `data-act="${name}" ${attrs}`;
@@ -103,7 +103,7 @@ function render({scroll=screen.scrollTop}={}){
  phone.dataset.layout=state.layout; phone.dataset.theme=state.theme;
  document.querySelectorAll('[data-layout]:is(button)').forEach(b=>b.setAttribute('aria-pressed',b.dataset.layout===state.layout));
  const tabs=['Home','Subscriptions','History','You'];
- let head=p==='Home'?`<div class="brand"><img src="${logo[state.theme]}" alt="">Tuber</div>`:`${!tabs.includes(p)?ib(p==='Watch'?'down':'back',p==='Watch'?'Minimize player':'Back',act(p==='Watch'?'minimize':'back')):''}<div class="bar-title" data-page="${p}">${p==='Playlist'?escape(account().lists[state.openedList].name):p==='Watch'?'Now playing':p}</div>`;
+ let head=p==='Home'?`<div class="brand"><img src="${logo[state.theme]}" alt="">Tuber</div>`:`${p!=='Watch'&&!tabs.includes(p)?ib('back','Back',act('back')):''}<div class="bar-title" data-page="${p}">${p==='Playlist'?escape(account().lists[state.openedList].name):p==='Watch'?'Now playing':p}</div>`;
  if(searchPages.includes(p))head+=ib('search','Search '+p,act('search-toggle'))+ib('more',p+' options',act('browse-options'));
  if(p==='Home'||p==='Subscriptions')head+=`<button class="icon" aria-label="Accounts" ${act('account')}>${avatar(name())}</button>`;
  if(p==='You')head+=ib('settings','Settings',go('Settings'));
@@ -115,7 +115,6 @@ function render({scroll=screen.scrollTop}={}){
  screen.innerHTML=searchPages.includes(p)?browse():['You','Likes','Playlists','Playlist'].includes(p)?library():p==='Downloads'?downloads():p==='Settings'?settings():watchScreen();
  const active=['Likes','Playlists','Playlist','Downloads','Settings'].includes(p)?'You':p;
  byId('nav').innerHTML=p==='Watch'?'':tabs.map(t=>`<button class="nav-btn" ${go(t)} ${active===t?'aria-current="page"':''}><span>${svg(navIcons[t])}</span>${t}</button>`).join('');
- byId('mini').innerHTML=p!=='Watch'&&state.watch!==null?`<div class="mini-row"><button class="mini-title" ${act('restore-watch')}><img src="${video().src}" alt="">${video().title}</button>${ib(state.playing?'pause':'play',state.playing?'Pause mini player':'Play mini player',act('play'))}${ib('close','Dismiss mini player',act('close-watch'))}</div>`:'';
  screen.scrollTop=scroll;
 }
 function navigate(p,root=false){
@@ -123,7 +122,7 @@ function navigate(p,root=false){
  if(state.page!=='Watch')state.pos[state.page]=screen.scrollTop;
  if(root)state.stack=[];
  else if(state.page!=='Watch'&&p!==state.page)state.stack.push(state.page);
- if(state.page==='Watch')state.full=false;
+ if(state.page==='Watch')stopWatch();
  state.page=p;
  render({scroll:state.pos[p]??0});
  screen.focus({preventScroll:true});
@@ -131,7 +130,7 @@ function navigate(p,root=false){
 function back(){
  if(sheet.open){sheet.close();return;}
  if(state.full){state.full=false;render();return;}
- if(state.page==='Watch'){leaveWatch(false);return;}
+ if(state.page==='Watch'){leaveWatch();return;}
  const mem=state.memory[state.page];
  if(mem?.open){mem.open=false;mem.query='';mem.applied='';render();return;}
  const prev=state.stack.pop()??(state.page==='Home'?'Home':'You');
@@ -147,12 +146,10 @@ function startWatch(id){
  state.time=state.local?0:(signed()&&state.identity===0&&videos[id].progress<100?Math.floor((videos[id].progress??0)*duration(videos[id])/100):0);
  state.full=false;state.cc='Off';state.quality='Auto';state.speed='Normal';render({scroll:0});screen.focus({preventScroll:true});
 }
-function leaveWatch(close){
- if(close){state.watch=null;state.playing=false;}
- state.full=false;
- if(state.page==='Watch'){
-  state.page=state.playerFrom?.page??'Home';render({scroll:state.playerFrom?.scroll??0});screen.focus({preventScroll:true});
- }else render();
+function stopWatch(){state.watch=null;state.playing=false;state.full=false;}
+function leaveWatch(){
+ stopWatch();
+ state.page=state.playerFrom?.page??'Home';render({scroll:state.playerFrom?.scroll??0});screen.focus({preventScroll:true});
 }
 let modal='', opener;
 function positionSheet(){
@@ -222,9 +219,7 @@ function mainAction(el){
  const {act:action,value,key}=el.dataset, id=Number(el.dataset.id??0);
  switch(action){
  case 'back':back();break;
- case 'minimize':leaveWatch(false);break;
- case 'close-watch':leaveWatch(true);break;
- case 'restore-watch':state.playerFrom={page:state.page,scroll:screen.scrollTop};state.page='Watch';render({scroll:0});break;
+ case 'close-watch':leaveWatch();break;
  case 'watch':sheet.close();startWatch(id);break;
  case 'play':if(!state.failed){if(state.time>=duration(video()))state.time=0;state.playing=!state.playing;render();}break;
  case 'retry-play':sheet.close();state.failed=false;state.playing=true;render();break;
