@@ -52,10 +52,14 @@ function verifyRelease(release) {
  } finally { rmSync(dir,{recursive:true,force:true}); }
 }
 
-// Selection, downloads and cumulative history share the same publication proof.
-export function* windowsPublications() {
+export function windowsReleaseCandidates() {
  const candidates=[...pages('releases')].filter(r=>r.draft===false && r.prerelease===false && /^v0\.1\.[1-9]\d{0,4}$/.test(r.tag_name));
  candidates.sort((a,b)=>Number(b.tag_name.slice(5))-Number(a.tag_name.slice(5)));
+ return candidates;
+}
+
+// Selection, downloads and cumulative history share the same publication proof.
+export function* windowsPublications(candidates=windowsReleaseCandidates()) {
  const tags=new Set();
  for(const release of candidates) {
   if(tags.has(release.tag_name) || !Number.isSafeInteger(release.id) || release.id<1) throw new Error('Invalid or duplicate Windows publication');
@@ -65,7 +69,7 @@ export function* windowsPublications() {
  }
 }
 
-export function discoverWindows() { return windowsPublications().next().value ?? null; }
+export function discoverWindows(candidates) { return windowsPublications(candidates).next().value ?? null; }
 
 export function discoverAndroidDownload({verifySource=false}={}) {
  const tagPattern=/^v(0\.1\.([1-9]\d{0,4}))-android$/;

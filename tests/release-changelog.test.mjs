@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { buildChangelog as build } from '../scripts/release-changelog.mjs';
+import { buildChangelog as build, checkpointPublications } from '../scripts/release-changelog.mjs';
 
 function repo(t) {
  const root=mkdtempSync(join(tmpdir(),'yourtube-history-'));
@@ -24,6 +24,27 @@ function repo(t) {
  return {root,git,commit};
 }
 const revision=(number,sha)=>({version:`0.1.${number}`,sha});
+
+test('a verified checkpoint covers the exact published history and reproduces the full changelog',t=>{
+ const {root,git,commit}=repo(t);
+ const first=revision(4,commit('first'));
+ const previous=revision(7,commit('fix: previous','apps/windows/previous'));
+ const head=revision(9,commit('feat: next','apps/windows/next'));
+ for(const entry of [first,previous]) git('tag','-a',`v${entry.version}`,entry.sha,'-m','Published');
+ const tags=[`v${previous.version}`,`v${first.version}`];
+ const manifest={version:previous.version,sourceSha:previous.sha,changelog:build({root,head:previous,publications:[first]})};
+ const checkpoint=checkpointPublications({root,manifest,tags});
+ assert.deepEqual(checkpoint,manifest.changelog.releases);
+ assert.deepEqual(build({root,head,checkpoint,publications:[]}),build({root,head,publications:[first,previous]}));
+ const damaged=structuredClone(manifest);
+ damaged.changelog.releases[1].commits=[];
+ assert.equal(checkpointPublications({root,manifest:damaged,tags}),null);
+ assert.equal(checkpointPublications({root,manifest,tags:[tags[0]]}),null);
+ assert.equal(checkpointPublications({root,manifest,tags:[...tags,'v0.1.2']}),null);
+ assert.equal(checkpointPublications({root,manifest:{...manifest,sourceSha:first.sha},tags}),null);
+ git('tag','-f',tags[1],previous.sha);
+ assert.equal(checkpointPublications({root,manifest,tags}),null);
+});
 
 test('cumulative segments use Git counts, not workflow version gaps, and include merges',t=>{
  const {root,git,commit}=repo(t);

@@ -4,6 +4,7 @@ import { selectsWindows } from './release-tools.mjs';
 const shaPattern=/^[a-f0-9]{40}$/;
 const versionPattern=/^0\.1\.[1-9]\d{0,4}$/;
 const number=version=>Number(version.slice(4));
+const gitAt=root=>(...args)=>execFileSync('git',['--no-replace-objects',...args],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe'],maxBuffer:32*1024*1024});
 
 function identity({version,sha}) {
  if(typeof version!=='string' || !versionPattern.test(version) || number(version)>65534 || typeof sha!=='string' || !shaPattern.test(sha)) {
@@ -24,16 +25,47 @@ function summarize(subject,paths,isMerge) {
  return {kind:fix?'fix':'improvement',text};
 }
 
-export function buildChangelog({root,head,publications}) {
- const git=(...args)=>execFileSync('git',['--no-replace-objects',...args],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe'],maxBuffer:32*1024*1024});
+// Manifest bytes must have passed publication readback before using the checkpoint.
+export function checkpointPublications({root,manifest,tags}) {
+ const notes=manifest?.changelog;
+ if(notes?.schema!==1 || notes.platform!=='windows' || notes.head?.version!==manifest.version || notes.head?.sha!==manifest.sourceSha ||
+    !Array.isArray(notes.releases) || !notes.releases.length || notes.releases.length!==tags.length) return null;
+ const expected=new Set(tags), publications=[], seen=new Set();
+ try {
+  const refs=new Map();
+  for(const line of gitAt(root)('show-ref','--tags','--dereference').trim().split('\n')) {
+   const [sha,ref]=line.split(' ');
+   refs.set(ref,sha);
+  }
+  for(const row of notes.releases) {
+   const entry=identity(row), ref=`refs/tags/v${entry.version}`;
+   const previous=publications.at(-1);
+   if(!expected.delete(`v${entry.version}`) || (refs.get(ref+'^{}') ?? refs.get(ref))!==entry.sha ||
+      !Number.isSafeInteger(row.count) || row.count<1 || !Array.isArray(row.commits)) return null;
+   if(previous ? (number(entry.version)<=number(previous.version) || row.count<=previous.count ||
+      row.commits.length!==row.count-previous.count || row.commits.at(-1)?.sha!==entry.sha) : row.commits.length!==0) return null;
+   for(const commit of row.commits) {
+    if(typeof commit?.sha!=='string' || !shaPattern.test(commit.sha) || seen.has(commit.sha) || typeof commit.subject!=='string' ||
+       !(commit.kind===null ? commit.text===null : ['fix','improvement'].includes(commit.kind) && typeof commit.text==='string' && commit.text.length)) return null;
+    seen.add(commit.sha);
+   }
+   publications.push({...entry,count:row.count,commits:row.commits});
+  }
+ } catch { return null; }
+ const last=publications.at(-1);
+ return last.version===manifest.version && last.sha===manifest.sourceSha ? publications : null;
+}
+
+export function buildChangelog({root,head,publications,checkpoint=[]}) {
+ const git=gitAt(root);
  if(git('rev-parse','--is-shallow-repository').trim()!=='false') throw new Error('Full Git history required for changelog');
  head=identity(head);
- const seen=new Set();
- const releases=[];
+ const seen=new Set(checkpoint.flatMap(row=>row.commits.map(commit=>commit.sha)));
+ const releases=[...checkpoint];
  for(const entry of [...publications,head].map(identity).sort((a,b)=>number(a.version)-number(b.version))) {
   if(number(entry.version)>number(head.version)) throw new Error('Published Windows version is newer than the offered head');
   const base=releases.at(-1);
-  if(base?.version===entry.version) throw new Error('Duplicate Windows publication version');
+  if(base && number(base.version)>=number(entry.version)) throw new Error('Duplicate or out-of-order Windows publication version');
   if(git('cat-file','-t',entry.sha).trim()!=='commit') throw new Error('Changelog source must be a Git commit');
   const count=Number(git('rev-list','--count',entry.sha).trim());
   if(!Number.isSafeInteger(count) || count<1) throw new Error('Invalid Git commit count');
