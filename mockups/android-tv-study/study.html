@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Tuber for Android TV — Design study</title>
+<style>/* STUDY_CSS */</style>
+</head>
+<body>
+<main class="board">
+  <header class="mast"><div class="identity"><img src="{{LOGO}}" alt="" width="46" height="46"><div><span>DESIGN STUDY / 01</span><h1>Tuber for Android TV</h1></div></div><span class="badge"><i></i> INTERACTIVE CONCEPT</span></header>
+  <section class="chooser" aria-label="Compare TV layouts">
+    <button data-layout="rail" aria-pressed="true"><span>01</span><div><b>Living Room</b><small>Side rail + familiar shelves</small></div></button>
+    <button data-layout="hero" aria-pressed="false"><span>02</span><div><b>Spotlight</b><small>Big artwork + quick picks</small></div></button>
+    <button data-layout="grid" aria-pressed="false"><span>03</span><div><b>Video Wall</b><small>Top tabs + a browsable grid</small></div></button>
+  </section>
+  <div class="stage" id="stage"><section id="tv" aria-label="Simulated Android TV" tabindex="0"></section><button id="exit-fullscreen" hidden>Exit full screen</button></div>
+  <footer><div><b>Remote preview</b><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> Move</span><span><kbd>Enter</kbd> Select</span><span><kbd>Esc</kbd> Back</span></div><div><span>Sample catalog · simulated playback</span><button id="fullscreen">Full screen ⤢</button></div></footer>
+</main>
+<script>const LOGO = '{{LOGO}}'; const ART = {{ART}};
+/* STUDY_JS */</script>
+</body>
+</html>

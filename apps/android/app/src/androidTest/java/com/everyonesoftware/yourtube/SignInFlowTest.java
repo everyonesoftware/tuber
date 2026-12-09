@@ -709,6 +709,135 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void onlineCaptionsLoadOnChoiceAndFollowTheNativeClock() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var requests = new AtomicInteger();
+            var autoDispatched = new CountDownLatch(1);
+            var releaseAuto = new CountDownLatch(1);
+            var autoReturned = new CountDownLatch(1);
+            var autoCall = new AtomicReference<okhttp3.Call>();
+            MainActivity.resolverForTest = (id, attempt) -> OnlineMediaTest.captionFixture(id, attempt, chain -> {
+                requests.incrementAndGet();
+                var request = chain.request();
+                assertEquals("www.youtube.com", request.url().host());
+                assertEquals(id, request.url().queryParameter("v"));
+                assertEquals("3", request.url().queryParameter("fmt"));
+                assertEquals("3", request.url().queryParameter("format"));
+                assertNull(request.header("Authorization"));
+                assertNull(request.header("Cookie"));
+                if ("fr".equals(request.url().queryParameter("lang"))) {
+                    autoCall.set(chain.call());
+                    autoDispatched.countDown();
+                    try {
+                        if (!releaseAuto.await(5, TimeUnit.SECONDS)) throw new java.io.IOException("Fixture timed out");
+                    } catch (InterruptedException ignored) {
+                        throw new java.io.InterruptedIOException();
+                    } finally { autoReturned.countDown(); }
+                }
+                var body = okhttp3.ResponseBody.create("<timedtext><body><p t='0' d='4000'>First &amp; line</p>"
+                        + "<p t='1000' d='1000'><s>Overlap</s><br/>second line</p>"
+                        + "<p t='4000' d='2000'>One<br/>Two<br/>Three</p></body></timedtext>", null);
+                return new okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200).message("OK").body(body).build();
+            });
+            var ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(activity -> {
+                    var p = ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer();
+                    p.pause();
+                    p.seekTo(1500);
+                });
+                tap(scenario, "playerAction:captions");
+                var menu = PlaybackTest.awaitWindow(ui, "French (auto-generated)");
+                assertEquals(0, requests.get());
+                assertTrue(menu.findAccessibilityNodeInfosByText("Off").get(0).isChecked());
+                assertTrue(menu.findAccessibilityNodeInfosByText("English").get(0)
+                        .performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+                await(scenario, "Overlap\nsecond line");
+                awaitReadyForCaptionLayout(scenario);
+                assertCompactPortraitCaptions(scenario);
+                scenario.onActivity(activity -> ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player))
+                        .getPlayer().seekTo(4500));
+                await(scenario, "One\nTwo\nThree");
+                awaitReadyForCaptionLayout(scenario);
+                assertCompactDockCaptions(scenario);
+                scenario.onActivity(activity -> ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player))
+                        .getPlayer().seekTo(2500));
+                await(scenario, "First & line");
+                tap(scenario, "playerAction:quality");
+                var quality = PlaybackTest.awaitWindow(ui, "90p");
+                assertTrue(quality.findAccessibilityNodeInfosByText("90p").get(0)
+                        .performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+                waitFor(scenario, activity -> ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player))
+                        .getPlayer().getVideoSize().height == 90, "manual quality reaches renderer");
+                await(scenario, "First & line");
+                tap(scenario, "playerAction:captions");
+                menu = PlaybackTest.awaitWindow(ui, "English");
+                assertTrue(menu.findAccessibilityNodeInfosByText("English").get(0).isChecked());
+                assertEquals(1, requests.get());
+                assertTrue(menu.findAccessibilityNodeInfosByText("French (auto-generated)").get(0)
+                        .performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+                assertTrue(autoDispatched.await(5, TimeUnit.SECONDS));
+                await(scenario, "Loading captions…");
+                tap(scenario, "playerAction:captions");
+                menu = PlaybackTest.awaitWindow(ui, "French (auto-generated)");
+                assertTrue(menu.findAccessibilityNodeInfosByText("Off").get(0)
+                        .performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+                waitFor(scenario, activity -> autoCall.get().isCanceled(), "Off cancels the selected track download");
+                releaseAuto.countDown();
+                assertTrue(autoReturned.await(5, TimeUnit.SECONDS));
+                waitFor(scenario, activity -> {
+                    View caption = activity.findViewById(R.id.player_overlay).findViewWithTag("playerCaptionText");
+                    return caption != null && !caption.isShown();
+                }, "caption hidden after Off");
+                assertEquals(2, requests.get());
+            } finally { releaseAuto.countDown(); }
+        });
+    }
+
+    @Test public void windowedLandscapeScrollsToOnlineTitlePublisherAndDescription() throws Exception {
+        String description = "Description from the fixture player response.\n".repeat(30) + "End of description.";
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> OnlineMediaTest.fixture(id, attempt, description);
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(activity -> {
+                    ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer().pause();
+                    activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                });
+                PlaybackTest.awaitOrientation(scenario, android.content.res.Configuration.ORIENTATION_LANDSCAPE);
+                scenario.onActivity(activity -> {
+                    assertTrue("The description remains in the landscape layout", activity.findViewById(R.id.online_description).isShown());
+                    assertFalse(activity.findViewById(R.id.online_title).getGlobalVisibleRect(new android.graphics.Rect()));
+                });
+                PlaybackTest.swipeUpInPlayer(scenario);
+                scenario.onActivity(activity -> {
+                    androidx.core.widget.NestedScrollView scroll = activity.findViewById(R.id.local_player);
+                    assertTrue("A swipe starting on the video scrolls the page", scroll.getScrollY() > 0);
+                    scroll.scrollTo(0, activity.findViewById(R.id.player_overlay).getHeight());
+                    int[] fields = {R.id.online_title, R.id.online_channel, R.id.online_description};
+                    for (int id : fields) {
+                        TextView field = activity.findViewById(id);
+                        assertTrue(field.length() > 0);
+                        assertTrue("Scrolling reveals " + field.getResources().getResourceEntryName(id) + " at offset " + scroll.getScrollY(),
+                                field.getGlobalVisibleRect(new android.graphics.Rect()));
+                    }
+                    TextView text = activity.findViewById(R.id.online_description);
+                    assertEquals(description, text.getText().toString());
+                    scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+                    var visible = new android.graphics.Rect();
+                    assertTrue(text.getLocalVisibleRect(visible));
+                    assertTrue("The last rendered description line can be read", visible.bottom >= text.getHeight());
+                });
+            }
+        });
+    }
+
     @Test public void progressCopiesCollapsedDiscoveryAndRetryStartsFresh() throws Exception {
         withFixture(new Fake(false), store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
@@ -1951,6 +2080,76 @@ public final class SignInFlowTest {
 
     private static void await(ActivityScenario<MainActivity> scenario, String text) {
         waitFor(scenario, activity -> visible(activity.findViewById(android.R.id.content), text), text);
+    }
+
+    private static void awaitReadyForCaptionLayout(ActivityScenario<MainActivity> scenario) {
+        waitFor(scenario, activity -> ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player))
+                .getPlayer().getPlaybackState() == androidx.media3.common.Player.STATE_READY, "player ready for re-layout");
+    }
+
+    private static void assertCompactDockCaptions(ActivityScenario<MainActivity> scenario) {
+        scenario.onActivity(activity -> {
+            PlayerOverlay overlay = activity.findViewById(R.id.player_overlay);
+            var stage = (androidx.media3.ui.PlayerView) activity.findViewById(R.id.player);
+            var player = stage.getPlayer();
+            try {
+                overlay.setSession(player, true, true, false);
+                for (boolean sponsor : new boolean[]{false, true}) {
+                    int width = PhoneTheme.dp(overlay, sponsor ? 550 : 320);
+                    int height = PhoneTheme.dp(overlay, sponsor ? 232 : 216);
+                    overlay.showSponsorAction(sponsor ? SponsorBlock.Category.SPONSOR : null, 0, sponsor ? () -> {} : null);
+                    for (int repeat = 0; repeat < 2; repeat++) {
+                        overlay.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+                        overlay.layout(overlay.getLeft(), overlay.getTop(), overlay.getLeft() + width, overlay.getTop() + height);
+                        TextView captions = overlay.findViewWithTag("playerCaptionText");
+                        assertEquals(3, captions.getLineCount());
+                        assertTrue("Three lines fit above the compact dock, sponsor=" + sponsor + ", pass=" + repeat,
+                                captions.getHeight() >= captions.getCompoundPaddingTop() + captions.getCompoundPaddingBottom()
+                                        + captions.getLayout().getHeight());
+                        stage.performClick();
+                    }
+                }
+            } finally {
+                overlay.showSponsorAction(null, 0, null);
+                overlay.setSession(player, true, false, false);
+                overlay.requestLayout();
+            }
+        });
+    }
+
+    private static void assertCompactPortraitCaptions(ActivityScenario<MainActivity> scenario) {
+        scenario.onActivity(activity -> {
+            PlayerOverlay overlay = activity.findViewById(R.id.player_overlay);
+            var stage = (androidx.media3.ui.PlayerView) activity.findViewById(R.id.player);
+            var player = stage.getPlayer();
+            var wide = new androidx.media3.common.ForwardingPlayer(player) {
+                @Override public androidx.media3.common.VideoSize getVideoSize() {
+                    return new androidx.media3.common.VideoSize(360, 120);
+                }
+            };
+            int width = PhoneTheme.dp(overlay, 360);
+            try {
+                overlay.setSession(wide, true, false, false);
+                for (boolean sponsor : new boolean[]{false, true}) {
+                    overlay.showSponsorAction(sponsor ? SponsorBlock.Category.SPONSOR : null, 0, sponsor ? () -> {} : null);
+                    overlay.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                    overlay.layout(overlay.getLeft(), overlay.getTop(), overlay.getLeft() + width,
+                            overlay.getTop() + overlay.getMeasuredHeight());
+                    TextView captions = overlay.findViewWithTag("playerCaptionText");
+                    assertEquals("Both lines are laid out", 2, captions.getLineCount());
+                    assertTrue("Both lines fit on the compact picture, sponsor=" + sponsor,
+                            captions.getHeight() >= captions.getCompoundPaddingTop() + captions.getCompoundPaddingBottom()
+                                    + captions.getLayout().getHeight());
+                    assertTrue(captions.getBottom() <= stage.getBottom());
+                }
+            } finally {
+                overlay.showSponsorAction(null, 0, null);
+                overlay.setSession(player, true, false, false);
+                overlay.requestLayout();
+            }
+        });
     }
 
     private static void awaitOnlinePlayback(ActivityScenario<MainActivity> scenario) {

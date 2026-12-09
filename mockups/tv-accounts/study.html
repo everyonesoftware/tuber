@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+<link rel="icon" href="data:,"><title>Tuber for TV · Account design study</title>
+<style>
+:root{color-scheme:dark;font:15px/1.45 'Segoe UI',system-ui,sans-serif;background:#131712;color:#f2f1e4;--accent:#c8df9f;--muted:#bac5b5;--line:#465342}
+*{box-sizing:border-box}body{margin:0}button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid var(--accent);outline-offset:4px}p,h1,h2,h3{margin:0}main{width:min(100%,1440px);margin:auto;padding:22px clamp(12px,3vw,42px)}header,.brand,.tools,.guide{display:flex;align-items:center;gap:12px}header{justify-content:space-between;margin-bottom:16px}.brand img{width:40px;height:40px}.eyebrow{font-size:11px;font-weight:750;letter-spacing:.15em;text-transform:uppercase;color:var(--accent)}h1{font-size:clamp(20px,3vw,28px);line-height:1.15}.tag{font-size:12px;color:var(--muted);white-space:nowrap}.tools{gap:6px;flex-wrap:wrap;margin-bottom:14px}.tools button,.guide button{background:#1f281d;border:1px solid #384335;border-radius:7px;padding:7px 10px;font-size:12px}.tools button[aria-current=true]{background:#364530;border-color:#8aa174;color:#eff8df}.stage{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:14px;outline:1px solid #506049;background:#22291f}.tv{width:1280px;height:720px;transform:scale(var(--scale,1));transform-origin:top left;background:radial-gradient(ellipse at 90% 0,#394733,#22291f 67%);position:relative;padding:30px 46px}.tv-head{display:flex;align-items:center;gap:11px;font-size:26px;font-weight:740}.tv-head img{width:37px;height:37px}.tv-head span:last-child{margin-left:auto;font-size:14px;color:var(--muted);letter-spacing:.15em;text-transform:uppercase}.shell{display:grid;grid-template-columns:204px 1fr;gap:37px;margin-top:37px}.rail{display:flex;flex-direction:column;gap:13px;border-right:1px solid var(--line);padding:0 24px 0 0;color:var(--muted);font-size:21px}.rail span{padding:12px 15px}.rail .selected{border:1px solid #627558;border-radius:9px;background:#3b4c33;color:#f2f1e4}.surface .eyebrow,.flow .eyebrow{font-size:15px}.tv h2{font-size:53px;line-height:1.04;letter-spacing:-.035em;margin:12px 0 16px}.lede{font-size:24px;color:#d2dccd;max-width:750px}.card{border:1px solid #556650;border-radius:16px;background:#2b3528;padding:26px 29px;margin-top:26px}.card h3{font-size:26px;margin-bottom:6px}.card p,.flow p{font-size:21px;color:#ced7c8}.actions{display:flex;gap:17px;margin-top:25px}.action{min-height:58px;padding:10px 22px;border:1px solid #72816b;background:#2d392a;border-radius:9px;font-size:21px;font-weight:690;text-align:left}.action.primary{background:#c8df9f;border-color:#c8df9f;color:#192317}.tv .action:focus{outline:4px solid #e6f7c8;outline-offset:5px}.action.danger{border-color:#bd8a79;color:#ffd9cc}.flow{margin:44px auto 0;width:960px}.flow h2{max-width:950px}.flow .lede{max-width:880px}.pair{display:grid;grid-template-columns:1fr 290px;gap:28px;align-items:center}.pair p+p{margin-top:12px}.code{background:#20291e;border:1px solid #708165;border-radius:11px;text-align:center;padding:21px 8px}.code strong{display:block;font:700 38px/1.3 Consolas,monospace;letter-spacing:.09em;color:#edf7db}.code span{font-size:15px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}.identity-list{display:grid;gap:15px;margin-top:26px}.identity-list .action,.profile{display:flex;align-items:center;gap:17px;width:100%;min-height:76px}.identity-list small,.profile small{display:block;font-size:17px;font-weight:400;color:var(--muted)}.avatar{display:grid;place-items:center;background:#d8b18a;color:#302418;border-radius:50%;width:47px;height:47px;font-size:20px;font-weight:750;flex:none}.avatar.brand-avatar{background:#b2c9a6;color:#243122}.tv-footer{position:absolute;bottom:23px;left:46px;right:46px;display:flex;justify-content:space-between;color:var(--muted);font-size:16px}.guide{margin-top:13px;color:var(--muted);font-size:13px;justify-content:space-between;flex-wrap:wrap}.keys{color:#e6eddf;font-weight:650}.guide kbd{font:inherit}.guide span:last-child{text-align:right}@media(max-width:540px){.tag{display:none}.tools button{padding:5px 7px}.stage{border-radius:8px}.guide{font-size:12px}}
+[data-state=pair] .flow{margin-top:27px}.pair{grid-template-columns:1fr 222px}.pair .code{display:inline-flex;align-items:center;gap:16px;margin:12px 0;padding:7px 14px}.pair .code strong{font-size:32px}.pair .demo-note{font-size:16px;color:var(--muted)}.pair .activation-qr{display:block;width:222px;height:222px;border-radius:9px}
+.tv-head .account-trigger{display:grid;place-items:center;margin-left:9px;padding:0;border:1px solid #72816b;border-radius:50%;background:#293727;min-width:49px;min-height:49px}.tv-head .account-trigger .avatar{margin:0;color:#302418;letter-spacing:normal;font-size:19px}.tv-head .account-trigger:focus{outline:4px solid #e6f7c8;outline-offset:4px}.tv-head .account-trigger[aria-expanded=true]{box-shadow:0 0 0 3px #91aa7a}.tv-head .account-trigger .brand-avatar,.avatar.second-avatar{background:#a9cbe0;color:#172c3a}.tv-head .account-trigger .brand-avatar{background:#b2c9a6;color:#243122}.tv-head .account-trigger .second-avatar{color:#172c3a}.tv-head .product{margin-left:auto;font-size:14px;color:var(--muted);letter-spacing:.15em;text-transform:uppercase}.account-rows{margin-top:20px}.account-rows .status{margin-left:auto;font-size:16px;color:var(--accent);font-weight:700;white-space:nowrap}
+</style></head><body><main>
+<header><div class="brand"><img src="{{LOGO}}" alt=""><div><p class="eyebrow">Living Room · Design study</p><h1>Accounts on Tuber for TV</h1></div></div><span class="tag">Interactive prototype · No live accounts</span></header>
+<nav class="tools" aria-label="Preview states"><button data-scene="entry">01 · Signed out</button><button data-scene="pair">02 · Pair TV</button><button data-scene="choose">03 · Pick profile</button><button data-scene="connected">04 · Signed in</button><button data-scene="accounts">05 · Switch accounts</button><button data-scene="expired">06 · Code expired</button><button data-scene="remove">07 · Sign out</button></nav>
+<div class="stage"><section id="tv" class="tv" aria-label="Simulated TV screen"></section></div>
+<div class="guide"><span><span class="keys"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></span> Move · <kbd>Enter</kbd> Select · <kbd>Esc</kbd> Back</span><span>Use the preview buttons to jump between states. Nothing connects to YouTube.</span></div>
+</main>
+<script>
+const tv=document.querySelector('#tv');
+const stages=[...document.querySelectorAll('[data-scene]')];
+const profiles={alex:['AM','Alex Morgan','Personal profile',''],studio:['TS','Trail Studio','Brand channel','brand-avatar'],jamie:['JC','Jamie Chen','Personal profile','second-avatar']};
+const logins={first:{name:'Alex Morgan',profiles:['alex','studio']},second:{name:'Jamie Chen',profiles:['jamie']}};
+const saved=new Map();
+let state='entry', current=null, pending='first', pairingReturn='entry', codeNumber=0;
+const selected=()=>saved.get(current);
+const button=(id,title,kind='')=>`<button id="${id}" class="action ${kind}">${title}</button>`;
+const avatar=key=>`<span class="avatar ${profiles[key][3]}" aria-hidden="true">${profiles[key][0]}</span>`;
+const profile=key=>`${avatar(key)}<span>${profiles[key][1]}<small>${profiles[key][2]}</small></span>`;
+const accountRow=([login,key])=>button(`login-${login}`,`${avatar(key)}<span>${logins[login].name}<small>YouTube profile: ${profiles[key][1]}</small></span>${login===current?'<span class="status">✓ Active</span>':''}`);
+const actions=(...buttons)=>`<div class="actions">${buttons.join('')}</div>`;
+const intro=(area,title,detail='')=>`<p class="eyebrow">${area}</p><h2>${title}</h2>${detail?`<p class="lede">${detail}</p>`:''}`;
+const shell=(title,body,home=false)=>`<div class="shell"><div class="rail" aria-hidden="true">${['Home','Search','Subscriptions','History','Settings'].map(s=>`<span class="${s===(home?'Home':'Settings')?'selected':''}">${s}</span>`).join('')}</div><div class="surface">${intro(home?'Home':'Settings / Account',title)}${body}</div></div>`;
+const flow=(title,detail,body)=>`<div class="flow">${intro('YouTube account',title,detail)}${body}</div>`;
+const screens={
+ entry:()=>shell('Connect YouTube',`<p class="lede">Use your YouTube profile on this TV to see your subscriptions and watch history.</p><div class="card"><h3>Sign in on another device</h3><p>Use your phone or computer to approve this TV. No password to type with the remote.</p>${actions(button('start','Connect YouTube','primary'),button('guest','Continue without signing in'))}</div>`),
+ guest:()=>shell('Browse as a guest',`<p class="lede">Your YouTube account isn’t connected. You can come back to Settings to sign in.</p><div class="card"><h3>Your library is private</h3><p>Subscriptions and watch history appear only after you connect.</p>${actions(button('settings','Back to Settings','primary'))}</div>`,true),
+ pair:()=>flow('Sign in with your phone','Scan the QR code with your camera, or go to youtube.com/activate.',`<div class="card pair"><div><h3>Enter the code, then approve on your device</h3><div class="code"><span>Example code</span><strong>DEMO-${String(codeNumber).padStart(2,'0')}</strong></div><p role="status">Waiting for approval…</p><p class="demo-note">This QR opens YouTube’s activation page. The example code won’t work there.</p></div><img class="activation-qr" src="{{ACTIVATION_QR}}" width="222" height="222" alt="QR code for youtube.com/activate"></div>${actions(button('cancel-pair','Cancel'),button('approve','Simulate approval','primary'))}`),
+ choose:()=>flow('Choose a YouTube profile',`Choose which profile to use with ${logins[pending].name}’s Google sign-in.`,`<div class="identity-list">${logins[pending].profiles.map(key=>button(key,profile(key)+(selected()===key?' · Current':''))).join('')}</div>${actions(button('cancel-choice','Cancel'))}`),
+ connected:()=>shell('YouTube account',`<p class="lede">Signed in as ${logins[current].name}.</p><div class="card"><div class="profile">${profile(selected())}</div>${actions(logins[current].profiles.length>1?button('switch','Switch YouTube profile','primary'):'',button('signout','Sign out'))}</div>`),
+ accounts:()=>flow('Switch accounts','Choose a Google account already signed in to Tuber on this TV.',`<div class="identity-list account-rows">${[...saved].map(accountRow).join('')}</div>${actions(saved.size<Object.keys(logins).length?button('add','Add Google account','primary'):'',button('close-accounts','Back'))}`),
+ expired:()=>flow('This code has expired','Get a new code and finish approval on your phone or computer.',actions(button('retry','Get a new code','primary'),button('cancel-pair','Cancel'))),
+ remove:()=>flow('Sign out on this TV?',`This removes ${logins[current].name} and their linked YouTube profiles from Tuber on this TV. Other accounts stay signed in.`,actions(button('keep','Cancel','primary'),button('remove','Sign out on this TV','danger')))
+};
+const defaults={entry:'start',guest:'settings',pair:'cancel-pair',expired:'retry',remove:'keep'};
+function show(next,focus=defaults[next]){
+ state=next;tv.dataset.state=state;
+ stages.forEach(b=>b.setAttribute('aria-current',String(b.dataset.scene===state)));
+ const headerAccount=current&&['connected','accounts'].includes(state)?`<button class="account-trigger" id="account-avatar" aria-label="Switch accounts. Current YouTube profile: ${profiles[selected()][1]}" aria-expanded="${state==='accounts'}">${avatar(selected())}</button>`:'';
+ tv.innerHTML=`<div class="tv-head"><img src="{{LOGO}}" alt=""><span>Tuber</span>${headerAccount}<span class="product">Android TV · Demo</span></div>${screens[state]()}<div class="tv-footer"><span>Account preview · Sample data only</span><span>↑ ↓ ← → Move &nbsp; · &nbsp; OK Select &nbsp; · &nbsp; Back</span></div>`;
+ const target=focus||({connected:logins[current]?.profiles.length>1?'switch':'signout',accounts:`login-${current}`,choose:logins[pending].profiles[0]})[next];
+ tv.querySelector(`#${target}`).focus({preventScroll:true});
+}
+function pair(){codeNumber++;show('pair');}
+function back(){
+ if(state==='pair'||state==='expired'||(state==='choose'&&pending!==current))show(pairingReturn,pairingReturn==='accounts'?'add':undefined);
+ else if(state==='choose')show('connected');
+ else if(state==='accounts')show('connected','account-avatar');
+ else if(state==='remove')show('connected','signout');
+ else if(state==='guest')show('entry','guest');
+}
+tv.addEventListener('click',e=>{
+ const id=e.target.closest('button')?.id;
+ if(!id)return;
+ if(id==='start'||id==='add'){pairingReturn=id==='add'?'accounts':'entry';pending=Object.keys(logins).find(key=>!saved.has(key));pair();}
+ else if(id==='retry')pair();
+ else if(id==='approve')show('choose');
+ else if(id==='switch'){pending=current;show('choose',selected());}
+ else if(id==='account-avatar'){if(state==='accounts')back();else show('accounts');}
+ else if(id.startsWith('login-')){const login=id.slice(6);if(saved.has(login)){current=login;show('connected','account-avatar');}}
+ else if(id==='guest')show('guest');
+ else if(id==='settings')show('entry');
+ else if(['cancel-pair','cancel-choice','keep','close-accounts'].includes(id))back();
+ else if(logins[pending].profiles.includes(id)){saved.set(pending,id);current=pending;show('connected');}
+ else if(id==='signout')show('remove');
+ else if(id==='remove'){saved.delete(current);current=saved.keys().next().value||null;if(current)show('connected','account-avatar');else show('entry');}
+});
+tv.addEventListener('keydown',e=>{
+ if(['Escape','Backspace','BrowserBack'].includes(e.key)){e.preventDefault();back();return;}
+ if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+ e.preventDefault();
+ const center=b=>{const r=b.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2];};
+ const axis=['ArrowLeft','ArrowRight'].includes(e.key)?0:1;
+ const sign=['ArrowLeft','ArrowUp'].includes(e.key)?-1:1;
+ const from=center(document.activeElement);
+ const candidates=[...tv.querySelectorAll('button')].map(b=>{
+  const to=center(b), forward=(to[axis]-from[axis])*sign, cross=Math.abs(to[1-axis]-from[1-axis]);
+  return {b,forward,score:forward+cross*3};
+ }).filter(c=>c.forward>2).sort((a,b)=>a.score-b.score);
+ candidates[0]?.b.focus();
+});
+stages.forEach(b=>b.addEventListener('click',()=>{
+ const next=b.dataset.scene;
+ saved.clear();current=null;pending='first';
+ if(['connected','accounts','remove'].includes(next)){current='first';saved.set('first','studio');saved.set('second','jamie');}
+ pairingReturn='entry';
+ if(next==='pair')pair();else show(next);
+}));
+new ResizeObserver(([entry])=>tv.style.setProperty('--scale',entry.contentRect.width/1280)).observe(tv.parentElement);
+show('entry');
+</script></body></html>

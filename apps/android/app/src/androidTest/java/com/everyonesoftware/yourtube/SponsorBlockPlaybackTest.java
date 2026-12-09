@@ -430,6 +430,41 @@ public final class SponsorBlockPlaybackTest {
         }
     }
 
+    @Test public void shortLandscapeSeparatesSponsorActionSeekAndClose() throws Exception {
+        seedHome();
+        context.getSharedPreferences("sponsor_block", 0).edit().putBoolean("enabled", true).commit();
+        try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+            openVideo(scenario);
+            await(scenario, SponsorBlockPlaybackTest::actionVisible, "Ask pill in portrait");
+            scenario.onActivity(activity -> {
+                player(activity).pause();
+                activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+            });
+            PlaybackTest.awaitOrientation(scenario, android.content.res.Configuration.ORIENTATION_LANDSCAPE);
+            for (int height : new int[]{180, 150}) {
+                scenario.onActivity(activity -> {
+                    View host = activity.findViewById(R.id.screen_host);
+                    var size = (android.widget.LinearLayout.LayoutParams) host.getLayoutParams();
+                    size.width = PhoneTheme.dp(host, 320);
+                    size.height = PhoneTheme.dp(host, height);
+                    size.weight = 0;
+                    host.setLayoutParams(size);
+                });
+                await(scenario, activity -> activity.findViewById(R.id.player).getHeight()
+                        == PhoneTheme.dp(activity.findViewById(R.id.player), height), "short stage measured");
+                scenario.onActivity(activity -> {
+                    Rect seek = bounds(tagged(activity, "playerSeek"));
+                    Rect close = bounds(tagged(activity, "closePlayer"));
+                    Rect pill = bounds(tagged(activity, "sponsorBlockAction"));
+                    assertFalse("The close button must not cover the seek bar", Rect.intersects(close, seek));
+                    assertFalse("Skip and Close must have independent touch targets", Rect.intersects(close, pill));
+                    assertFalse("Skip must not cover the seek bar", Rect.intersects(seek, pill));
+                    assertTrue("The whole Skip target must be visible", pill.height() >= PhoneTheme.dp(tagged(activity, "closePlayer"), 48));
+                });
+            }
+        }
+    }
+
     @Test public void compactPillDoesNotBlockCornerOrPausedTransportTargets() throws Exception {
         seedHome();
         context.getSharedPreferences("sponsor_block", 0).edit().putBoolean("enabled", true).commit();

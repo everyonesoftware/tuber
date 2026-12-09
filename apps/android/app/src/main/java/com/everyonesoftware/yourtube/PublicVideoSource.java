@@ -44,6 +44,7 @@ final class PublicVideoSource {
         private boolean cancelled;
         private List<VideoChapters.Chapter> chapters;
         private String description;
+        private PublicCaptions.Catalog captions;
 
         Attempt() { this(null); }
         Attempt(PlayerReadyTiming readyTiming) { this.readyTiming = readyTiming; }
@@ -56,12 +57,15 @@ final class PublicVideoSource {
         }
 
         synchronized String description() { return description; }
+        synchronized PublicCaptions.Catalog captions() { return captions; }
 
-        private synchronized void publishMetadata(List<VideoChapters.Chapter> result, String description) throws IOException {
+        private synchronized void publishMetadata(List<VideoChapters.Chapter> result, String description,
+                PublicCaptions.Catalog captions) throws IOException {
             // Each attempt owns one source; a retired or reused attempt cannot replace its metadata.
             if (cancelled || chapters != null) throw unavailable();
             chapters = result;
             this.description = description;
+            this.captions = captions;
         }
 
         synchronized void enter(Call call) throws IOException {
@@ -76,6 +80,7 @@ final class PublicVideoSource {
             cancelled = true;
             chapters = null;
             description = null;
+            captions = null;
             for (Call call : calls) call.cancel();
             calls.clear();
         }
@@ -136,7 +141,9 @@ final class PublicVideoSource {
         String text = id.equals(details.opt("videoId")) && description instanceof String supplied && !supplied.isBlank()
                 ? supplied : null;
         String display = text != null && text.length() <= 16_384 ? text : null;
-        attempt.publishMetadata(VideoChapters.parse(text, catalog.duration()), display);
+        long expires = catalog.tracks().values().stream().mapToLong(Track::expires).min().orElse(0);
+        attempt.publishMetadata(VideoChapters.parse(text, catalog.duration()), display,
+                PublicCaptions.discover(player, id, http, expires));
         attempt.discovery.finish();
         return source;
     }

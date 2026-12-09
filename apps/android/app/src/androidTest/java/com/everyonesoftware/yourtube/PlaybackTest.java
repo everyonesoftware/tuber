@@ -200,7 +200,7 @@ public final class PlaybackTest {
         }
     }
 
-    @Test public void windowedLandscapeCentersVideoWithoutReplacingPlayerOrHidingSystemBars() {
+    @Test public void windowedLandscapeFitsViewportWithFullscreenControlsAndScrollableDetails() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Player[] player = {null};
             scenario.onActivity(activity -> activity.openSource(fixture(), false));
@@ -213,9 +213,16 @@ public final class PlaybackTest {
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
                 View overlay = activity.findViewById(R.id.player_overlay);
+                View viewport = activity.findViewById(R.id.local_player);
                 Rect bounds = new Rect(), picture = new Rect(), seek = new Rect();
-                assertTrue(overlay.getGlobalVisibleRect(bounds));
-                assertTrue(stage(activity).getGlobalVisibleRect(picture));
+                assertTrue(viewport.getGlobalVisibleRect(bounds));
+                Rect stageBounds = new Rect();
+                assertTrue(stage(activity).getGlobalVisibleRect(stageBounds));
+                assertEquals("The black stage fills the app viewport", bounds, stageBounds);
+                assertEquals(bounds.height(), stage(activity).getHeight());
+                assertEquals(android.graphics.Color.BLACK,
+                        ((android.graphics.drawable.ColorDrawable) stage(activity).getBackground()).getColor());
+                assertTrue(stage(activity).findViewById(androidx.media3.ui.R.id.exo_content_frame).getGlobalVisibleRect(picture));
                 // Media3's disabled built-in controller also uses exo_progress.
                 View slider = overlay.findViewWithTag("playerSeek");
                 assertTrue("Windowed seek bounds: overlay=" + bounds + ", picture=" + picture
@@ -223,13 +230,61 @@ public final class PlaybackTest {
                         + ", height=" + slider.getHeight() + ", visibility=" + slider.getVisibility(), slider.getGlobalVisibleRect(seek));
                 assertTrue(picture.width() < bounds.width());
                 assertEquals(bounds.centerX(), picture.centerX(), 1);
-                assertTrue(picture.contains(seek));
+                assertEquals(bounds.height(), picture.height(), 1);
+                var size = player[0].getVideoSize();
+                assertEquals(size.width * size.pixelWidthHeightRatio / size.height,
+                        (float) picture.width() / picture.height(), .02f);
+                verifyActionRow(activity);
+                Rect play = new Rect(), volume = new Rect();
+                assertTrue(control(root, "playerPlay").getGlobalVisibleRect(play));
+                assertTrue(control(root, "playerVolume").getGlobalVisibleRect(volume));
+                assertTrue(play.left < volume.left && play.top == volume.top && seek.bottom <= play.top);
                 assertSame(player[0], stage(activity).getPlayer());
                 assertTrue(androidx.core.view.ViewCompat.getRootWindowInsets(root)
                         .isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars()));
+                assertTrue("Details start below the viewport", viewport.canScrollVertically(1));
+                assertFalse(activity.findViewById(R.id.open_video).getGlobalVisibleRect(new Rect()));
+            });
+            swipeUpInPlayer(scenario);
+            awaitWindow(InstrumentationRegistry.getInstrumentation().getUiAutomation(), activityString(R.string.open_video));
+            scenario.onActivity(activity -> {
+                assertTrue(activity.findViewById(R.id.local_player).getScrollY() > 0);
+                assertSame(player[0], stage(activity).getPlayer());
                 activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             });
             awaitOrientation(scenario, Configuration.ORIENTATION_PORTRAIT);
+        }
+    }
+
+    @Test public void windowedLandscapeShortViewportKeepsTheFullscreenButtonReachable() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                activity.openSource(fixture(), false);
+                activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+            });
+            awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
+            await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "short landscape fixture");
+            var instrumentation = InstrumentationRegistry.getInstrumentation();
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+            scenario.onActivity(activity -> {
+                View root = activity.findViewById(R.id.root);
+                assertTrue(control(root, "playerAction:fullscreen").requestFocus());
+                View host = activity.findViewById(R.id.screen_host);
+                var size = (android.widget.LinearLayout.LayoutParams) host.getLayoutParams();
+                size.width = PhoneTheme.dp(host, 176);
+                size.height = PhoneTheme.dp(host, 150);
+                size.weight = 0;
+                host.setLayoutParams(size);
+            });
+            instrumentation.waitForIdleSync();
+            scenario.onActivity(activity -> {
+                View button = control(activity.findViewById(R.id.root), "playerAction:fullscreen");
+                assertTrue("Reflow keeps keyboard focus on Fullscreen", button.hasFocus());
+                Rect bounds = new Rect();
+                assertTrue("Focused Fullscreen scrolls into view", button.getGlobalVisibleRect(bounds));
+                assertEquals(PhoneTheme.dp(button, 48), bounds.width());
+                assertEquals(PhoneTheme.dp(button, 48), bounds.height());
+            });
         }
     }
 
@@ -675,16 +730,45 @@ public final class PlaybackTest {
         return control;
     }
 
-    private static void awaitOrientation(ActivityScenario<MainActivity> scenario, int orientation) {
+    static void swipeUpInPlayer(ActivityScenario<MainActivity> scenario) {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        int[] position = new int[2], size = new int[2];
+        scenario.onActivity(activity -> {
+            View viewport = activity.findViewById(R.id.local_player);
+            viewport.getLocationOnScreen(position);
+            size[0] = viewport.getWidth();
+            size[1] = viewport.getHeight();
+            assertTrue("The page has details to scroll to", viewport.canScrollVertically(1));
+        });
+        long down = SystemClock.uptimeMillis();
+        float x = position[0] + size[0] / 2f;
+        for (int step = 0; step <= 10; step++) {
+            int action = step == 0 ? MotionEvent.ACTION_DOWN : step == 10 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+            float y = position[1] + size[1] * (.65f - .03f * step);
+            MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+            try { instrumentation.sendPointerSync(event); }
+            finally { event.recycle(); }
+            if (step < 10) SystemClock.sleep(55);
+        }
+        instrumentation.waitForIdleSync();
+    }
+
+    static void awaitOrientation(ActivityScenario<MainActivity> scenario, int orientation) {
         AtomicBoolean ready = new AtomicBoolean();
         for (int i = 0; i < 100; i++) {
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
+                Rect visible = new Rect();
                 ready.set(activity.getResources().getConfiguration().orientation == orientation
-                        && (orientation == Configuration.ORIENTATION_LANDSCAPE ? root.getWidth() > root.getHeight()
-                        : root.getHeight() > root.getWidth()));
+                        && root.getGlobalVisibleRect(visible)
+                        && visible.width() == root.getWidth() && visible.height() == root.getHeight()
+                        && (orientation == Configuration.ORIENTATION_LANDSCAPE ? visible.width() > visible.height()
+                        : visible.height() > visible.width()));
             });
-            if (ready.get()) return;
+            if (ready.get()) {
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                return;
+            }
             SystemClock.sleep(100);
         }
         fail("Player window did not reach requested orientation: " + orientation);

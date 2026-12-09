@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<link rel="icon" href="data:,">
+<title>Tuber for Android · Subscriptions design study</title>
+<style>
+:root{color-scheme:dark;--board:#151914;--ink:#f2f1e4;--quiet:#bdc7b5;--key:#c8df9f;--rule:#374135;font-family:Roboto,'Segoe UI',system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;background:var(--board);color:var(--ink)}button,input{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer}button:hover{background-color:#ffffff0c}button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--key);outline-offset:-2px}button:disabled{cursor:default}svg{width:22px;height:22px;flex:none;vertical-align:middle}h1,h2,h3,p{margin:0}[hidden]{display:none!important}
+.board{max-width:1320px;margin:auto;padding:32px clamp(14px,4vw,56px) 24px}.hero{display:flex;align-items:end;justify-content:space-between;gap:20px;padding-bottom:20px;border-bottom:1px solid var(--rule)}.overline{color:var(--key);font-size:11px;letter-spacing:.19em;text-transform:uppercase;font-weight:700}.hero h1{font-size:clamp(36px,5.4vw,62px);font-weight:680;line-height:1.05;letter-spacing:-.063em;margin:6px 0 8px}.hero p,.caption p,.foot{color:var(--quiet);font-size:14px;line-height:1.45}.fixture{flex:none;border:1px solid var(--rule);border-radius:99px;padding:8px 12px;color:var(--quiet);font-size:11px;white-space:nowrap}.fixture::before{content:'';display:inline-block;width:6px;height:6px;background:var(--key);border-radius:50%;margin-right:7px;vertical-align:2px}.variants{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,2.6vw,34px);margin-top:18px}.variant{min-width:0}.caption{display:grid;grid-template-columns:35px minmax(0,1fr);column-gap:10px;align-items:start;min-height:83px;padding:2px 1px 12px}.caption b{grid-row:1/3;display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:#293426;color:var(--key);font-size:13px}.caption h2{font-size:18px;letter-spacing:-.025em}.caption p{font-size:12px}.foot{border-top:1px solid var(--rule);margin-top:22px;padding-top:12px;font-size:12px}.switcher{display:none}
+.phone{--bg:#22291f;--surface:#2b3528;--text:#f2f1e4;--muted:#c5cbba;--accent:#c8df9f;--border:#465342;--selected:#3b4c33;position:relative;isolation:isolate;display:flex;flex-direction:column;height:665px;min-width:0;background:var(--bg);color:var(--text);border:3px solid #465140;border-radius:30px;overflow:hidden;box-shadow:0 14px 35px #0004}.system{display:flex;align-items:center;justify-content:space-between;height:31px;padding:0 18px;font-size:12px;font-weight:650;flex:none}.system svg{width:44px;height:14px}.toolbar{height:48px;display:flex;align-items:center;gap:8px;padding:0 15px;flex:none}.toolbar img{height:36px;width:36px;object-fit:contain}.toolbar strong{margin-right:auto;font-size:26px;font-weight:620;letter-spacing:-.045em}.toolbar .gear{display:grid;place-items:center;width:42px;height:48px;color:var(--muted)}.viewport{flex:1;min-height:0;display:flex;flex-direction:column}.page{padding:9px 15px 0}.page h3{font-size:23px;letter-spacing:-.036em;line-height:1.15}.scope{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:25px;margin:0 0 7px;color:var(--muted);font-size:13px}.nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 12px;border-radius:12px 12px 0 0;background:var(--surface);padding:5px 0 4px;min-height:55px;flex:none}.nav span{display:grid;justify-items:center;align-content:center;font-size:11px;color:var(--muted);gap:2px}.nav i{display:grid;place-items:center;width:46px;height:27px;border-radius:99px}.nav svg{width:20px;height:20px}.nav [aria-current]{color:var(--text)}.nav [aria-current] i{color:var(--accent);background:var(--selected)}.gesture{height:20px;display:grid;place-items:center;flex:none}.gesture::after{content:'';width:94px;height:4px;border-radius:8px;background:var(--muted)}
+.controls{padding:5px 15px 8px;flex:none}.rail{display:flex;overflow:auto;overscroll-behavior-inline:contain;scrollbar-width:none;gap:7px;padding-bottom:3px}.rail button{display:grid;justify-items:center;align-content:start;gap:5px;padding:4px 1px;flex:0 0 61px;font-size:10px;line-height:1.2;border-radius:10px;color:var(--muted);min-height:62px;text-align:center}.rail button[aria-pressed=true]{color:var(--accent);font-weight:750}.rail button[aria-pressed=true] .avatar{outline:2px solid var(--accent);outline-offset:2px}.avatar{display:grid;place-items:center;flex:none;width:35px;height:35px;border-radius:50%;font-size:11px;font-weight:750;letter-spacing:.01em;background:var(--avatar,var(--selected));color:var(--avtext,var(--accent))}.avatar svg{width:19px;height:19px}.scope-button,.back{min-height:48px;display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:12px;padding:0 11px;background:var(--surface);font-size:13px;text-align:left}.scope-button{width:100%}.scope-button strong{flex:1}.scope-button svg,.back svg{width:18px;height:18px;color:var(--accent)}.switch{display:grid;grid-template-columns:1fr 1fr;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:2px}.switch button{border-radius:9px;min-height:48px;font-size:13px;color:var(--muted)}.switch button[aria-pressed=true]{background:var(--selected);color:var(--accent);font-weight:750}
+.scroll{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--border) transparent;flex:1;min-height:0;padding:0 15px 12px;scroll-padding:4px}.video{border-radius:12px;padding:0;text-align:left;display:block;width:100%;min-width:0}.video + .video{margin-top:10px}.thumb{position:relative;display:block;aspect-ratio:16/9;background:var(--surface);border-radius:11px;overflow:hidden}.thumb img{display:block;width:100%;height:100%;object-fit:cover}.time{position:absolute;right:5px;bottom:5px;background:#10130fed;color:white;font-size:10px;padding:2px 4px;border-radius:4px;font-variant-numeric:tabular-nums}.meta{display:grid;gap:4px;padding:7px 2px 6px}.meta strong{font-size:15px;font-weight:700;line-height:1.23;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.meta small{color:var(--muted);font-size:11px;line-height:1.25}.compact .video{display:grid;grid-template-columns:112px minmax(0,1fr);gap:10px;align-items:center;min-height:77px;border-bottom:1px solid var(--border);border-radius:0}.compact .video + .video{margin-top:0}.compact .meta strong,.grid .meta strong{font-size:13px}.compact .thumb{border-radius:8px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;align-content:start}.grid .video + .video{margin:0}.row{display:flex;width:100%;min-height:54px;align-items:center;gap:10px;text-align:left;padding:4px 7px;border-bottom:1px solid var(--border);border-radius:5px}.row strong{flex:1;font-size:14px}.row svg{color:var(--accent);width:18px}.row[aria-pressed=true]{color:var(--accent);background:var(--selected)}.empty{color:var(--muted);padding:14px 5px;line-height:1.5;font-size:13px}
+.layer{position:absolute;inset:0;z-index:1;display:grid;align-items:end;background:#080a07a6}.sheet{max-height:88%;min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--surface);border:1px solid var(--border);border-radius:22px 22px 0 0;padding:10px 13px 17px;box-shadow:0 -12px 50px #0006}.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-left:4px}.sheet-head h3{font-size:18px}.icon{display:grid;place-items:center;width:48px;height:48px;border-radius:99px;flex:none}.sheet-body{overflow:auto;scrollbar-width:thin;min-height:0}.sheet label{display:block;font-size:12px;color:var(--muted);margin:1px 0 9px}.sheet input{display:block;min-height:48px;width:100%;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:0 10px;margin-top:4px}.sheet .meta{padding:9px 0}.sheet .notice{color:var(--muted);font-size:12px;line-height:1.4;padding-top:8px}
+@media(min-width:1000px) and (max-height:850px){.phone{height:610px}.board{padding-top:22px}.caption{min-height:72px}}
+@media(max-width:960px){.board{max-width:540px;padding-top:18px}.hero{align-items:start;flex-direction:column;gap:10px;padding-bottom:12px}.switcher{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:12px}.switcher button{font-size:12px;font-weight:650;min-height:48px;border:1px solid var(--rule);border-radius:10px;padding:4px;line-height:1.2}.switcher button[aria-pressed=true]{color:var(--key);background:#293426;border-color:#718361}.variants{display:block;margin-top:12px}.variant:not(.current){display:none}.caption{min-height:0;padding-bottom:10px}.phone{height:clamp(565px,86dvh,700px)}.foot{margin-top:13px}}
+@media(max-width:360px){.board{padding-inline:8px}.page,.controls,.scroll{padding-inline:11px}.toolbar{padding-inline:11px}}
+.avatar{font-style:normal}.grid .video{align-self:start}
+</style>
+</head>
+<body>
+<main class="board">
+<header class="hero"><div><div class="overline">Tuber for Android · Design study</div><h1>Subscriptions</h1><p>Three ways to catch up on the channels you follow.</p></div><span class="fixture">Offline prototype · Sample content</span></header>
+<div class="switcher" role="group" aria-label="Choose a layout"></div>
+<div class="variants"></div>
+<p class="foot">Try filtering by channel in each layout. Channel selection carries across the three phones; opening a video shows a preview only.</p>
+</main>
+<script>
+const icons={home:'M3 10 L12 3 L21 10 V21 H15 V15 H9 V21 H3 Z',subs:'M6 6 H18 M9 3 H15 M3 9 H21 V21 H3 Z M10 12 L15 15 L10 18 Z',history:'M3 12 A9 9 0 1 1 5 18 M3 5 V12 H10 M12 7 V12 L15 14',gear:'M10 3h4l.7 2.6 2 .9 2.4-.9 2 3.4-1.8 1.8v2.4l1.8 1.8-2 3.4-2.4-.9-2 .9L14 21h-4l-.7-2.6-2-.9-2.4.9-2-3.4 1.8-1.8v-2.4L3 9l2-3.4 2.4.9 2-.9z M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0z',down:'m6 9 6 6 6-6',next:'m9 5 7 7-7 7',close:'m6 6 12 12 M18 6 6 18',check:'m5 12 4 4L19 6',status:'M1 4q6-5 12 0m-10 2q4-3 8 0M6 9h2m9 2h9V2zm13-8h11v8H30z m11 2h2v4h-2m-9-4h7v4h-7z'};
+const icon=(key,system=false)=>`<svg aria-hidden="true" viewBox="${system?'0 0 44 14':'0 0 24 24'}" fill="none" stroke="currentColor" stroke-width="${system?1.15:1.75}" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[key]}"/></svg>`;
+const mark='../../apps/android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png';
+const art=['../published-dates/art-0.jpg','../published-dates/art-1.jpg','../published-dates/art-2.jpg','../published-dates/art-3.jpg','../published-dates/art-4.jpg','../published-dates/art-5.jpg','../published-dates/art-7.jpg','../published-dates/art-9.jpg'];
+const channels=[['all','All channels','All'],['tool','Toolbench','TB','#526240','#f1f4d8'],['studio','Studio Frames','SF','#68444e','#ffe0e9'],['road','Road Test','RT','#405e61','#d3f3f2'],['retro','Retro Frame','RF','#564976','#f0e4ff'],['plain','Plain Numbers','PN','#6f543b','#fff0d3']];
+const channel=id=>channels.find(c=>c[0]===id);
+const videos=[['tool','The AI harness you’ll actually use','26:03','2 hours ago',2],['road','How does that folding bike roll?','0:42','6 hours ago',5],['plain','The $587 billion question','15:49','1 day ago',0],['road','Can it park itself in a tight garage?','10:48','2 days ago',3],['studio','How 3D became hand-drawn animation','11:36','3 days ago',4],['studio','Sketching a tiny city in 45 seconds','0:45','4 days ago',6],['tool','A quiet desk refresh','0:39','5 days ago',7],['retro','Vagrant Story: a return to Lea Monde','1:51:41','6 days ago',1]];
+const layouts=[['rail','A','Channel strip','Tap an avatar to filter. Full-width thumbnails keep the feed visual.'],['picker','B','Compact inbox','Scan more uploads at once. Find any channel in a searchable bottom sheet.'],['directory','C','Latest / Channels','Browse a two-column feed or open a dedicated channel directory.']];
+const pressed=val=>`aria-pressed="${val}"`;
+const avatar=([id,,label,bg,fg])=>`<i class="avatar" aria-hidden="true"${bg?` style="--avatar:${bg};--avtext:${fg}"`:''}>${id==='all'?icon('subs'):label}</i>`;
+const thumb=v=>`<span class="thumb"><img src="${art[v[4]]}" alt=""></span>`;
+const meta=v=>`<span class="meta"><strong>${v[1]}</strong><small>${channel(v[0])[1]} · ${v[3]} · ${v[2]}</small></span>`;
+const card=(v,i)=>`<button class="video" data-video="${i}" data-owner="${v[0]}">${thumb(v)}${meta(v)}</button>`;
+const shell=([id,letter,title,note])=>`<section class="variant${id==='rail'?' current':''}" data-layout="${id}" aria-labelledby="caption-${id}"><header class="caption"><b>${letter}</b><h2 id="caption-${id}">${title}</h2><p>${note}</p></header><div class="phone"><div class="system" aria-hidden="true"><span>9:41</span>${icon('status',true)}</div><div class="toolbar"><img src="${mark}" alt=""><strong>Tuber</strong><span class="gear" aria-hidden="true">${icon('gear')}</span></div><section class="viewport" aria-label="Subscriptions preview"><header class="page"><h3>Subscriptions</h3></header><div class="controls"></div><div class="scroll" tabindex="0" aria-label="Subscription content"></div></section><nav class="nav" aria-label="Mock app navigation"><span><i>${icon('home')}</i>Home</span><span aria-current="page"><i>${icon('subs')}</i>Subscriptions</span><span><i>${icon('history')}</i>History</span></nav><div class="gesture" aria-hidden="true"></div><div class="layer" hidden></div></div></section>`;
+const switcher=document.querySelector('.switcher');
+switcher.innerHTML=layouts.map(([id,letter,title],i)=>`<button data-layout-choice="${id}" ${pressed(i===0)}>${letter} · ${title}</button>`).join('');
+document.querySelector('.variants').innerHTML=layouts.map(shell).join('');
+const panels=[...document.querySelectorAll('.variant')];
+let selected='all', directory=false;
+const row=(c,mode)=>`<button class="row" data-channel="${c[0]}"${mode==='picker'?` ${pressed(selected===c[0])}`:''}>${avatar(c)}<strong>${c[1]}</strong>${mode==='picker'?(selected===c[0]?icon('check'):''):icon('next')}</button>`;
+function render(panel){
+ const mode=panel.dataset.layout, controls=panel.querySelector('.controls'), scroll=panel.querySelector('.scroll');
+ const browsing=mode==='directory'&&directory;
+ const c=channel(selected);
+
+ controls.innerHTML=mode==='rail'?`<div class="rail" role="group" aria-label="Filter by channel">${channels.map(entry=>`<button data-channel="${entry[0]}" aria-label="${entry[1]}" ${pressed(selected===entry[0])}>${avatar(entry)}<span>${entry[0]==='all'?'All':entry[1]}</span></button>`).join('')}</div>`:mode==='picker'?`<button class="scope-button" data-picker aria-haspopup="dialog">${icon('subs')}<strong>${c[1]}</strong>${icon('down')}</button>`:`<div class="switch" role="group" aria-label="Subscriptions view"><button data-view="latest" ${pressed(!browsing)}>Latest</button><button data-view="channels" ${pressed(browsing)}>Channels</button></div>`;
+ scroll.className=`scroll${browsing?'':mode==='picker'?' compact':mode==='directory'?' grid':''}`;
+ scroll.innerHTML=browsing?channels.slice(1).map(entry=>row(entry,'directory')).join(''):videos.map((v,i)=>selected==='all'||v[0]===selected?card(v,i):'').join('');
+ if(!browsing&&mode==='directory'&&selected!=='all') scroll.insertAdjacentHTML('afterbegin',`<button class="back" data-channel="all" style="grid-column:1/-1">${icon('subs')} All channels</button>`);
+ scroll.scrollTop=0;
+ const active=controls.querySelector('.rail [aria-pressed=true]');
+ if(active){const rail=active.parentElement;rail.scrollLeft=Math.max(0,active.offsetLeft-rail.children[0].offsetLeft-61);}
+}
+function closeLayer(panel,restore=true){
+ const layer=panel.querySelector('.layer'); layer.hidden=true;layer.innerHTML='';
+ for(const el of panel.querySelectorAll('.viewport,.nav,.toolbar')) el.inert=false;
+ if(restore) panel.lastTrigger?.focus({preventScroll:true});
+}
+function showLayer(panel,title,body,trigger){
+ const layer=panel.querySelector('.layer'); panel.lastTrigger=trigger;
+ layer.innerHTML=`<section class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><header class="sheet-head"><h3>${title}</h3><button class="icon" data-close aria-label="Close">${icon('close')}</button></header><div class="sheet-body">${body}</div></section>`;
+ layer.hidden=false;
+ for(const el of panel.querySelectorAll('.viewport,.nav,.toolbar')) el.inert=true;
+ layer.querySelector('[data-close]').focus();
+}
+function pickerRows(panel,query=''){
+ const matches=channels.filter(c=>c[1].toLowerCase().includes(query.trim().toLowerCase()));
+ panel.querySelector('.picker-rows').innerHTML=matches.length?matches.map(c=>row(c,'picker')).join(''):'<p class="empty">No matching channels.</p>';
+}
+function selectChannel(panel,id){
+ if(!panel.querySelector('.layer').hidden) closeLayer(panel,false);
+ selected=id;directory=false;panels.forEach(render);
+ const next=panel.querySelector(panel.dataset.layout==='rail'?`.rail [data-channel="${id}"]`:panel.dataset.layout==='picker'?'[data-picker]':id==='all'?'[data-view="latest"]':'.back');
+ next?.focus({preventScroll:true});
+}
+for(const panel of panels){
+ render(panel);
+ panel.addEventListener('click',e=>{
+  const el=e.target.closest('button');
+  if(!el){if(e.target.classList.contains('layer')) closeLayer(panel);return;}
+  if(el.hasAttribute('data-close')) closeLayer(panel);
+  else if(el.hasAttribute('data-picker')){
+   showLayer(panel,'Choose a channel','<label>Find a channel<input type="search" placeholder="Search your channels" autocomplete="off"></label><div class="picker-rows"></div>',el);
+   pickerRows(panel);
+  }else if(el.dataset.channel) selectChannel(panel,el.dataset.channel);
+  else if(el.dataset.view){directory=el.dataset.view==='channels';render(panel);panel.querySelector(`[data-view="${el.dataset.view}"]`).focus({preventScroll:true});}
+  else if(el.dataset.video!==undefined){const v=videos[el.dataset.video];showLayer(panel,'Video preview',`${thumb(v)}${meta(v)}<p class="notice">Sample only · No video plays in this mockup.</p>`,el);}
+ });
+ panel.addEventListener('input',e=>{if(e.target.type==='search') pickerRows(panel,e.target.value);});
+ panel.addEventListener('keydown',e=>{
+  const layer=panel.querySelector('.layer'); if(layer.hidden)return;
+  if(e.key==='Escape'){e.preventDefault();closeLayer(panel);}
+  if(e.key==='Tab'){
+   const items=[...layer.querySelectorAll('button,input')];
+   if(e.shiftKey&&document.activeElement===items[0]){e.preventDefault();items.at(-1).focus();}
+   else if(!e.shiftKey&&document.activeElement===items.at(-1)){e.preventDefault();items[0].focus();}
+  }
+ });
+}
+switcher.addEventListener('click',e=>{
+ const picked=e.target.closest('[data-layout-choice]');if(!picked)return;
+ for(const p of panels){if(!p.querySelector('.layer').hidden)closeLayer(p,false);p.classList.toggle('current',p.dataset.layout===picked.dataset.layoutChoice);}
+ for(const b of switcher.children)b.setAttribute('aria-pressed',String(b===picked));
+});
+</script>
+</body>
+</html>

@@ -64,6 +64,7 @@ public final class MainActivity extends ComponentActivity {
             new ActivityResultContracts.GetContent(), this::openDocument);
     private PlayerView stage;
     private PlayerOverlay overlay;
+    private PlayerCaptions captions;
     private PlayerChapterPanel chapterPanel;
     private List<VideoChapters.Chapter> chapters = Collections.emptyList();
     private boolean chaptersOpen;
@@ -117,6 +118,7 @@ public final class MainActivity extends ComponentActivity {
         setContentView(R.layout.activity_main);
         stage = findViewById(R.id.player);
         overlay = findViewById(R.id.player_overlay);
+        captions = new PlayerCaptions(overlay);
         chapterPanel = findViewById(R.id.player_chapters);
         status = findViewById(R.id.status);
         local = savedInstanceState != null && savedInstanceState.getBoolean("local");
@@ -172,7 +174,9 @@ public final class MainActivity extends ComponentActivity {
         chapterPanel.bind(theme, this::seekChapter, () -> setChaptersOpen(false));
         overlay.bind(stage, theme, this::openPlaybackProgress,
                 this::closePlayer, this::toggleMiniPlayer, this::openPlayerAction, this::openPlayerVolume,
-                this::openWindowedOptions, () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
+                () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
+        findViewById(R.id.local_player).addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
+                overlay.setViewportHeight(b - t));
         sponsorSettings = new SponsorBlockSettings(this);
         sponsorPlayback = new SponsorBlockPlayback(sponsorSettings, overlay, () -> {
             if (watchHistory != null) watchHistory.breakSegment();
@@ -470,31 +474,20 @@ public final class MainActivity extends ComponentActivity {
         if (!ownsPlayer(owner) || owner.getPlayerError() != null || !anchor.isShown()) return;
         if (chaptersOpen) setChaptersOpen(false);
         dismissPlayerPanels();
-        var menu = PlayerOptions.menu(action, anchor, theme.current(), owner, rate -> {
+        var attempt = onlineAttempt;
+        var menu = action == PlayerOverlay.Action.CAPTIONS && attempt != null
+                ? captions.menu(anchor, theme.current(), attempt.captions(), () -> onlineAttempt == attempt
+                        && player == owner && started && !finishingAfterWatch && !isFinishing() && owner.getPlayerError() == null)
+                : PlayerOptions.menu(action, anchor, theme.current(), owner, rate -> {
             if (ownsPlayer(owner) && owner.getPlayerError() == null) owner.setPlaybackSpeed(rate);
         }, parameters -> {
             if (ownsPlayer(owner) && owner.getPlayerError() == null) owner.setTrackSelectionParameters(parameters);
         });
         playerMenu = menu;
-        if (!menu.open(fullscreen, () -> {
+        if (!menu.open(overlay.usesDock(), () -> {
             if (playerMenu == menu) playerMenu = null;
             overlay.armHide();
         })) playerMenu = null;
-    }
-
-    private void openWindowedOptions(View anchor) {
-        if (!ownsPlayer(player) || fullscreen) return;
-        var actions = PlayerOverlay.Action.values();
-        CharSequence[] names = new CharSequence[actions.length];
-        names[0] = getText(R.string.player_volume);
-        for (int i = 1; i < names.length; i++) names[i] = getText(actions[i - 1].label);
-        Player owner = player;
-        showPlayerOptions(new AlertDialog.Builder(this).setTitle(R.string.player_more)
-                .setItems(names, (dialog, which) -> {
-                    if (!ownsPlayer(owner)) return;
-                    if (which == 0) openPlayerVolume();
-                    else openPlayerAction(actions[which - 1], anchor);
-                }).create());
     }
 
     private void setChaptersOpen(boolean open) {
@@ -654,10 +647,18 @@ public final class MainActivity extends ComponentActivity {
         TextView description = findViewById(R.id.online_description);
         String text = onlineAttempt == null ? null : onlineAttempt.description();
         description.setText(text);
-        description.setVisibility(text == null || getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? View.GONE : View.VISIBLE);
+        description.setVisibility(text == null ? View.GONE : View.VISIBLE);
         int detailPadding = hasMedia ? normalPadding : 0;
-        findViewById(R.id.player_details).setPadding(detailPadding, 0, detailPadding, 0);
+        View details = findViewById(R.id.player_details);
+        details.setPadding(detailPadding, 0, detailPadding, 0);
+        boolean scrollWithPicture = hasMedia && !fullscreen && overlay.usesDock();
+        var detailSize = (LinearLayout.LayoutParams) details.getLayoutParams();
+        float weight = scrollWithPicture ? 0 : 1;
+        if (detailSize.weight != weight) {
+            detailSize.height = scrollWithPicture ? ViewGroup.LayoutParams.WRAP_CONTENT : PhoneTheme.dp(details, 112);
+            detailSize.weight = weight;
+            details.setLayoutParams(detailSize);
+        }
         int recoveryVisibility = onlineVideo != null && onlineError != 0 ? View.VISIBLE : View.GONE;
         findViewById(R.id.playback_recovery).setVisibility(recoveryVisibility);
         tabs.render(page, !settingsOpen && !local && browse);
@@ -806,6 +807,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void retireOnlineAttempt() {
+        if (captions != null) captions.reset();
         sponsorPlayback.clear();
         var retiring = onlineAttempt;
         onlineAttempt = null;
@@ -860,6 +862,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override public void finish() {
         if (finishingAfterWatch) return;
+        if (captions != null) captions.reset();
         if (sponsorPlayback != null) sponsorPlayback.clear();
         var reporting = watchHistory == null ? closingWatchHistory : watchHistory;
         if (reporting == null) { super.finish(); return; }

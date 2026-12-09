@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tuber / Android player study</title>
+<style>
+:root{color-scheme:dark;--bg:#181419;--surface:#251e24;--raised:#312630;--line:#4d3b48;--text:#fff2ed;--muted:#c7b5be;--accent:#ffbe99;--green:#b7dfb0;font:15px/1.45 'Segoe UI',system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text)}button,input{font:inherit}button{color:inherit;cursor:pointer}button:focus-visible,input:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}button[hidden],[hidden]{display:none!important}button:disabled{cursor:default}button,a{-webkit-tap-highlight-color:transparent}svg{display:block}a{color:var(--accent)}
+main{max-width:1320px;margin:auto;padding:clamp(14px,3vw,42px);display:grid;gap:24px}.mast{display:flex;gap:18px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px}.identity{display:flex;align-items:center;gap:10px;font-weight:750}.mark{background:#792344;color:var(--accent);display:grid;place-items:center;width:30px;height:30px;border-radius:8px}.mark svg{width:18px;height:18px}.study-tag,.eyebrow{font-size:11px;letter-spacing:.13em;text-transform:uppercase;font-weight:750;color:var(--accent)}.mast a{font-size:13px;text-underline-offset:4px}.intro h1{font-size:clamp(27px,4.6vw,46px);letter-spacing:-.05em;line-height:1;margin:8px 0 10px}.intro p,.notes p{color:var(--muted);margin:0}.intro p{max-width:65ch}.workspace{display:grid;grid-template-columns: minmax(0,1fr) minmax(224px,272px);gap:18px;align-items:start}.bench{min-width:0;border:1px solid var(--line);border-radius:16px;background:#201920;overflow:hidden}.labbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px 12px;padding:9px 12px;border-bottom:1px solid var(--line)}.labbar>div{display:flex;flex-wrap:wrap;gap:5px}.chip{background:transparent;border:1px solid transparent,border;border-radius:8px;border:1px solid transparent;min-height:40px;padding:4px 10px;font-size:13px;color:var(--muted)}.chip:hover{background:var(--surface);color:var(--text)}.chip[aria-pressed=true]{background:var(--raised);border-color:#65495a;color:var(--accent)}.demo{display:grid;place-items:start center;padding:clamp(4px,2vw,22px);background:radial-gradient(ellipse at 50% 30%,#35252e,#1d171e 72%)}
+.device{width:min(100%,408px);min-width:0;position:relative;isolation:isolate;background:#241d24;border:1px solid #654b5c;border-radius:26px;overflow:hidden;box-shadow:0 14px 32px #08050970}.device.full{width:min(100%,780px);background:#090709}.status{height:32px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#fff2ed}.appbar{display:flex;align-items:center;min-height:46px;border-bottom:1px solid #41303b;padding:0 8px;gap:1px;font-weight:650}.appbar strong{font-size:16px}.device.full .appbar,.device.full .status,.device.full .details{display:none}.homebar{height:24px;display:grid;place-items:center;background:#211a21}.homebar i{display:block;height:3px;width:82px;border-radius:4px;background:#e2d5df}.full .homebar{background:#090709;height:17px}.stage{position:relative;background:#0d0a0e;container-type:inline-size}.picture{width:100%;aspect-ratio:16/9;display:grid;place-items:center;position:relative;overflow:hidden}.picture>svg{width:100%;height:100%;max-height:100%;position:absolute;inset:0}.full .picture{aspect-ratio:2.05}.screen-tap{position:absolute;inset:0;width:100%;border:0;background:transparent;padding:0}.corner{display:flex;gap:4px;position:absolute;right:7px;top:7px;z-index:4}.full .corner{right:clamp(8px,2cqw,17px);top:clamp(8px,2cqw,17px)}
+.icon{border:0;background:transparent;padding:0;width:48px;height:48px;display:inline-grid;place-items:center;position:relative;flex:0 0 auto;border-radius:7px}.icon svg{width:20px;height:20px}.icon:hover,.icon[aria-expanded=true],.icon[aria-pressed=true]{background:#fff2ed20}.icon[aria-pressed=true]{color:var(--accent)}.icon.round::before{content:'';position:absolute;inset:4px;background:#0b080de0;border:1px solid #ffffff24;border-radius:50%}.icon.round svg{position:relative}.icon.round:hover::before,.icon.round[aria-expanded=true]::before{background:#49303f}.full .corner .icon{background:none}.dock{position:relative;background:linear-gradient(#1b141a,#100d11);color:white;padding:0 4px 3px}.full .dock{position:absolute;bottom:0;inset-inline:0;background:linear-gradient(transparent,#09060bef 50%,#09060b);padding:4px clamp(4px,2cqw,18px) 5px}.transport{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}.primary,.actions{display:flex;align-items:center;min-width:0}.primary{flex:0 0 auto}.actions{justify-content:flex-end;margin-inline-start:auto}.time{font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums;margin:0 8px 0 4px}.seek{display:block;width:calc(100% - 24px);margin:0 12px;height:20px;appearance:none;background:transparent;cursor:pointer;--played:0%}.seek::-webkit-slider-runnable-track{height:4px;border-radius:5px;background:linear-gradient(to right,var(--accent) 0 var(--played),#82707e var(--played) 100%)}.seek::-webkit-slider-thumb{appearance:none;margin-top:-4px;width:12px;height:12px;background:var(--accent);border-radius:50%;box-shadow:0 0 0 3px #ffbe9929}.seek::-moz-range-track{height:4px;background:#82707e}.seek::-moz-range-progress{background:var(--accent)}.seek::-moz-range-thumb{width:12px;height:12px;background:var(--accent);border:0}.device:not(.full) .transport{flex-wrap:wrap}.device:not(.full) .primary{width:100%;background:#ffffff04}.device:not(.full) .actions{width:100%}.device:not(.full) .dock{padding-inline:0}
+/* Eight 48 × 48 targets fit at 384 logical pixels. Wrap rather than shrink or hide an action. */
+@container (width < 384px){.dock .actions{display:grid;grid-template-columns:repeat(4,48px);justify-content:end}}
+@container (width < 598px){.full .transport{flex-wrap:wrap}.full .actions{width:100%}}
+@container (width < 402px){.full .dock .actions{display:grid;grid-template-columns:repeat(4,48px);justify-content:end}}
+.center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:12px}.center .icon.play{width:56px;height:56px}.center .icon.play svg{width:24px;height:24px}.touch:not(.full) .dock .play{display:none}.touch:not(.full) .primary .time{order:-1;margin-left:12px}.touch:not(.full) .primary{justify-content:space-between}.controls-away .dock,.controls-away .center,.controls-away #stats{visibility:hidden}.device:has(.loading) .dock,.device:has(.loading) .center{display:none}.loading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;background:#120e15ed;border:1px solid var(--line);border-radius:16px;padding:8px 14px;pointer-events:none;white-space:nowrap}.stage:has(.loading[hidden]) .loading{display:none}.device:has(.loading[hidden]) .dock{display:block}.device:has(.loading[hidden]):not(.controls-away) .center:not([hidden]){display:flex}
+.details{padding:16px 17px 18px}.details h2{font-size:19px;line-height:1.2;margin:0 0 8px;letter-spacing:-.018em}.details p{font-size:13px;margin:0;color:var(--muted)}.details b{color:var(--accent);margin-right:7px}.browse{min-height:260px;display:grid;align-content:center;justify-items:center;text-align:center;gap:12px;padding:20px}.browse p{margin:0;color:var(--muted)}
+.floating{position:absolute;z-index:3;color:var(--text);border:1px solid #695062;background:#261d26;box-shadow:0 12px 26px #05030690;scrollbar-width:thin}.floating h3{font-size:17px;margin:0}.stats{top:56px;right:8px;width:min(326px,calc(100% - 16px));max-height:calc(100% - 84px);overflow:auto;border-radius:14px;padding:13px}.full .stats{top:62px}.touch .stats{top:auto;bottom:24px;right:0;left:0;margin-inline:auto;width:min(100%,414px);max-height:calc(100% - 85px);border-radius:19px 19px 0 0;padding:13px 16px}.touch .stats::before{content:'';display:block;background:#8a7283;border-radius:5px;width:30px;height:3px;margin:0 auto 8px}.stats-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.stats-head time{color:var(--accent);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}.sample{color:var(--muted);font-size:12px;margin:2px 0 9px}.steps,.branch{list-style:none;margin:0;padding:0}.step,summary{display:flex;align-items:center;gap:7px;min-height:30px;font-size:13px}.step time,summary time{margin-left:auto;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}.ok{color:var(--green)}.pending{color:var(--accent)}.later{color:var(--muted)}summary{cursor:pointer;min-height:38px}summary::-webkit-details-marker{display:none}summary::after{content:'▸';width:10px}details[open]>summary::after{content:'▾'}.branch{margin:0 0 4px 7px;padding:0 0 0 10px;border-left:1px solid var(--line);color:var(--muted)}.branch .step{font-size:12px}.button{min-height:40px;border:1px solid #72556a;background:var(--raised);border-radius:8px;padding:4px 10px}.button:hover{background:#473242}.stats .button{margin-top:7px;width:100%;font-size:13px}.option{right:6px;bottom:calc(100% - var(--dock-height,70px) + 5px);width:min(285px,calc(100% - 12px));max-height:calc(100% - 65px);overflow:auto;border-radius:12px;padding:10px}.full .option{bottom:calc(var(--dock-height,70px) + 12px)}.option h3{margin:0 4px 6px}.option p{padding:0 4px;margin:3px 0;color:var(--muted);font-size:13px}.option button{display:block;width:100%;text-align:left;min-height:42px;border:0;border-radius:6px;background:transparent;padding:6px 8px}.option button:hover{background:var(--raised)}.option button[aria-pressed=true]{color:var(--accent)}.option input{width:100%;accent-color:var(--accent)}.option .share{color:var(--muted);padding:7px;overflow-wrap:anywhere;background:#171118;border-radius:5px}
+.notes{display:grid;gap:14px}.notes section{padding:15px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.notes h2{font-size:17px;margin:3px 0 7px}.notes p{font-size:13px}.notes .current{border-color:#9d685d}.legend{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;margin-top:10px}.legend span{display:flex;align-items:center;gap:6px;min-height:29px;font-size:12px;color:var(--text)}.legend svg{width:16px;height:16px;color:var(--accent);flex:none}.hint{font-size:12px;color:var(--muted);text-align:center;margin:0;padding:0 6px 10px}.full .stage .screen-tap{z-index:0}
+@media(max-width:740px){.workspace{grid-template-columns:1fr}.notes{grid-template-columns:1fr 1fr}.notes section:last-child{grid-column:1/-1}}@media(max-width:385px){.notes{grid-template-columns:1fr}.labbar{padding-inline:4px}.chip{padding-inline:7px}.intro p{font-size:13px}}
+.icon.selected{color:var(--accent)}
+.option,.full .option{bottom:calc(var(--dock-height,70px) + 4px)}
+.touch:not(.full) .center{top:28.125cqw}
+@container (width < 402px){.full .picture{min-height:236px}}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+<defs><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5 20 12 7 19.5Z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4l7-7M4 12l7 7"/></symbol><symbol id="i-volume" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm12-1a6 6 0 0 1 0 8m2-11a10 10 0 0 1 0 14"/></symbol><symbol id="i-like" viewBox="0 0 24 24"><path d="M3 10h4v11H3Zm4 10h12l2-9a1 1 0 0 0-1-1h-5l1-5a2 2 0 0 0-4-.7L7 11"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4Z"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 21h16"/></symbol><symbol id="i-speed" viewBox="0 0 24 24"><path d="M5 19a9 9 0 1 1 14 0Zm7-4 4-5"/></symbol><symbol id="i-quality" viewBox="0 0 24 24"><path d="M3 4h18v13H3Zm4 9h10m-9 8h8"/></symbol><symbol id="i-cc" viewBox="0 0 24 24"><path d="M2 5h20v14H2Zm8 4H6v6h4m8-6h-4v6h4"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="m15 3 7 6-7 6v-4c-4 0-7 2-9 5 0-6 3-9 9-9Zm-7 2H3v16h16v-4"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M14 3h7v7m0-7-7 7M10 21H3v-7m0 7 7-7"/></symbol><symbol id="i-exit" viewBox="0 0 24 24"><path d="M21 10h-7V3m0 7 7-7M3 14h7v7m0-7-7 7"/></symbol><symbol id="i-rewind" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 3 8m-3-8V5m0 6h6"/><text x="12" y="16" text-anchor="middle" font-size="8" stroke="none" fill="currentColor">5</text></symbol><symbol id="i-forward" viewBox="0 0 24 24"><path d="M21 11a9 9 0 1 0-3 8m3-8V5m0 6h-6"/><text x="12" y="16" text-anchor="middle" font-size="8" stroke="none" fill="currentColor">15</text></symbol></defs>
+</svg>
+<main>
+<header class="mast"><div class="identity"><span class="mark" data-glyph="play"></span>Tuber <span class="study-tag">Android study</span></div><a href="./index.html" target="_blank" rel="noopener">Pop out ↗</a></header>
+<section class="intro"><span class="eyebrow">Native player concepts</span><h1>The Windows player, on a phone</h1><p>Same video, same eight actions. Compare the transport and loading panel in portrait and landscape fullscreen.</p></section>
+<div class="workspace">
+<div class="bench">
+<div class="labbar">
+<div role="group" aria-label="Player concept"><button class="chip" data-variant="dock" aria-pressed="true">A · Windows dock</button><button class="chip" data-variant="touch" aria-pressed="false">B · Touch overlay</button></div>
+<div role="group" aria-label="Preview state"><button class="chip" id="orient" aria-pressed="false">Portrait</button><button class="chip" id="load" aria-pressed="false">Simulate loading</button></div>
+</div>
+<div class="demo">
+<div class="device" id="device" aria-label="Simulated Android screen">
+<div class="status" aria-hidden="true"><span>11:21</span><span>●◔ ▰</span></div>
+<div class="appbar"><button class="icon" id="back" aria-label="Back to browsing" data-glyph="back"></button><strong id="bar-label">Now playing</strong></div>
+<div id="player">
+<div class="stage" id="stage">
+<div class="picture" aria-label="Illustrative Wizards at Heat game recap artwork">
+<svg viewBox="0 0 800 450" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Wizards at Heat game recap illustration">
+<defs><linearGradient id="away" x2=".9" y2="1"><stop stop-color="#163f70"/><stop offset="1" stop-color="#061832"/></linearGradient><linearGradient id="home" x2="1" y2="1"><stop stop-color="#af2c49"/><stop offset="1" stop-color="#441223"/></linearGradient><pattern id="lines" width="20" height="20" patternUnits="userSpaceOnUse" patternTransform="rotate(29)"><path d="M0 0v20" stroke="#fff" stroke-opacity=".095" stroke-width="2"/></pattern></defs>
+<path d="M0 0h800v450H0z" fill="url(#away)"/><path d="M414 0h386v450H319z" fill="url(#home)"/><path d="M0 0h800v450H0z" fill="url(#lines)"/>
+<g fill="none" stroke="#f9edd7" opacity=".24" stroke-width="2"><path d="M29 31h742v388H29zM400 31v388M29 146h151v158H29m742-158H620v158h151"/><circle cx="400" cy="225" r="137"/><path d="M29 72a153 153 0 0 1 0 306m742-306a153 153 0 0 0 0 306"/></g>
+<g transform="translate(161 230)"><circle r="80" fill="#0b2343" stroke="#dedee9" stroke-width="3"/><circle r="69" fill="none" stroke="#da4862" stroke-width="6" stroke-dasharray="70 13"/><path d="M0-53l12 33 35-1-28 22 11 35L0 14l-30 22 11-35-28-22 35 1Z" fill="#fff0e6"/><path d="M0 38v15m-17-6h34" stroke="#db4860" stroke-width="4"/></g>
+<g transform="translate(640 230)"><circle r="80" fill="#461222" stroke="#fbd4ab" stroke-width="3"/><circle r="69" fill="none" stroke="#fb8c56" stroke-width="6" stroke-dasharray="70 13"/><path d="M-43 20q-8-33 22-46-8 14 2 15 8 0 19-34 7 11 7 24 10-4 14-17 5 14 5 26 22 8 14 31-6 25-36 29-31 2-47-28Z" fill="#fb8c56"/><path d="M-29 18q25 23 56-9M2-13q17 16 8 54" fill="none" stroke="#461222" stroke-width="4"/></g>
+<g text-anchor="middle" font-family="Segoe UI,system-ui,sans-serif" fill="#fff4e9"><text x="400" y="120" font-size="14" font-weight="800" letter-spacing="6">BASKETBALL</text><text x="400" y="215" font-size="57" font-weight="900" letter-spacing="-1">GAME</text><text x="400" y="272" font-size="57" font-weight="900" letter-spacing="-1">RECAP</text><text x="400" y="327" font-size="13" font-weight="800" letter-spacing="3">WASHINGTON  /  MIAMI</text><text x="161" y="343" font-size="17" font-weight="800" letter-spacing="3">WAS</text><text x="640" y="343" font-size="17" font-weight="800" letter-spacing="3">MIA</text></g>
+</svg>
+<button class="screen-tap" id="surface" aria-label="Toggle player controls"></button>
+</div>
+<p id="loading" class="loading" hidden>Loading video…</p>
+<div class="center" id="center" hidden>
+<button class="icon round" aria-label="Back 5 seconds" data-skip="-5" data-glyph="rewind"></button><button class="icon round play" aria-label="Play" data-play data-glyph="play"></button><button class="icon round" aria-label="Forward 15 seconds" data-skip="15" data-glyph="forward"></button>
+</div>
+<div class="dock" id="dock">
+<input class="seek" type="range" min="0" max="1142" value="78" aria-label="Seek video">
+<div class="transport"><div class="primary"><button class="icon play" aria-label="Play" data-play data-glyph="play"></button><button class="icon" id="volume" aria-label="Volume" data-option="volume" data-glyph="volume" aria-expanded="false"></button><span class="time" id="clock">1:18 / 19:02</span></div><div class="actions" id="actions" aria-label="Video actions"></div></div>
+</div>
+<div class="corner"><button class="icon round" id="stats" data-glyph="menu" aria-label="Playback progress" aria-expanded="false" aria-controls="progress"></button><button class="icon round" id="close" data-glyph="x" aria-label="Close video"></button></div>
+<section class="floating option" id="option" aria-label="Player action" hidden></section>
+</div>
+<div class="details"><h2>Wizards at Heat | Full game highlights</h2><p><b>NBA</b> December 3, 2026</p></div>
+<section class="floating stats" id="progress" aria-label="Playback progress" hidden>
+<div class="stats-head"><h3>Playback progress</h3><time id="total"></time></div><p class="sample" id="progress-label"></p>
+<details id="discovery"><summary id="first-step"></summary><ul class="branch" id="branch"></ul></details>
+<ol class="steps" id="steps" start="2"></ol><button class="button" id="copy">Copy startup summary</button>
+</section>
+</div>
+<div class="browse" id="browse" hidden><strong>Home</strong><p>Video closed.</p><button class="button" id="reopen">Reopen sample video</button></div>
+<div class="homebar" aria-hidden="true"><i></i></div>
+</div>
+</div>
+<p class="hint">Interactive mockup · simulated video, timings and actions</p>
+</div>
+<aside class="notes" aria-label="Design notes">
+<section class="current" id="note-dock"><span class="eyebrow">A · Recommended</span><h2>Windows dock</h2><p>Play, volume and time stay on the left. There’s a right-aligned action row in portrait, and one shared row in landscape. Loading stats open beneath the hamburger.</p></section>
+<section id="note-touch"><span class="eyebrow">B · Android-first</span><h2>Touch overlay</h2><p>Keep the same bottom-right actions. Add center play and skip controls, and show the loading checklist in a bottom sheet.</p></section>
+<section><span class="eyebrow">Shared behavior</span><h2>Two ways out</h2><p><strong>⤢</strong> leaves fullscreen without interrupting playback. <strong>×</strong> closes the video and returns to browsing. The X stays visible in fullscreen even when other controls hide.</p><div class="legend" id="legend"></div></section>
+</aside>
+</div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+$('.mast a').href=location.href;
+const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const paint = (element, name) => { element.innerHTML = icon(name); };
+for (const element of document.querySelectorAll('[data-glyph]')) paint(element, element.dataset.glyph);
+const actions = [['like','Like video','Like'],['save','Save','Save'],['download','Download video','Download'],['speed','Playback speed','Speed'],['quality','Video quality','Quality'],['cc','Subtitles / CC','CC'],['share','Share video','Share'],['full','Fullscreen','Fullscreen']];
+for (const [id,label,short] of actions) {
+  const button=document.createElement('button'); button.className='icon'; button.id=id; button.setAttribute('aria-label',label); button.title=label; paint(button,id);
+  if(id==='like') button.setAttribute('aria-pressed','false');
+  else if(id!=='full'){button.dataset.option=id;button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','option');}
+  $('#actions').append(button);
+  $('#legend').insertAdjacentHTML('beforeend',`<span>${icon(id)}${short}</span>`);
+}
+const device=$('#device'), stats=$('#stats'), progress=$('#progress'), option=$('#option'), seek=$('.seek'), dock=$('#dock');
+const duration=Number(seek.max), initial=Number(seek.value);
+let full=false, closed=false, playing=false, loading=false, time=initial, speed=1, statsOpen=false, activeOption=null, hideTimer, startTime=0;
+const selections={quality:'Auto',cc:'Off',save:'Not saved',volume:75};
+const times=[.82,.28,.14,.91,.22], labels=['Find video streams','Prepare stream data','Set up the player','Load initial audio & video','Start playback'];
+const sum = n => times.slice(0,n).reduce((a,b)=>a+b,0);
+const secs = s => `${s.toFixed(2)} s`;
+const stamp=s=>`${Math.floor(s/60)}:${String(Math.floor(s)%60).padStart(2,'0')}`;
+function reveal(){
+  clearTimeout(hideTimer);device.classList.remove('controls-away');
+  if(full&&playing&&!statsOpen&&!activeOption&&!loading) hideTimer=setTimeout(()=>{
+    if(!device.matches(':focus-within')||document.activeElement.matches('.screen-tap,#close')) device.classList.add('controls-away');
+  },3200);
+}
+function setFull(value, moveFocus=false){
+  full=value;closeOption(false);setStats(false,false);device.classList.toggle('full',full);$('#orient').textContent=full?'Landscape fullscreen':'Portrait';$('#orient').setAttribute('aria-pressed',full);
+  const button=$('#full'), label=full?'Exit fullscreen':'Fullscreen';button.setAttribute('aria-label',label);button.title=label;paint(button,full?'exit':'full');
+  if(moveFocus) button.focus();
+  reveal();
+}
+function setVariant(value){
+  device.classList.toggle('touch',value==='touch');$('#center').hidden=value!=='touch';
+  for(const tab of document.querySelectorAll('[data-variant]')) tab.setAttribute('aria-pressed',tab.dataset.variant===value);
+  $('#note-dock').classList.toggle('current',value==='dock');$('#note-touch').classList.toggle('current',value==='touch');reveal();
+}
+function setStats(value, focus=true){
+  if(value){closeOption(false);renderStats();}
+  statsOpen=value;progress.hidden=!value;stats.setAttribute('aria-expanded',value);if(focus) stats.focus();reveal();
+}
+function renderStats(){
+  const elapsed=loading?(performance.now()-startTime)/1000:sum(5);
+  const state=i=>elapsed>=sum(i+1)?'ok':elapsed>=sum(i)?'pending':'later';
+  const symbol={ok:'✓',pending:'◔',later:'○'}, spoken={ok:'Complete',pending:'In progress',later:'Waiting'};
+  const indicator=s=>`<span class="${s}" aria-label="${spoken[s]}">${symbol[s]}</span>`;
+  const item=(label,s,t)=>`${indicator(s)}<span>${label}</span><time>${t}</time>`;
+  const row=i=>item(labels[i],state(i),state(i)==='ok'?secs(times[i]):state(i)==='pending'?secs(elapsed-sum(i)):'—');
+  $('#total').textContent=secs(elapsed);
+  $('#progress-label').textContent=loading?'Starting video · sample timings':'Playback started · sample timings';
+  $('#first-step').innerHTML=row(0);
+  $('#steps').innerHTML=labels.slice(1).map((_,i)=>`<li class="step">${row(i+1)}</li>`).join('');
+  const branch=[['Get stream list from YouTube',.21],['Check that streams are reachable',.53],['Confirm compatible audio and video',.08]];
+  let end=0;
+  $('#branch').innerHTML=branch.map(([label,t],i)=>{const begin=end;end+=t;const s=elapsed>=end?'ok':elapsed>=begin?'pending':'later';if(i===1&&s==='ok')label+=' (12/12)';return `<li class="step">${item(label,s,s==='ok'?secs(t):s==='pending'?secs(elapsed-begin):'—')}</li>`;}).join('');
+  $('#copy').disabled=loading;
+}
+let lastPlayPaint;
+function renderClock(){
+  const position=Math.floor(time);
+  seek.value=position;seek.style.setProperty('--played',`${100*position/duration}%`);seek.setAttribute('aria-valuetext',`${stamp(position)} of ${stamp(duration)}`);
+  $('#clock').textContent=`${stamp(position)} / ${stamp(duration)}`;
+  if(lastPlayPaint!==playing){const label=playing?'Pause':'Play';for(const button of document.querySelectorAll('[data-play]')){paint(button,playing?'pause':'play');button.setAttribute('aria-label',label);button.title=label;}lastPlayPaint=playing;}
+}
+function startLoad(){
+  closeOption(false);$('#discovery').open=false;playing=false;loading=true;time=0;startTime=performance.now();$('#loading').hidden=false;$('#load').setAttribute('aria-pressed','true');setStats(true,false);renderClock();
+}
+function setClosed(value){
+  closed=value;playing=false;loading=false;$('#loading').hidden=true;$('#load').setAttribute('aria-pressed','false');setFull(false);$('#player').hidden=value;$('#back').hidden=value;$('#bar-label').textContent=value?'Tuber':'Now playing';$('#browse').hidden=!value;$('#orient').disabled=value;$('#load').disabled=value;
+  if(value) $('#reopen').focus();else {time=initial;renderClock();$('#stats').focus();}
+}
+function closeOption(focus=true){
+  const opener=activeOption;activeOption=null;option.hidden=true;if(opener){opener.setAttribute('aria-expanded','false');if(focus)opener.focus();}reveal();
+}
+function openOption(button){
+  if(activeOption===button){closeOption();return;}
+  setStats(false,false);closeOption(false);activeOption=button;button.setAttribute('aria-expanded','true');option.hidden=false;
+  const key=button.dataset.option,title=button.getAttribute('aria-label');option.innerHTML=`<h3>${title}</h3>`;
+  const values={speed:['0.5×','1×','1.25×','1.5×','2×'],quality:['Auto','1080p','720p','480p'],cc:['Off','English'],save:['Not saved','Watch later'],download:['Video + audio · MP4','Audio only · M4A']};
+  if(values[key]) for(const value of values[key]){
+    const item=document.createElement('button');const selected=(key==='speed'?`${speed}×`:selections[key])===value;
+    item.textContent=`${selected?'✓  ':''}${value}`;
+    if(key!=='download')item.setAttribute('aria-pressed',selected);
+    item.onclick=()=>{if(key==='speed') speed=parseFloat(value);else if(key==='download'){item.textContent='Sample only · no file downloaded';item.disabled=true;return;}else selections[key]=value;
+      if(key==='cc'||key==='save')button.classList.toggle('selected',value!=='Off'&&value!=='Not saved');closeOption();};
+    option.append(item);
+  }
+  if(key==='volume'){
+    const range=document.createElement('input');range.type='range';range.max=100;range.value=selections.volume;range.setAttribute('aria-label','Volume level');range.oninput=()=>{selections.volume=Number(range.value);};option.append(range);
+  }
+  if(key==='share')option.insertAdjacentHTML('beforeend','<p>Share link preview · no link is sent.</p><div class="share">tuber.example/watch/sample</div>');
+  option.style.setProperty('--dock-height',`${dock.offsetHeight}px`);
+  option.querySelector('button,input')?.focus();reveal();
+}
+$('#orient').onclick=()=>setFull(!full);
+$('#full').onclick=()=>setFull(!full,true);
+$('#load').onclick=startLoad;
+$('#close').onclick=$('#back').onclick=()=>setClosed(true);
+$('#reopen').onclick=()=>setClosed(false);
+$('#like').onclick=e=>e.currentTarget.setAttribute('aria-pressed',e.currentTarget.getAttribute('aria-pressed')!=='true');
+for(const tab of document.querySelectorAll('[data-variant]'))tab.onclick=()=>setVariant(tab.dataset.variant);
+for(const button of document.querySelectorAll('[data-option]'))button.onclick=()=>openOption(button);
+for(const button of document.querySelectorAll('[data-play]'))button.onclick=()=>{playing=!playing;renderClock();reveal();if(playing&&full)$('#surface').focus();};
+for(const button of document.querySelectorAll('[data-skip]'))button.onclick=()=>{time=Math.min(duration,Math.max(0,time+Number(button.dataset.skip)));renderClock();reveal();};
+seek.oninput=()=>{time=Number(seek.value);renderClock();reveal();};
+stats.onclick=()=>setStats(!statsOpen);
+$('#surface').onclick=()=>{
+  if(statsOpen||activeOption){if(statsOpen)setStats(false);else closeOption();return;}
+  if(full&&!device.classList.contains('controls-away')){clearTimeout(hideTimer);device.classList.add('controls-away');}
+  else reveal();
+};
+$('#copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(`Tuber — Sample playback progress\nStartup: ${secs(sum(5))}\n${labels.map((label,i)=>`${label}: ${secs(times[i])}`).join('\n')}`);$('#copy').textContent='✓ Copied';}
+  catch{$('#copy').textContent='Copy unavailable in this preview';}
+  setTimeout(()=>$('#copy').textContent='Copy startup summary',1100);
+};
+document.addEventListener('pointerdown',e=>{
+  if(statsOpen&&!progress.contains(e.target)&&!stats.contains(e.target)&&!e.target.closest('[data-variant]'))setStats(false,false);
+  if(activeOption&&!option.contains(e.target)&&!e.target.closest('[data-option]'))closeOption(false);
+});
+device.addEventListener('focusin',e=>{if(!e.target.matches('#surface,.homebar'))reveal();});
+device.addEventListener('pointermove',e=>{if(full&&e.pointerType==='mouse'&&e.movementX+e.movementY!==0&&device.classList.contains('controls-away'))reveal();});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape'||closed)return;if(activeOption)closeOption();else if(statsOpen)setStats(false);else if(full)setFull(false,true);else return;e.preventDefault();});
+let last=performance.now();
+setInterval(()=>{
+  const now=performance.now();if(loading){if((now-startTime)/1000>=sum(5)){loading=false;$('#loading').hidden=true;$('#load').setAttribute('aria-pressed','false');playing=true;reveal();}if(statsOpen)renderStats();}
+  else if(playing){time=Math.min(duration,time+(now-last)/1000*speed);if(time>=duration){playing=false;reveal();}}
+  last=now;renderClock();
+},100);
+const params=new URLSearchParams(location.search);
+if(params.get('layout')==='touch')setVariant('touch');
+if(params.get('mode')==='landscape')setFull(true);
+if(params.get('stats')==='open')setStats(true,false);
+renderClock();
+</script>
+</body>
+</html>

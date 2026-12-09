@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Tuber · Home search</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 'Segoe UI',system-ui,sans-serif;background:#151a14;color:#f2f1e4;--muted:#c5cbba;--accent:#c8df9f;--line:#465342;--base:#22291f;--surface:#2b3528;--selected:#3b4c33}
+*{box-sizing:border-box}body,h1,h2,p{margin:0}button,input{font:inherit;color:inherit}button{border:0;background:none;padding:0;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:disabled{cursor:default}svg{width:22px;height:22px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none;vertical-align:middle}[hidden]{display:none!important}
+.board{max-width:960px;margin:auto;padding:36px 24px;min-height:100svh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);align-items:center;gap:clamp(28px,7vw,90px)}
+.intro{align-self:center}.eyebrow,.kicker{color:var(--accent);font-size:11px;letter-spacing:.16em;text-transform:uppercase;font-weight:700}.eyebrow{display:flex;align-items:center;gap:10px}.eyebrow img{width:30px;height:30px;border-radius:8px;object-fit:cover}.intro h1{margin:16px 0 12px;font-size:clamp(38px,5.5vw,67px);line-height:1;letter-spacing:-.065em;font-weight:650}.lede{color:var(--muted);max-width:33ch;font-size:16px}.samples{margin-top:30px;border-top:1px solid var(--line);padding-top:16px}.stages{display:grid;gap:4px;margin:10px 0 0}.stage{display:flex;align-items:center;gap:12px;text-align:left;min-height:52px;padding:6px 10px;border:1px solid transparent;border-radius:10px}.stage:hover{background:#ffffff09}.stage[aria-pressed=true]{border-color:var(--line);background:var(--surface)}.stage .num{color:var(--accent);font-size:11px;font-variant-numeric:tabular-nums}.stage b,.stage small{display:block}.stage small,.disclaimer{color:var(--muted);font-size:12px}.disclaimer{margin-top:20px}
+.phone{min-width:0;width:100%;max-width:400px;justify-self:center;height:clamp(620px,calc(100svh - 72px),790px);border:1px solid #545f50;border-radius:34px;overflow:hidden;background:var(--base);box-shadow:0 20px 52px #0006;display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto auto;font:14px/1.35 Roboto,'Segoe UI',sans-serif;position:relative}.system{height:30px;display:flex;justify-content:space-between;align-items:center;padding:0 21px;font-size:12px;font-weight:600}.system svg{width:48px;height:13px;stroke-width:1.5}.appbar{display:flex;align-items:center;justify-content:space-between;height:57px;padding:0 16px}.brand{font-size:23px;font-weight:650;letter-spacing:-.035em}.square{display:grid;place-items:center;min-width:48px;min-height:48px;border-radius:12px}.square:not(:disabled):hover{background:#ffffff12}.gear{background:var(--surface)}
+.searchslot{padding:3px 16px 12px}.query{display:flex;align-items:center;min-width:0;min-height:50px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.query:focus-within{border-color:var(--accent)}.query input{flex:1;width:0;min-height:48px;border:0;background:none;padding:0 2px;font-size:15px}.query input:focus{outline:0}.query input::placeholder{color:var(--muted);opacity:1}.query .leading{color:var(--muted)}.query .submit{color:var(--accent)}
+.viewport{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}.shelf h2,.view-title{font-size:20px;letter-spacing:-.02em;line-height:1.25}.shelf h2{padding:4px 16px 9px}.shelf{margin-bottom:19px}.rail{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;padding:0 16px 4px}.thumb{display:block;position:relative;overflow:hidden;border-radius:10px;background:#161d15;aspect-ratio:16/9}.thumb img{display:block;width:100%;height:100%;object-fit:cover}.duration{position:absolute;bottom:5px;right:5px;background:#0c100de8;color:#fff;border-radius:4px;padding:2px 4px;font-size:11px;font-weight:600}.card{min-width:0;text-align:left;border-radius:10px}.card:hover{background:#ffffff0a}.shelf .card{flex:0 0 min(234px,72%)}.card strong,.meta{display:block;overflow-wrap:anywhere}.shelf strong{margin-top:7px}.meta{color:var(--muted);font-size:12px;margin-top:4px}.viewhead{padding:4px 16px 13px}.viewhead .meta{font-size:13px}.suggestions{margin:0 16px;border-top:1px solid var(--line)}.suggestions button{display:flex;align-items:center;gap:12px;width:100%;padding:0 8px;min-height:50px;text-align:left;border-bottom:1px solid var(--line)}.suggestions button:hover{background:var(--surface)}.suggestions svg{color:var(--muted);width:18px}.suggestions .tail{margin-left:auto}.results{display:grid;gap:5px;margin:0 12px}.result{display:grid;grid-template-columns:minmax(96px,41%) minmax(0,1fr);align-items:start;gap:11px;padding:6px 4px}.result strong{font-size:14px;line-height:1.32}.empty{margin:0 16px;padding:15px;border:1px dashed var(--line);border-radius:12px}.empty button{min-height:46px;color:var(--accent);font-weight:600}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--surface);padding:5px 0;border-top:1px solid var(--line)}.tab{min-height:47px;display:grid;place-items:center;align-content:center;gap:3px;font-size:11px;color:var(--muted)}.tab[aria-current=page]{color:inherit}.tab .glyph{display:grid;place-items:center;width:46px;height:27px;border-radius:16px}.tab[aria-current=page] .glyph{background:var(--selected);color:var(--accent)}.tab svg{width:20px;height:20px}.gesture{background:var(--surface);height:18px;display:grid;place-items:center}.gesture span{width:105px;height:4px;border-radius:4px;background:#dce1d3}
+.player{background:var(--base);color:inherit;border:1px solid var(--line);border-radius:20px;padding:14px;width:min(366px,calc(100% - 24px));margin:auto}.player::backdrop{background:#0b100dcc}.player header{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}.player h2{font-size:19px;margin:10px 0 4px}.player .thumb{margin-bottom:5px}
+@media(max-width:695px){.board{grid-template-columns:minmax(0,1fr);max-width:444px;padding:18px 12px;gap:18px}.intro h1{margin:8px 0;font-size:39px}.lede{font-size:14px}.samples{margin-top:13px;padding-top:8px}.stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin-top:4px}.stage{min-height:43px;padding:5px;gap:5px;font-size:12px}.stage small{display:none}.disclaimer{margin-top:8px}.phone{border-radius:25px;height:clamp(585px,83svh,730px)}}
+#result-heading{overflow-wrap:anywhere}#result-heading:focus{outline:none}
+</style>
+</head>
+<body>
+<main class="board">
+  <header class="intro">
+    <div class="eyebrow"><img id="mark" alt=""> Tuber · Android concept</div>
+    <h1>Search from Home</h1>
+    <p class="lede">Find a video on YouTube without leaving Home. Close search to pick up where you left off in your recommendations.</p>
+    <div class="samples"><p class="kicker" id="steps">Preview a state</p><div class="stages" role="group" aria-labelledby="steps">
+      <button class="stage" data-stage="browse" aria-pressed="true"><span class="num">01</span><span><b>Browse</b><small>Search above the shelves</small></span></button>
+      <button class="stage" data-stage="compose" aria-pressed="false"><span class="num">02</span><span><b>Enter a query</b><small>Try “Final Fantasy” or “NBA”</small></span></button>
+      <button class="stage" data-stage="results" aria-pressed="false"><span class="num">03</span><span><b>Results</b><small>Open a video, then return to the list</small></span></button>
+    </div></div>
+    <p class="disclaimer">Interactive mockup · Sample videos only · No YouTube requests</p>
+  </header>
+  <section class="phone" aria-label="Tuber Home phone preview">
+    <div class="system" aria-hidden="true">9:41 <svg viewBox="0 0 50 14"><path d="M1 11l9-8v8z" fill="currentColor"/><path d="M15 5q5-4 10 0m-8 2q3-2 6 0m-4 2h2"/><rect x="31" y="3" width="15" height="8" rx="2"/><path d="M48 5v4m-14-3h9v2h-9z"/></svg></div>
+    <header class="appbar"><span class="brand">Tuber</span><button type="button" class="square gear" data-icon="gear" aria-label="Settings (not in this mockup)" disabled></button></header>
+    <div class="searchslot">
+      <form class="query" role="search" aria-label="Search YouTube" autocomplete="off">
+        <button type="button" class="square leading" id="open" data-icon="search" aria-label="Open search"></button>
+        <button type="button" class="square leading" id="back" data-icon="back" aria-label="Back to Home feed" hidden></button>
+        <input id="query" type="text" inputmode="search" enterkeyhint="search" placeholder="Search YouTube" aria-label="Search YouTube videos" maxlength="120">
+        <button type="button" class="square" data-icon="close" id="clear" aria-label="Clear query" hidden></button>
+        <button class="square submit" data-icon="arrow" id="submit" aria-label="Submit search" hidden></button>
+      </form>
+    </div>
+    <div class="viewport" id="viewport">
+      <div id="browse"></div>
+      <section id="compose" hidden><div class="viewhead"><h2 class="view-title">Search YouTube</h2><p class="meta">Try a sample search</p></div><div class="suggestions" id="suggestions"></div></section>
+      <section id="results" hidden><div class="viewhead" role="status"><h2 class="view-title" id="result-heading" tabindex="-1"></h2><p class="meta" id="result-count"></p></div><div class="results" id="list"></div><div class="empty" id="empty" hidden><p>Try another title or channel.</p><button type="button" id="change">Edit search</button></div></section>
+    </div>
+    <nav class="tabs" aria-label="Tuber destinations">
+      <button class="tab" aria-current="page" id="home"><span class="glyph" data-icon="home"></span>Home</button>
+      <button class="tab" aria-label="Subscriptions (not in this mockup)" disabled><span class="glyph" data-icon="subs"></span>Subscriptions</button>
+      <button class="tab" aria-label="History (not in this mockup)" disabled><span class="glyph" data-icon="history"></span>History</button>
+    </nav>
+    <div class="gesture" aria-hidden="true"><span></span></div>
+  </section>
+</main>
+<dialog class="player" id="player" aria-labelledby="player-title"><header><b>Now playing</b><button type="button" class="square" data-icon="close" id="close-player" aria-label="Close video" autofocus></button></header><div id="player-art"></div><h2 id="player-title"></h2><p class="meta" id="player-channel"></p><p class="meta">Preview only · Playback is simulated</p></dialog>
+<script>
+const fixture = /* FIXTURE */ null;
+const paths = {search:'M20 20l-4.5-4.5 M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0',back:'m12 5-7 7 7 7 M5 12h15',arrow:'M4 12h15m-7-7 7 7-7 7',close:'m6 6 12 12M18 6 6 18',home:'M3 10 12 3 21 10V21h-6v-6H9v6H3z',subs:'M6 6h12M9 3h6M3 9h18v12H3z M10 12l5 3-5 3z',history:'M3 12a9 9 0 1 1 5 8M3 5v7h7m2-5v5l3 2',gear:'m10 2-.5 2.4-2 .9-2.3-.9-2 3.5 1.8 1.6-.2 2.2L3 13.3l2 3.5 2.3-.8 2 1 .5 2.5h4l.5-2.5 2-1 2.3.8 2-3.5-1.8-1.6.1-2.2 1.7-1.6-2-3.5-2.3.9-2-.9-.5-2.4z M15 11a3 3 0 1 1-6 0 3 3 0 0 1 6 0'};
+const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+const $ = id => document.getElementById(id);
+const input = $('query'), viewport = $('viewport'), player = $('player');
+const modes = ['browse','compose','results'];
+const stages = [...document.querySelectorAll('[data-stage]')];
+let mode = 'browse', browseOffset = 0, playerTrigger;
+for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = icon(node.dataset.icon);
+$('mark').src = fixture.mark;
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+function art(video) {
+  const frame = element('span','thumb'), image = element('img');
+  image.src = video.image;
+  image.alt = '';
+  frame.append(image,element('span','duration',video.duration));
+  return frame;
+}
+function card(video, result) {
+  const button = element('button',result ? 'card result' : 'card');
+  const text = element('span');
+  text.append(element('strong','',video.title),element('span','meta',[video.channel,video.age].filter(Boolean).join(' · ')));
+  button.append(art(video),text);
+  button.addEventListener('click',() => {
+    playerTrigger = button;
+    $('player-art').replaceChildren(art(video));
+    $('player-title').textContent = video.title;
+    $('player-channel').textContent = video.channel;
+    player.showModal();
+  });
+  return button;
+}
+for (const group of fixture.shelves) {
+  const shelf = element('section','shelf'), rail = element('div','rail');
+  rail.append(...group.ids.map(id => card(fixture.videos[id],false)));
+  shelf.append(element('h2','',group.title),rail);
+  $('browse').append(shelf);
+}
+for (const query of ['Final Fantasy','NBA','One pot meals']) {
+  const button = element('button');
+  button.innerHTML = `${icon('search')}<span>${query}</span><span class="tail">${icon('arrow')}</span>`;
+  button.addEventListener('click',() => search(query));
+  $('suggestions').append(button);
+}
+function actions() {
+  $('clear').hidden = mode === 'browse' || !input.value;
+  $('submit').hidden = mode === 'browse' || !input.value.trim();
+}
+function show(next) {
+  if (mode === 'browse' && next !== 'browse') browseOffset = viewport.scrollTop;
+  const previous = mode;
+  mode = next;
+  for (const name of modes) $(name).hidden = mode !== name;
+  for (const stage of stages) stage.setAttribute('aria-pressed',String(stage.dataset.stage === mode));
+  $('open').hidden = mode !== 'browse';
+  $('back').hidden = mode === 'browse';
+  actions();
+  if (previous !== next || next === 'results') viewport.scrollTop = mode === 'browse' ? browseOffset : 0;
+}
+function search(raw, focus = true) {
+  const query = raw.trim();
+  if (!query) return;
+  input.value = query;
+  const words = query.toLowerCase().split(/\s+/);
+  const matches = Object.values(fixture.videos).filter(video => words.every(word => `${video.title} ${video.channel}`.toLowerCase().includes(word)));
+  $('result-heading').textContent = matches.length ? `Results for “${query}”` : `No results for “${query}”`;
+  $('result-count').textContent = `${matches.length} sample video${matches.length === 1 ? '' : 's'} · YouTube search`;
+  $('list').replaceChildren(...matches.map(video => card(video,true)));
+  $('empty').hidden = matches.length !== 0;
+  show('results');
+  if (focus) $('result-heading').focus({preventScroll:true});
+}
+function goHome(focus = true) {
+  if (mode === 'browse') return;
+  input.value = '';
+  show('browse');
+  if (focus) $('open').focus({preventScroll:true});
+}
+function compose() { show('compose'); input.focus({preventScroll:true}); }
+input.addEventListener('focus',() => { if (mode === 'browse') show('compose'); });
+input.addEventListener('input',() => show('compose'));
+input.form.addEventListener('submit',event => { event.preventDefault(); search(input.value); });
+$('open').addEventListener('click',compose);
+$('back').addEventListener('click',() => goHome());
+$('home').addEventListener('click',() => goHome());
+$('clear').addEventListener('click',() => { input.value = ''; compose(); });
+$('change').addEventListener('click',() => { compose(); input.select(); });
+$('close-player').addEventListener('click',() => player.close());
+player.addEventListener('close',() => playerTrigger.focus({preventScroll:true}));
+document.querySelector('.phone').addEventListener('keydown',event => {
+  if (event.key === 'Escape' && !player.open && mode !== 'browse') { event.preventDefault(); goHome(); }
+});
+for (const stage of stages) stage.addEventListener('click',() => {
+  if (stage.dataset.stage === 'browse') goHome(false);
+  else if (stage.dataset.stage === 'compose') { input.value = ''; compose(); }
+  else search('Final Fantasy',false);
+});
+</script>
+</body>
+</html>

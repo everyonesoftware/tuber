@@ -27,6 +27,11 @@
     <string name="player_quality_choice">%1$dp</string>
     <string name="player_quality_auto">Auto</string>
     <string name="player_captions_off">Off</string>
+    <string name="player_captions_on">On</string>
+    <string name="player_captions_loading">Loading captions…</string>
+    <string name="player_captions_error">Could not load captions. Try the track again.</string>
+    <string name="player_captions_unavailable">Captions unavailable</string>
+    <string name="player_captions_automatic">%1$s (auto-generated)</string>
     <string name="player_caption_track">Subtitle track %1$d</string>
     <string name="player_no_quality">This video does not have a selectable video quality.</string>
     <string name="player_no_captions">There are no subtitle tracks available in this playback source.</string>

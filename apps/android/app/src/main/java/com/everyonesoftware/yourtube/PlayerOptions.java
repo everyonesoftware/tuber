@@ -64,7 +64,7 @@ final class PlayerOptions {
     }
 
 
-    private record Choice(String label, boolean selected, Runnable select) {}
+    record Choice(String label, boolean selected, Runnable select) {}
     private record Track(Tracks.Group group, int index, int height, String caption) {}
 
     private static ArrayList<Choice> trackChoices(Context context, Player player, int type,
@@ -126,10 +126,17 @@ final class PlayerOptions {
             case CAPTIONS -> trackChoices(context, player, C.TRACK_TYPE_TEXT, R.string.player_captions_off, select);
             default -> throw new IllegalArgumentException("Not a playback choice");
         };
-        var flyout = new PlayerFlyout(anchor, palette, action.label, 248);
-        if (choices.isEmpty()) {
+        int message = choices.isEmpty()
+                ? action == PlayerOverlay.Action.CAPTIONS ? R.string.player_no_captions : R.string.player_no_quality : 0;
+        return choices(anchor, palette, action.label, choices, message);
+    }
+
+    static PlayerFlyout choices(View anchor, PhoneTheme.Palette palette, int title, Iterable<Choice> choices, int notice) {
+        Context context = anchor.getContext();
+        var flyout = new PlayerFlyout(anchor, palette, title, 248);
+        if (notice != 0) {
             var message = new TextView(context);
-            message.setText(action == PlayerOverlay.Action.CAPTIONS ? R.string.player_no_captions : R.string.player_no_quality);
+            message.setText(notice);
             message.setTextSize(14);
             message.setTextColor(palette.muted);
             int pad = PhoneTheme.dp(anchor, 4);

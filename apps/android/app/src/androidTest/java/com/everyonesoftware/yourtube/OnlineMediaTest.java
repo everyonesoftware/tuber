@@ -314,7 +314,11 @@ public final class OnlineMediaTest {
     }
 
     static MediaSource fixture(String id, PublicVideoSource.Attempt attempt) throws Exception {
-        return fixture(id, attempt, null);
+        return fixture(id, attempt, (IndexFixture) null);
+    }
+
+    static MediaSource fixture(String id, PublicVideoSource.Attempt attempt, String description) throws Exception {
+        return fixture(id, attempt, null, null, null, null, description);
     }
 
     private enum IndexFixture { ALIGNED, MISALIGNED, NOT_RANDOM_ACCESS }
@@ -333,6 +337,27 @@ public final class OnlineMediaTest {
 
     private static MediaSource fixture(String id, PublicVideoSource.Attempt attempt, IndexFixture indexes,
             AtomicInteger rewrittenIndexes) throws Exception {
+        return fixture(id, attempt, indexes, rewrittenIndexes, null, null);
+    }
+
+    static MediaSource captionFixture(String id, PublicVideoSource.Attempt attempt, okhttp3.Interceptor captions) throws Exception {
+        var tracks = new JSONArray();
+        for (String language : new String[]{"en", "fr"}) {
+            tracks.put(new JSONObject().put("languageCode", language).put("kind", language.equals("fr") ? "asr" : "")
+                    .put("name", new JSONObject().put("simpleText", language.equals("fr") ? "French" : "English"))
+                    .put("baseUrl", "https://www.youtube.com/api/timedtext?v=" + id + "&lang=" + language));
+        }
+        return fixture(id, attempt, IndexFixture.ALIGNED, null, new JSONObject().put("playerCaptionsTracklistRenderer",
+                new JSONObject().put("captionTracks", tracks)), captions);
+    }
+
+    private static MediaSource fixture(String id, PublicVideoSource.Attempt attempt, IndexFixture indexes,
+            AtomicInteger rewrittenIndexes, JSONObject captionMetadata, okhttp3.Interceptor captions) throws Exception {
+        return fixture(id, attempt, indexes, rewrittenIndexes, captionMetadata, captions, null);
+    }
+
+    private static MediaSource fixture(String id, PublicVideoSource.Attempt attempt, IndexFixture indexes,
+            AtomicInteger rewrittenIndexes, JSONObject captionMetadata, okhttp3.Interceptor captions, String description) throws Exception {
         var assets = InstrumentationRegistry.getInstrumentation().getContext().getAssets();
         byte[] video, audio;
         try (var stream = assets.open("video.mp4")) { video = androidx.media3.common.util.Util.toByteArray(stream); }
@@ -352,6 +377,7 @@ public final class OnlineMediaTest {
         var lowerProbes = new AtomicInteger();
         var http = new OkHttpClient.Builder().addInterceptor(chain -> {
             var request = chain.request();
+            if (captions != null && request.url().encodedPath().equals("/api/timedtext")) return captions.intercept(chain);
             assertEquals("fixture.googlevideo.com", request.url().host());
             assertNull(request.header("Range"));
             var bytes = switch (request.url().queryParameter("track")) {
@@ -379,6 +405,8 @@ public final class OnlineMediaTest {
             return response(request, 200, body).build();
         }).build();
         var reply = player(id, video.length, audio.length);
+        if (captionMetadata != null) reply.put("captions", captionMetadata);
+        if (description != null) reply.getJSONObject("videoDetails").put("shortDescription", description);
         if (indexes != null) addLowerResolution(reply.getJSONObject("streamingData").getJSONArray("adaptiveFormats"), lower.length);
         return PublicVideoSource.assemble(id, reply, attempt, http);
     }

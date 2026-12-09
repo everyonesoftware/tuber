@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YourTube · Copy code study</title>
+<style>
+:root{color-scheme:dark;--ink:#edf3ea;--quiet:#abb9ab;--sage:#c0e3b2;--sage-ink:#1a3118;--plate:#334d35;--edge:#303d32;--panel:#19201a;--shell:#111612;--board:#0c100e;--warn:#edca9d;font:15px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 44% -110px,#283a2a 0,transparent 40rem),var(--board)}
+main{max-width:1192px;margin:auto;padding:36px clamp(14px,4vw,42px) 28px} h1,h2,h3,p,figure{margin:0} button,select{font:inherit;color:inherit} button:not(:disabled),select{cursor:pointer} button:focus-visible,select:focus-visible{outline:2px solid var(--sage);outline-offset:3px}
+.kicker,.overline{font-size:11px;font-weight:750;letter-spacing:.15em;text-transform:uppercase;color:var(--sage)} h1{font-size:clamp(35px,5.7vw,62px);line-height:1.02;letter-spacing:-.06em;margin:8px 0 12px}.intro{color:var(--quiet);max-width:61ch;font-size:15px}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:9px 14px;border-block:1px solid var(--edge);margin:23px 0 22px;padding:10px 0}.preview-group{display:flex;flex-wrap:wrap;gap:5px}.controls button,.controls select{min-height:44px;padding:0 11px;border:1px solid var(--edge);border-radius:8px;background:#141b16;font-size:13px}.controls button[aria-pressed=true]{color:var(--sage);border-color:#7b9676;background:#263729}.outcome{display:flex;align-items:center;gap:8px;color:var(--quiet);font-size:12px;margin-left:auto}.controls strong{font-size:12px;font-weight:650}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.variant{min-width:0}.variant figcaption{min-height:62px;padding:0 3px 10px}.variant h2{display:flex;align-items:center;gap:8px;font-size:16px;line-height:1.25}.num{display:grid;place-items:center;width:22px;height:22px;border-radius:7px;background:#253429;color:var(--sage);font-size:11px}.recommended{font-size:10px;font-weight:650;color:var(--sage);margin-left:auto}.variant figcaption p{margin-top:4px;font-size:12px;color:var(--quiet)}
+.phone{background:var(--shell);border:1px solid #47564a;border-radius:26px;overflow:hidden;box-shadow:0 18px 42px #0005;display:flex;flex-direction:column;min-height:545px}.system{height:31px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;color:#d5e2d4;font-size:11px;font-weight:650}.system svg{width:35px;height:12px}.appbar{display:flex;align-items:center;gap:8px;padding:0 14px;height:43px;border-bottom:1px solid #283229;font-size:13px;font-weight:700}.logo{display:grid;place-items:center;width:23px;height:23px;background:var(--sage);border-radius:7px;color:#1a3118}.logo svg{width:15px;height:15px}.screen{padding:17px 14px 8px;display:flex;flex-direction:column;flex:1}.screen h3{margin:5px 0 7px;font-size:clamp(24px,2.6vw,29px);letter-spacing:-.04em;line-height:1.06}.instructions{font-size:13px;color:var(--quiet);min-height:62px;max-width:34ch}
+.code-card{border-radius:15px;border:1px solid #3c4b3d;background:var(--panel);height:137px;padding:11px 12px;position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0}.code-label{font-size:12px;color:#c3d0c1;font-weight:650}.code{font:700 clamp(18px,2.5vw,25px)/1.25 ui-monospace,Consolas,monospace;letter-spacing:.065em;color:var(--sage);white-space:nowrap;user-select:text}.inline .code-card{padding-right:62px;gap:7px}.inline .copy{position:absolute;right:8px;top:50%;translate:0 -50%}.labeled .code-card{align-items:center;justify-content:center;gap:5px}.labeled .copy{margin-top:0}.corner .code-card{justify-content:space-between}.corner .code-label{align-self:flex-start;padding:12px 0 0}.corner .code{align-self:center;margin:auto 0}.corner .copy{position:absolute;right:8px;top:5px}
+.copy{display:flex;align-items:center;justify-content:center;gap:4px;width:48px;height:48px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--sage);flex:none}.labeled .copy{width:auto;min-width:115px;padding-inline:8px;font-size:12px;font-weight:700}.copy:hover:not(:disabled){background:#263429}.copy:disabled{opacity:.45}.glyph{position:relative;isolation:isolate;display:grid;place-items:center;width:28px;height:28px}.glyph svg,.glyph::before{grid-area:1/1;pointer-events:none}.glyph svg{width:17px;height:17px;z-index:1}.glyph::before{content:"";width:24px;height:24px;border-radius:5px;background:var(--plate)}.glyph::before,.copy-glyph,.check-glyph{transition:opacity 780ms cubic-bezier(.25,.1,.3,1)}.glyph::before,.check-glyph,.copy[data-copied] .copy-glyph{opacity:0}.copy[data-copied] .glyph::before,.copy[data-copied] .check-glyph{opacity:1}.copy[data-copied] :is(.copy-glyph,.check-glyph),.copy[data-copied] .glyph::before,.copy[data-reset] :is(.copy-glyph,.check-glyph),.copy[data-reset] .glyph::before{transition:none}
+.notice{min-height:58px;display:flex;align-items:center;gap:9px;font-size:12px;color:var(--quiet);padding:4px 1px}.notice[data-tone=warn]{color:var(--warn)}.spinner{height:16px;width:16px;flex:none;border:2px solid #526653;border-top-color:var(--sage);border-radius:50%;animation:spin 900ms linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
+.primary,.cancel{width:100%;height:48px;border-radius:11px;font-weight:720;font-size:13px}.primary{color:var(--sage-ink);background:var(--sage);border:1px solid var(--sage)}.primary:disabled{background:#26352a;color:#bbcbb9;border-color:#334336}.cancel{background:transparent;border:0;color:#c3d0c1}.cancel:hover{background:#263429}.navline{height:4px;width:92px;border-radius:2px;background:#748475;margin:7px auto 11px}.notes{border-top:1px solid var(--edge);padding-top:15px;margin-top:23px;display:grid;grid-template-columns:1fr 1fr;gap:12px 22px;color:var(--quiet);font-size:13px}.notes strong{color:var(--ink)}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+dialog{max-width:min(360px,calc(100% - 32px));padding:22px;border:1px solid #4c624d;border-radius:19px;background:#19231b;color:var(--ink)}dialog::backdrop{background:#070c08bd}dialog h2{font-size:23px;margin:6px 0}dialog p:not(.overline){color:var(--quiet);font-size:14px}dialog .primary{margin-top:18px}
+@media(max-width:930px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){main{padding-top:22px}.board{grid-template-columns:minmax(0,1fr)}.variant{width:min(100%,380px);margin:0 auto}.variant figcaption{min-height:auto;margin-bottom:5px}.outcome{margin-left:0}.notes{grid-template-columns:1fr}.phone{min-height:525px}}
+@media(prefers-reduced-motion:reduce){.glyph::before,.copy-glyph,.check-glyph{transition:none}.spinner{animation:none}}
+</style>
+</head>
+<body><main>
+<header><p class="kicker">YourTube / Android design study</p><h1>Copy the code</h1><p class="intro">Three placements for Agent’s copy → checkmark feedback. The browser handoff leaves the page in place; manual approval only appears if the automatic check needs help.</p></header>
+<div class="controls"><strong>Preview state</strong><div class="preview-group" aria-label="Preview state"><button type="button" data-preview="ready" aria-pressed="true">Code ready</button><button type="button" data-preview="checking" aria-pressed="false">Checking</button><button type="button" data-preview="timeout" aria-pressed="false">Timed out</button><button type="button" data-preview="failed" aria-pressed="false">Failed</button><button type="button" data-preview="expired" aria-pressed="false">Expired</button></div><label class="outcome">Simulated browser return <select id="outcome"><option value="history">Success</option><option value="timeout">Timeout</option><option value="failed">Connection failure</option><option value="no-signal">No return signal</option></select></label></div>
+<section class="board" aria-label="Copy control variants"></section>
+<div class="notes"><p><strong>Copy feedback:</strong> after a successful copy, the checkmark and soft sage plate hold for 1 second, then crossfade back over 780 ms. The target stays put. No toast.</p><p><strong>Approval fallback:</strong> while opening the browser and while automatically checking, there’s no Check approval button. A timeout or recoverable failure reveals it in the same action slot. An expired code gets a separate Get a new code action.</p></div>
+<p class="intro" style="font-size:12px;margin-top:13px">Prototype only. The code is a sample; there’s no Google connection or real sign-in.</p>
+<p class="sr" id="announce" role="status"></p>
+<dialog aria-labelledby="handoff-title"><p class="overline">External browser · simulation</p><h2 id="handoff-title">Approve access</h2><p>In the real flow, you would paste the code and review consent in your browser. This demo never contacts Google.</p><button type="button" class="primary" data-browser="return" autofocus>Approve and return to YourTube</button><button type="button" class="cancel" data-browser="cancel">Return without approving</button></dialog>
+</main>
+<script>
+const SAMPLE='DEMO-4821';
+const options=[['inline','A','Inline icon','The code and its copy target share a row.'],['labeled','B','Labeled button','Keeps “Copy code” visible throughout.'],['corner','C','Header icon','Centers the code, with copy next to its label.']];
+const glyph=`<span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="copy-glyph"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></g><path class="check-glyph" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m5 12 4 4L19 6"/></svg></span>`;
+const phoneTop=`<div class="system" aria-hidden="true"><span>9:41</span><svg viewBox="0 0 35 12" fill="currentColor"><path d="M0 10L9 1v9zm10-7a9 9 0 0 1 10 0l-5 7z"/><rect x="23" y="2" width="9" height="8" rx="1"/><path d="M33 4h2v4h-2z"/></svg></div><div class="appbar"><span class="logo" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2.5" y="5" width="10" height="10" rx="2"/><path d="m12.5 8 5-3v10l-5-3"/></svg></span>YourTube</div>`;
+const board=document.querySelector('.board');
+const announce=document.querySelector('#announce');
+const dialog=document.querySelector('dialog');
+const outcome=document.querySelector('#outcome');
+board.innerHTML=options.map(([key,letter,title,hint])=>`<figure class="variant ${key}"><figcaption><h2><span class="num">${letter}</span>${title}${key==='inline'?'<span class="recommended">Recommended</span>':''}</h2><p>${hint}</p></figcaption><section class="phone" aria-label="${title} phone preview">${phoneTop}<div class="screen"><p class="overline" data-step>Step 1 of 2</p><h3 data-title>Connect YouTube</h3><p class="instructions" data-instructions>Copy this code and paste it in your browser. Approve access there, then return to YourTube.</p><div class="code-card"><span class="code-label">Your sign-in code</span><code class="code">${SAMPLE}</code><button type="button" class="copy" aria-label="Copy code" title="Copy code">${glyph}${key==='labeled'?'<span aria-hidden="true">Copy code</span>':''}</button></div><div class="notice"><span class="spinner" aria-hidden="true" hidden></span><span data-status></span></div><button type="button" class="primary" data-main>Open browser</button><button type="button" class="cancel" data-reset>Cancel</button></div><div class="navline" aria-hidden="true"></div></section></figure>`).join('');
+const views=[...board.querySelectorAll('.screen')];
+const copyState=new WeakMap();
+let state='ready', nextTimer, departure;
+const modes={ready:['','Open browser'],checking:['Checking browser approval…','Checking approval…'],timeout:['The automatic check timed out. Check the same code again.','Check approval'],failed:['Couldn’t check approval. Try the same code again.','Check approval'],expired:['This code has expired.','Get a new code'],history:['',''],canceled:['','Start again']};
+function show(next,{focus=null}={}) {
+ clearTimeout(nextTimer);state=next; const [message,action]=modes[next];
+ for (const button of document.querySelectorAll('[data-preview]')) button.setAttribute('aria-pressed',String(button.dataset.preview===next));
+ for (const view of views) {
+  const done=next==='history', canceled=next==='canceled';
+  view.querySelector('[data-step]').textContent=done?'Connected · Demo':'Step 1 of 2';
+  view.querySelector('[data-title]').textContent=done?'History':canceled?'Sign-in canceled':'Connect YouTube';
+  view.querySelector('[data-instructions]').textContent=done?'The demo’s single YouTube identity opens History directly. No real history is loaded.':canceled?'No account is connected in this demo.':'Copy this code and paste it in your browser. Approve access there, then return to YourTube.';
+  view.querySelector('.code-card').hidden=done||canceled;
+  const copy=view.querySelector('.copy');copy.disabled=done||canceled||next==='expired';
+  if(copy.disabled){clearTimeout(copyState.get(copy)?.timer);copyState.delete(copy);copy.removeAttribute('data-copied');}
+  view.querySelector('.notice').dataset.tone=['timeout','failed','expired'].includes(next)?'warn':'';
+  view.querySelector('.spinner').hidden=next!=='checking';
+  view.querySelector('[data-status]').textContent=message;
+  const primary=view.querySelector('[data-main]');primary.hidden=done;primary.disabled=next==='checking';primary.textContent=action;
+  view.querySelector('[data-reset]').textContent=done?'Reset demo':'Cancel';
+ }
+ announce.textContent=message||(next==='history'?'Demo approval confirmed. History opened.':'');
+ if(focus) (next==='history' ? focus.querySelector('[data-reset]') : focus.querySelector('[data-main]')).focus();
+}
+async function copyCode(button){
+ const current={};clearTimeout(copyState.get(button)?.timer);copyState.set(button,current);
+ button.removeAttribute('data-copied');
+ try {
+  await navigator.clipboard.writeText(SAMPLE);
+  if(copyState.get(button)!==current || button.disabled)return;
+  button.setAttribute('data-copied','');
+  announce.textContent='Code copied.';
+  current.timer=setTimeout(()=>{if(copyState.get(button)===current)button.removeAttribute('data-copied');},1000);
+ }catch{
+  if(copyState.get(button)!==current || button.disabled)return;
+  announce.textContent='Could not copy. Select the code and copy it manually.';
+ }
+}
+function finishAfterReturn() {
+ const result=outcome.value;
+ if(result==='no-signal'){
+  nextTimer=setTimeout(()=>show('timeout',{focus:departure}),1600);
+  return;
+ }
+ show('checking');
+ nextTimer=setTimeout(()=>show(result,{focus:departure}),1150);
+}
+board.addEventListener('click',event=>{
+ const button=event.target.closest('button');if(!button)return;
+ const view=button.closest('.screen');
+ if(button.classList.contains('copy')){copyCode(button);return;}
+ if(button.hasAttribute('data-reset')){show(state==='history'?'ready':'canceled');return;}
+ if(button.hasAttribute('data-main')){
+  if(state==='ready'){clearTimeout(nextTimer);departure=view;dialog.showModal();}
+  else if(state==='timeout'||state==='failed'){
+   show('checking');nextTimer=setTimeout(()=>show('history',{focus:view}),800);
+  }else if(state==='expired'||state==='canceled'){show('ready',{focus:view});}
+ }
+});
+for(const button of document.querySelectorAll('[data-preview]'))button.addEventListener('click',()=>show(button.dataset.preview));
+dialog.addEventListener('click',event=>{
+ const action=event.target.closest('[data-browser]')?.dataset.browser;if(!action)return;
+ dialog.close();if(action==='return')finishAfterReturn();
+});
+show('ready');
+</script>
+</body>
+</html>

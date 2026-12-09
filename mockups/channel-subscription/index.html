@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YourTube · Channel subscriptions mockup</title>
+<style>
+:root{color-scheme:dark;--base:#141916;--surface:#1c231e;--panel:#252e27;--line:#37453b;--ink:#f0f3ed;--muted:#b1bfb3;--sage:#c5ddb6;--active:#314337;--danger:#ffc5bb;font:14px/1.45 'Segoe UI',system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--ink)}[hidden]{display:none!important}h1,h2,h3,p{margin:0}button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--sage);outline-offset:3px}svg{display:block;flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.board{max-width:1180px;margin:auto;padding:22px clamp(10px,3vw,32px)}.board-head{display:flex;align-items:end;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;margin-bottom:15px}.eyebrow{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--sage)}h1{font-size:clamp(25px,4vw,34px);line-height:1.15;letter-spacing:-.035em;margin-top:4px}.tag{border:1px solid var(--line);border-radius:5px;padding:4px 8px;font-size:12px;color:var(--muted)}
+.app{background:var(--surface);border:1px solid var(--line);border-radius:10px;display:grid;grid-template-columns:174px minmax(0,1fr);grid-template-rows:auto minmax(550px,auto);overflow:hidden}.titlebar{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;min-height:43px;padding:0 15px;border-bottom:1px solid var(--line);background:#212922}.brand,.chrome{display:flex;align-items:center;gap:9px}.brand{font-size:13px;font-weight:640}.logo{display:grid;place-items:center;width:24px;height:18px;border-radius:5px;color:#162019;background:var(--sage)}.logo svg{width:15px;height:15px}.chrome{gap:21px;color:var(--muted)}
+nav{display:flex;flex-direction:column;gap:5px;border-right:1px solid var(--line);padding:12px 9px}.nav-button{display:flex;align-items:center;gap:9px;text-align:left;padding:9px;border-radius:6px;min-height:40px}.nav-button:hover,.filter:hover,.quiet:hover{background:var(--panel)}.nav-button[aria-current],.filter[aria-pressed=true]{background:var(--active);color:var(--sage);font-weight:650}.account{display:flex;align-items:center;gap:8px;margin-top:auto;padding:10px 4px 1px;font-size:12px;color:var(--muted)}.account-mark{background:#394a3f;border-radius:50%;width:26px;height:26px;display:grid;place-items:center;color:var(--ink);font-size:10px;font-weight:700}
+.workspace{min-width:0;padding:clamp(12px,2.2vw,24px)}.context{display:flex;align-items:center;gap:8px;min-height:28px;margin-bottom:10px;color:var(--muted);font-size:12px}.context button{padding:4px 6px;border-radius:4px;display:flex;gap:5px;align-items:center}.context svg{width:14px;height:14px}.heading{font-size:27px;font-weight:650;letter-spacing:-.035em;line-height:1.2}.banner,.thumb{isolation:isolate;position:relative;overflow:hidden;background:#314a46}.banner{height:clamp(89px,15vw,161px);border:1px solid #52665a;border-radius:8px}.scenery{position:absolute;inset:0;width:100%;height:100%;stroke:none}.banner .scenery{object-fit:cover}.identity{display:flex;align-items:center;gap:13px;padding:15px 0}.avatar{display:grid;place-items:center;flex:none;width:58px;height:58px;border:1px solid #7f9778;border-radius:50%;background:#324b3a;color:var(--sage)}.avatar svg{width:29px;height:29px}.channel-info{flex:1;min-width:0}.handle{color:var(--muted);font-size:13px;margin-top:4px}.action{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:0 13px;border:1px solid transparent;border-radius:6px;font-weight:650;white-space:nowrap;background:var(--sage);color:#1c2a1e}.action:hover{background:#d8ebcd}.action.subscribed,.action.secondary{color:var(--ink);background:#303b32;border-color:#4c5d4e}.action.subscribed:hover,.action.secondary:hover{background:#3b4b3e}.action.subscribed svg{color:var(--sage)}.action.danger{background:var(--danger);color:#381d19}.action.danger:hover{background:#ffdbd4}.section-head{font-size:17px;font-weight:650;letter-spacing:-.015em}.uploads{border-top:1px solid var(--line);padding-top:14px}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:10px}.thumb{aspect-ratio:16/8.4;border-radius:7px;border:1px solid #4b5b50}.duration{position:absolute;bottom:6px;right:6px;border-radius:3px;background:#101613e8;padding:1px 5px;font-size:11px;font-variant-numeric:tabular-nums}.card h3{font-size:14px;font-weight:650;margin:6px 0 2px}.video-channel,.meta{color:var(--muted);font-size:12px}.video-channel{padding:0;display:inline-block}.video-channel:hover{text-decoration:underline;color:var(--sage)}.page-head{padding:1px 0 15px;border-bottom:1px solid var(--line)}.sub-grid{display:grid;grid-template-columns:165px minmax(0,1fr);gap:15px;margin-top:14px}.rail{border-right:1px solid var(--line);padding-right:10px}.rail h3{font-size:12px;color:var(--muted);font-weight:650;margin:3px 0 9px}.filter{display:block;width:100%;text-align:left;padding:7px 8px;border-radius:5px;margin-bottom:3px;font-size:13px}.feed-head{display:flex;justify-content:space-between;align-items:center;gap:7px;flex-wrap:wrap}.view-channel{display:inline-flex;align-items:center;gap:4px;padding:5px 7px;border-radius:5px;color:var(--sage);border:1px solid var(--line);font-size:12px}.view-channel svg{width:14px;height:14px}
+.status{display:flex;align-items:center;gap:10px;padding:8px 9px 8px 12px;border:1px solid #526750;background:#2a3a2d;border-radius:6px;margin-top:14px;color:#e0efda}.status p{flex:1}.close{display:grid;place-items:center;border-radius:4px;width:30px;height:30px}.close:hover{background:#405642}.board-note{margin-top:9px;color:var(--muted);font-size:12px}
+dialog{width:min(436px,calc(100% - 24px));max-width:none;background:#272f29;color:var(--ink);border:1px solid #56645a;border-radius:10px;padding:0;box-shadow:0 18px 65px #0008}dialog::backdrop{background:#090d0acf}.dialog-body{padding:22px}.dialog-body h2{font-size:21px;line-height:1.2;letter-spacing:-.02em}.dialog-body p{color:var(--muted);margin-top:9px}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;padding:13px 17px;background:#202721;border-top:1px solid var(--line)}
+.status{margin:0 0 14px}.sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.empty{grid-column:1/-1;color:var(--muted);padding:15px 0}
+.video-title{padding:0;text-align:left;font-weight:inherit}.video-title:hover{text-decoration:underline;color:var(--sage)}.card{position:relative}.video-title::after{content:'';position:absolute;inset:0}.video-channel{position:relative;z-index:1}.watch-player{position:relative;overflow:hidden;isolation:isolate;aspect-ratio:16/9;max-height:min(400px,50vh);background:#101613;border:1px solid var(--line);border-radius:8px;color:white}.watch-transport{position:absolute;inset:auto 0 0;padding:20px 12px 9px;background:linear-gradient(transparent,#080d0bf5)}.watch-track{height:3px;background:#ffffff75;margin-bottom:8px;border-radius:2px}.watch-track::before{content:'';display:block;width:19%;height:100%;border-radius:inherit;background:var(--sage)}.watch-controls,.watch-controls span{display:flex;align-items:center;gap:9px}.watch-controls{justify-content:space-between;font-size:11px;font-variant-numeric:tabular-nums}.watch-controls svg{width:15px;height:15px}.watch-title{margin-top:14px}.watch-identity{padding:11px 0 14px}.watch-identity .avatar{width:39px;height:39px}.watch-identity .avatar svg{width:21px;height:21px}.watch-author{display:block;padding:0;text-align:left;color:var(--sage);font-weight:650}.watch-author:hover{text-decoration:underline}.watch-label{color:var(--muted);font-size:12px}.watch-context{justify-content:space-between}
+#watch{max-width:clamp(320px,88.89vh,710px);margin-inline:auto}
+@media(max-width:760px){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(475px,auto)}nav{flex-direction:row;align-items:center;border-right:0;border-bottom:1px solid var(--line);padding:5px 8px}.account{margin:0 0 0 auto;padding:0 3px}.sub-grid{grid-template-columns:1fr}.rail{border-right:0;border-bottom:1px solid var(--line);padding:0 0 8px}.filters{display:flex;flex-wrap:wrap;gap:4px}.filter{width:auto;margin:0}}
+@media(max-width:450px){.account span:last-child{display:none}.nav-button{gap:5px;padding-inline:6px}.nav-button svg{width:15px;height:15px}.identity{flex-wrap:wrap;gap:10px}.identity .action{width:100%}.avatar{width:43px;height:43px}.avatar svg{width:23px;height:23px}.cards{gap:9px}.card h3{font-size:13px}.workspace .heading{font-size:24px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m8 5 12 7-12 7z"/></symbol>
+  <symbol id="home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v9h-6v-6H9v6H3z"/></symbol>
+  <symbol id="stack" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="13" rx="2"/><path d="m10 10 4 2.5-4 2.5zM7 3h10"/></symbol>
+  <symbol id="mountain" viewBox="0 0 24 24"><path d="M2 19 9 7l4 6 3-5 6 11zM7 11l2 2 2-2"/><circle cx="16" cy="4" r="1"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="m10 6-6 6 6 6M4 12h16"/></symbol>
+  <symbol id="forward" viewBox="0 0 24 24"><path d="m14 6 6 6-6 6M20 12H4"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+  <symbol id="fullscreen" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></symbol>
+</svg>
+<main class="board">
+  <header class="board-head"><div><p class="eyebrow">YourTube · Windows mockup</p><h1>Channel subscriptions</h1></div><p class="tag">Interactive · Sample data</p></header>
+  <section class="app" aria-label="YourTube mock app">
+    <header class="titlebar"><span class="brand"><span class="logo"><svg aria-hidden="true"><use href="#play"/></svg></span>YourTube</span><span class="chrome" aria-hidden="true"><span>−</span><span>□</span><span>×</span></span></header>
+    <nav aria-label="App navigation">
+      <button class="nav-button" id="home-nav" type="button"><svg aria-hidden="true"><use href="#home"/></svg>Home</button>
+      <button class="nav-button" id="subs-nav" type="button"><svg aria-hidden="true"><use href="#stack"/></svg>Subscriptions</button>
+      <div class="account"><span class="account-mark" aria-hidden="true">AM</span><span>Alex Morgan</span></div>
+    </nav>
+    <div class="workspace">
+      <section id="channel">
+        <div class="context"><button id="back-button" class="quiet" type="button" hidden></button><span id="channel-context">Channel</span></div>
+        <div class="banner" id="banner" aria-hidden="true"></div>
+        <div class="identity"><span class="avatar" aria-hidden="true"><svg><use href="#mountain"/></svg></span><div class="channel-info"><h2 class="heading" id="channel-heading" tabindex="-1"></h2><p class="handle" id="handle"></p></div><button class="action" id="subscription-action" type="button"></button></div>
+        <div id="channel-notice"><div class="status" id="notice" hidden><p id="notice-copy"></p><button class="close" id="dismiss" type="button" aria-label="Dismiss notification" title="Dismiss notification"><svg aria-hidden="true"><use href="#close"/></svg></button></div></div>
+        <div class="uploads"><h3 class="section-head">Latest videos</h3><div class="cards" id="uploads"></div></div>
+      </section>
+      <section id="watch" hidden>
+        <div class="context watch-context"><button id="watch-back" class="quiet" type="button"></button><span>Video preview</span></div>
+        <div class="watch-player" id="watch-player" aria-hidden="true">
+          <div id="watch-art"></div>
+          <div class="watch-transport"><div class="watch-track"></div><div class="watch-controls"><span><svg><use href="#play"/></svg><svg><use href="#volume"/></svg><span id="watch-time"></span></span><svg><use href="#fullscreen"/></svg></div></div>
+        </div>
+        <h2 class="heading watch-title" id="watch-title" tabindex="-1"></h2>
+        <div class="identity watch-identity">
+          <span class="avatar" aria-hidden="true"><svg><use href="#mountain"/></svg></span>
+          <div class="channel-info"><button class="watch-author" id="watch-author" type="button"></button><p class="watch-label" id="watch-handle"></p></div>
+          <button class="action" id="watch-subscription-action" type="button"></button>
+        </div>
+        <div id="watch-notice"></div>
+      </section>
+      <section id="home-view" hidden>
+        <header class="page-head"><h2 class="heading" tabindex="-1">Home</h2></header>
+        <div class="cards" id="home-cards"></div>
+      </section>
+      <section id="subscriptions" hidden>
+        <header class="page-head"><h2 class="heading" tabindex="-1">Subscriptions</h2></header>
+        <div class="sub-grid">
+          <section class="rail" aria-labelledby="rail-heading"><h3 id="rail-heading">Subscribed Channels</h3><div class="filters" id="filters"></div></section>
+          <section><header class="feed-head"><h3 class="section-head" id="feed-heading"></h3><button class="view-channel quiet" type="button" id="view-channel" hidden>View channel<svg aria-hidden="true"><use href="#forward"/></svg></button></header><div class="cards" id="feed"></div></section>
+        </div>
+      </section>
+      <p class="sr-only" role="status" id="status"></p>
+    </div>
+  </section>
+  <p class="board-note">Changes are simulated and reset when you reload. No YouTube account is connected.</p>
+</main>
+<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-copy">
+  <div class="dialog-body"><h2 id="confirm-title"></h2><p id="confirm-copy"></p></div>
+  <div class="dialog-actions"><button class="action secondary" id="cancel" type="button" autofocus>Cancel</button><button class="action danger" id="unsubscribe" type="button">Unsubscribe</button></div>
+</dialog>
+<script>
+const get = id => document.getElementById(id);
+const icon = id => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
+const channels = {
+  field: { name: 'Field Notes', handle: '@fieldnotes', art: 0 },
+  signal: { name: 'Signal Studio', handle: '@signalstudio', art: 2 },
+  city: { name: 'City Frame', handle: '@cityframe', art: 3 },
+};
+const videos = [
+  { id: 'cascades', channel: 'field', title: 'A quiet morning in the Cascades', duration: '12:48', art: 0 },
+  { id: 'coast', channel: 'field', title: 'Following the coast in early spring', duration: '18:26', art: 1 },
+  { id: 'studio', channel: 'signal', title: 'Inside a small recording studio', duration: '14:32', art: 2 },
+  { id: 'sunrise', channel: 'city', title: 'The city before sunrise', duration: '09:15', art: 3 },
+];
+const palettes = [
+  ['#8bb0a4','#d5dbc0','#587b6d','#34584d','#193d33','#ebebc8'],
+  ['#789da9','#e5bf9b','#708d86','#386169','#21434d','#ffe6ad'],
+  ['#a484a6','#e8b897','#7c6484','#4e4569','#312e4f','#ffdcad'],
+  ['#547784','#e5af8d','#597484','#394e65','#283647','#ffd0a4'],
+];
+let artId = 0;
+function scenery(i, banner = false) {
+  const [sky, light, far, near, land, moon] = palettes[i];
+  const id = `sky-${++artId}`;
+  const horizon = i > 1
+    ? '<path d="M0 230h49v-45h52v27h30v-54h64v61h37v-22h48v-71h57v70h57v-40h36v70h51v-42h73v24h46v112H0z"/>'
+    : '<path d="M0 252 111 147l64 51 119-128 74 83 46-32 186 133v66H0z"/>';
+  return `<svg class="scenery" viewBox="0 0 600 320" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${sky}"/><stop offset="1" stop-color="${light}"/></linearGradient></defs><path fill="url(#${id})" d="M0 0h600v320H0z"/><circle cx="${i % 2 ? 151 : 459}" cy="${banner ? 114 : 83}" r="30" fill="${moon}" opacity=".9"/><g fill="${far}">${horizon}</g>${i === 0 ? '<path d="m247 122 47-52 47 52-27-12-20 10-14-13z" fill="#dae3d3" opacity=".76"/>' : ''}<path fill="${near}" d="M0 213 83 240l67-18 97 42 118-39 103 22 132-44v117H0z"/><path fill="${land}" d="M0 263c91-46 155-4 231 8 108 16 182-26 369-26v75H0z"/><path fill="${light}" opacity=".43" d="M0 295c105-12 169 9 261-5 93-14 176-31 339-23v6c-152-4-223 15-320 26C123 317 50 293 0 301z"/></svg>`;
+}
+const following = new Set(['signal', 'city']);
+const actions = { channel: get('subscription-action'), watch: get('watch-subscription-action') };
+const dialog = get('confirm');
+const trail = [];
+const viewLabels = { channel: 'channel', watch: 'video', home: 'Home', subscriptions: 'Subscriptions' };
+let current = 'field', filter = 'all', view = 'channel', selectedVideo = videos[0], pending = null;
+const views = { channel: get('channel'), watch: get('watch'), home: get('home-view'), subscriptions: get('subscriptions') };
+
+function renderCards(target, items, linkChannel = true) {
+  get(target).innerHTML = items.map(({ id, channel, title, duration, art }) => `
+    <article class="card"><div class="thumb">${scenery(art)}<span class="duration">${duration}</span></div>
+    <h3><button class="video-title" data-video="${id}" type="button">${title}</button></h3>${linkChannel ? `<button class="video-channel" data-channel="${channel}" type="button">${channels[channel].name}</button>` : `<p class="meta">${channels[channel].name}</p>`}</article>`).join('');
+}
+function renderAction(action, channel) {
+  const subscribed = following.has(channel);
+  action.classList.toggle('subscribed', subscribed);
+  action.innerHTML = subscribed ? `${icon('check')}Subscribed${icon('chevron')}` : `${icon('plus')}Subscribe`;
+  if (subscribed) action.setAttribute('aria-haspopup', 'dialog');
+  else action.removeAttribute('aria-haspopup');
+}
+function renderBack(button) {
+  const previous = trail.at(-1);
+  button.hidden = !previous;
+  if (previous) button.innerHTML = `${icon('back')}Back to ${viewLabels[previous.view]}`;
+}
+function renderChannel() {
+  const { name, handle, art } = channels[current];
+  get('channel-heading').textContent = name;
+  get('handle').textContent = handle;
+  get('banner').innerHTML = scenery(art, true);
+  renderBack(get('back-button'));
+  renderAction(actions.channel, current);
+  renderCards('uploads', videos.filter(video => video.channel === current), false);
+}
+function renderWatch() {
+  const { channel, art, duration, title } = selectedVideo;
+  const [minutes, seconds] = duration.split(':').map(Number);
+  const elapsed = Math.round((minutes * 60 + seconds) * .19);
+  get('watch-art').innerHTML = scenery(art);
+  get('watch-time').textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')} / ${duration}`;
+  get('watch-title').textContent = title;
+  get('watch-author').textContent = channels[channel].name;
+  get('watch-handle').textContent = channels[channel].handle;
+  renderBack(get('watch-back'));
+  renderAction(actions.watch, channel);
+}
+function renderFeed() {
+  if (filter !== 'all' && !following.has(filter)) filter = 'all';
+  const entries = [['all', 'All Subscriptions'], ...Object.entries(channels).filter(([id]) => following.has(id)).map(([id, channel]) => [id, channel.name])];
+  get('filters').innerHTML = entries.map(([id, name]) => `<button type="button" class="filter" data-filter="${id}" aria-pressed="${filter === id}">${name}</button>`).join('');
+  get('feed-heading').textContent = filter === 'all' ? 'Latest videos' : channels[filter].name;
+  get('view-channel').hidden = filter === 'all';
+  renderCards('feed', videos.filter(video => following.has(video.channel) && (filter === 'all' || filter === video.channel)));
+  if (!following.size) get('feed').innerHTML = '<p class="empty">No subscriptions yet. Visit a channel and choose Subscribe to see its videos here.</p>';
+}
+function show(next, moveFocus = true) {
+  clearNotice();
+  view = next;
+  Object.entries(views).forEach(([id, section]) => { section.hidden = id !== next; });
+  const parent = trail.findLast(entry => entry.view === 'home' || entry.view === 'subscriptions')?.view;
+  for (const [id, destination] of [['home-nav', 'home'], ['subs-nav', 'subscriptions']]) {
+    if (next === destination || (actions[next] && parent === destination)) get(id).setAttribute('aria-current', 'page');
+    else get(id).removeAttribute('aria-current');
+  }
+  if (actions[next]) get(`${next}-notice`).append(get('notice'));
+  if (next === 'channel') renderChannel();
+  if (next === 'watch') renderWatch();
+  if (next === 'subscriptions') renderFeed();
+  if (moveFocus) views[next].querySelector('h2').focus();
+}
+function remember() { trail.push({ view, current, selectedVideo }); }
+function openChannel(id) {
+  remember();
+  current = id;
+  show('channel');
+}
+function openVideo(id) {
+  remember();
+  selectedVideo = videos.find(video => video.id === id);
+  show('watch');
+}
+function goBack() {
+  const previous = trail.pop();
+  if (!previous) return;
+  ({ current, selectedVideo } = previous);
+  show(previous.view);
+}
+function clearNotice() {
+  get('status').textContent = '';
+  get('notice').hidden = true;
+}
+function announce(message) {
+  get('notice-copy').textContent = message;
+  get('notice').hidden = false;
+  get('status').textContent = message;
+}
+function dismissDialog() {
+  const { trigger } = pending;
+  pending = null;
+  dialog.close();
+  trigger.focus();
+}
+get('home-nav').addEventListener('click', () => { trail.length = 0; show('home'); });
+get('subs-nav').addEventListener('click', () => { trail.length = 0; filter = 'all'; show('subscriptions'); });
+get('back-button').addEventListener('click', goBack);
+get('watch-back').addEventListener('click', goBack);
+get('watch-author').addEventListener('click', () => openChannel(selectedVideo.channel));
+get('view-channel').addEventListener('click', () => openChannel(filter));
+get('filters').addEventListener('click', event => {
+  const choice = event.target.closest('[data-filter]');
+  if (!choice) return;
+  filter = choice.dataset.filter;
+  renderFeed();
+  get('filters').querySelector(`[data-filter="${filter}"]`).focus();
+});
+for (const id of ['home-cards', 'feed', 'uploads']) get(id).addEventListener('click', event => {
+  const link = event.target.closest('[data-channel]');
+  const video = event.target.closest('[data-video]');
+  if (link) openChannel(link.dataset.channel);
+  else if (video) openVideo(video.dataset.video);
+});
+function changeSubscription(channel, trigger) {
+  const name = channels[channel].name;
+  if (!following.has(channel)) {
+    following.add(channel);
+    renderAction(trigger, channel);
+    announce(`Subscribed to ${name}.`);
+    return;
+  }
+  pending = { channel, trigger };
+  get('confirm-title').textContent = `Unsubscribe from ${name}?`;
+  get('confirm-copy').textContent = `Videos from ${name} will no longer appear in Subscriptions. You can subscribe again anytime.`;
+  dialog.showModal();
+  get('cancel').focus();
+}
+actions.channel.addEventListener('click', () => changeSubscription(current, actions.channel));
+actions.watch.addEventListener('click', () => changeSubscription(selectedVideo.channel, actions.watch));
+get('cancel').addEventListener('click', dismissDialog);
+dialog.addEventListener('cancel', event => { event.preventDefault(); dismissDialog(); });
+get('unsubscribe').addEventListener('click', () => {
+  const { channel, trigger } = pending;
+  following.delete(channel);
+  renderAction(trigger, channel);
+  dismissDialog();
+  announce(`Unsubscribed from ${channels[channel].name}.`);
+});
+get('dismiss').addEventListener('click', () => { clearNotice(); actions[view].focus(); });
+renderCards('home-cards', [videos[0], videos[2]]);
+if (new URLSearchParams(location.search).get('view') === 'video') {
+  remember();
+  show('watch', false);
+} else show('channel', false);
+</script>
+</body>
+</html>

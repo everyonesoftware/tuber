@@ -58,7 +58,7 @@
                     android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
                     <androidx.media3.ui.PlayerView android:id="@+id/player"
                         android:layout_width="match_parent" android:layout_height="match_parent"
-                        android:background="#000000" app:show_buffering="when_playing" app:use_controller="false" />
+                        android:background="#000000" app:resize_mode="fit" app:show_buffering="when_playing" app:use_controller="false" />
                     <TextView android:id="@+id/loading_video" android:layout_gravity="center"
                         android:gravity="center" android:padding="10dp" android:background="#CC100D10"
                         android:textColor="#FFFFFF" android:text="@string/playback_resolving"
