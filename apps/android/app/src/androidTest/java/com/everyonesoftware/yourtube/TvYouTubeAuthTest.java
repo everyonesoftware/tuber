@@ -223,6 +223,55 @@ public final class TvYouTubeAuthTest {
         assertNull(videos.get(5).publishedDate());
     }
 
+    @Test public void homeCardsShowOnlyKnownDurationsInTheirThumbnailCorner() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, """
+                {"contents":{"gridRenderer":{"items":[
+                  {"tileRenderer":{"contentType":"TILE_CONTENT_TYPE_VIDEO","onSelectCommand":{"watchEndpoint":{"videoId":"abcdefghijk"}},
+                    "metadata":{"tileMetadataRenderer":{"title":"Regular"}},"header":{"tileHeaderRenderer":{"thumbnailOverlays":[
+                      {"thumbnailOverlayTimeStatusRenderer":{"text":"LIVE"}},{"thumbnailOverlayTimeStatusRenderer":{"text":"19:55"}}]}}}},
+                  {"shortsLockupViewModel":{"onTap":{"innertubeCommand":{"reelWatchEndpoint":{"videoId":"ABCDEFGHIJK"}}},"overlayMetadata":{"primaryText":"Short"},
+                    "thumbnail":{"thumbnailViewModel":{"overlays":[{"thumbnailOverlayBadgeViewModel":{"thumbnailBadges":[{"thumbnailBadgeViewModel":{"text":"0:37"}}]}}]}}}},
+                  {"gridVideoRenderer":{"videoId":"01234567890","title":"Long video","lengthText":"1:02:03"}},
+                  {"videoRenderer":{"videoId":"ZYXWVUTSRQP","title":"Unknown","lengthText":"9:77","navigationEndpoint":{"thumbnailBadgeViewModel":{"text":"1:23"}}}},
+                  {"videoRenderer":{"videoId":"MALFORMED01","title":"Malformed","lengthText":{"runs":[{"text":"0:"},{"text":3},{"text":"37"}]}}}
+                ]}}}
+                """);
+        var session = new YouTubeAuth.Session("access-fixture", "refresh-fixture", 99_000);
+        var owner = new YouTubeAuth.Identity("Owner", null, null);
+        var videos = f.client.homePage(session, owner, null).shelves().get(0).videos();
+        assertEquals(5, videos.size());
+        var instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();
+        var check = new java.util.concurrent.FutureTask<Void>(() -> {
+            var context = instrumentation.getTargetContext();
+            var viewport = new android.widget.FrameLayout(context);
+            var images = new VideoThumbnails(viewport, R.id.image_binding);
+            var dates = new VideoPublicationDates(viewport);
+            var theme = new PhoneTheme(context);
+            var durations = Arrays.asList("19:55", "0:37", "1:02:03", null, null);
+            for (int i = 0; i < videos.size(); i++) {
+                var card = new BrowseVideoCard(context, theme, images, dates, videos.get(i), i >= 2);
+                var artwork = (android.widget.FrameLayout) card.getChildAt(0);
+                var expected = durations.get(i);
+                if (expected == null) {
+                    assertEquals(2, artwork.getChildCount());
+                    assertFalse(card.getContentDescription().toString().contains("9:77"));
+                } else {
+                    assertEquals("A known duration adds one badge", 3, artwork.getChildCount());
+                    var badge = (android.widget.TextView) artwork.getChildAt(2);
+                    assertEquals(expected, badge.getText().toString());
+                    assertTrue(card.getContentDescription().toString().contains(expected));
+                    var layout = (android.widget.FrameLayout.LayoutParams) badge.getLayoutParams();
+                    assertEquals(android.view.Gravity.BOTTOM | android.view.Gravity.RIGHT, layout.gravity);
+                    assertEquals(0xff151216, ((android.graphics.drawable.GradientDrawable) badge.getBackground()).getColor().getDefaultColor());
+                }
+            }
+            return null;
+        });
+        instrumentation.runOnMainSync(check);
+        check.get();
+    }
+
     @Test public void homeAcceptsGridBodiesAndAnEmptyContinuationEnvelope() throws Exception {
         Fixture f = new Fixture();
         f.add(200, """

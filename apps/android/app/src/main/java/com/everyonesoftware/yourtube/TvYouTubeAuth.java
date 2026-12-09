@@ -840,7 +840,31 @@ final class TvYouTubeAuth implements YouTubeAuth {
             if (Double.isFinite(value) && value == Math.rint(value)) watched = (int) Math.max(0, Math.min(100, value));
         }
         String age = publicationAge(at(card, "publishedTimeText"));
-        return new Video(id, title, channel, watched, age != null ? age : statsAge, publicationDate(at(card, "publishDate")));
+        return new Video(id, title, channel, watched, age != null ? age : statsAge,
+                publicationDate(at(card, "publishDate")), cardDuration(card));
+    }
+
+    private static String cardDuration(Object card) {
+        String duration = Video.readDuration(at(card, "lengthText"));
+        if (!duration.isEmpty()) return duration;
+        for (Object overlays : new Object[] { at(card, "thumbnailOverlays"), at(card, "header", "tileHeaderRenderer", "thumbnailOverlays") }) {
+            if (!(overlays instanceof JSONArray entries)) continue;
+            for (int i = 0; i < entries.length(); i++) {
+                duration = Video.readDuration(at(entries.opt(i), "thumbnailOverlayTimeStatusRenderer", "text"));
+                if (!duration.isEmpty()) return duration;
+            }
+        }
+        for (String image : new String[] { "contentImage", "thumbnail" }) {
+            if (!(at(card, image, "thumbnailViewModel", "overlays") instanceof JSONArray entries)) continue;
+            for (int i = 0; i < entries.length(); i++) {
+                if (!(at(entries.opt(i), "thumbnailOverlayBadgeViewModel", "thumbnailBadges") instanceof JSONArray badges)) continue;
+                for (int j = 0; j < badges.length(); j++) {
+                    duration = Video.readDuration(at(badges.opt(j), "thumbnailBadgeViewModel", "text"));
+                    if (!duration.isEmpty()) return duration;
+                }
+            }
+        }
+        return "";
     }
 
     private static String statsAge(Object rows, int firstStatsRow, String... partsPath) {

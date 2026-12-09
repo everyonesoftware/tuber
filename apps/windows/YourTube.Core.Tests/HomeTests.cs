@@ -96,6 +96,29 @@ public sealed class HomeTests
     }
 
     [Fact]
+    public async Task HomeUsesValidDurationsFromThumbnailOverlaysAndLengthText()
+    {
+        const string body = """
+        {"contents":{"sectionListRenderer":{"contents":[{"shelfRenderer":{
+          "tvhtml5ShelfRendererType":"TVHTML5_SHELF_RENDERER_TYPE_SHORTS","content":{"horizontalListRenderer":{"items":[
+            {"shortsLockupViewModel":{"onTap":{"innertubeCommand":{"reelWatchEndpoint":{"videoId":"short000001"}}},"thumbnail":{"thumbnailViewModel":{"overlays":[{"thumbnailOverlayBadgeViewModel":{"thumbnailBadges":[{"thumbnailBadgeViewModel":{"text":"0:37"}}]}}]}}}},
+            {"videoRenderer":{"videoId":"recom000001","lengthText":"1:02:03"}},
+            {"videoRenderer":{"videoId":"recom000002","lengthText":"1:62","thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":"LIVE"}},{"thumbnailOverlayTimeStatusRenderer":{"text":"19:55"}}]}},
+            {"videoRenderer":{"videoId":"recom000003","lengthText":"LIVE","navigationEndpoint":{"thumbnailBadgeViewModel":{"text":"1:23"}}}},
+            {"videoRenderer":{"videoId":"recom000004","lengthText":{"runs":[{"text":"0:"},{},{"text":"37"}]}}},
+            {"videoRenderer":{"videoId":"recom000005","thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":"\ud800"}}]}}
+          ]}}}}
+        ]}}}
+        """;
+        using var transport = new Transport(Html, Script, body);
+        using var http = new HttpClient(transport);
+        var clock = new Clock();
+        var page = await clock.Client(http).GetHomeAsync(new("fixture-access", "fixture-refresh", clock.Now.AddHours(1)), new("Owner", null, null));
+        Assert.Equal(new[] { "0:37", "1:02:03", "19:55", "", "", "" }, Assert.Single(page.Shelves).Videos.Select(v => v.Duration));
+        Assert.Equal(3, transport.Requests.Count);
+    }
+
+    [Fact]
     public async Task UntitledVideoRowDoesNotInventShortsOrUseRowCursor()
     {
         const string body = """

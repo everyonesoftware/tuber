@@ -640,6 +640,33 @@ public final class SignInFlowTest {
         }
     }
 
+    @Test public void publicSearchDoesNotTurnTruncatedOrMalformedLengthIntoADuration() throws Exception {
+        PublicVideoSearch.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> searchResponse(chain.request(), 200, """
+                {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
+                {"itemSectionRenderer":{"contents":[
+                  {"videoRenderer":{"videoId":"abcdefghijk","title":{"simpleText":"Too long"},"lengthText":{"simpleText":"12:34                 extra"}}},
+                  {"videoRenderer":{"videoId":"ABCDEFGHIJK","title":{"simpleText":"Broken runs"},"lengthText":{"runs":[{"text":"0:"},{"text":3},{"text":"37"}]}}},
+                  {"videoRenderer":{"videoId":"01234567890","title":{"simpleText":"Valid runs"},"lengthText":{"runs":[{"text":"1:"},{"text":"02:03"}]}}},
+                  {"videoRenderer":{"videoId":"ZYXWVUTSRQP","title":{"simpleText":"Control character"},"lengthText":{"simpleText":"12:34\\u0000"}}}
+                ]}}]}}}}}
+                """)).build();
+        var complete = new CountDownLatch(1);
+        var result = new AtomicReference<List<PublicVideoSearch.Result>>();
+        var call = new PublicVideoSearch().search("fixture", (request, videos) -> {
+            result.set(videos);
+            complete.countDown();
+        });
+        try {
+            assertTrue(complete.await(5, TimeUnit.SECONDS));
+            assertNotNull(result.get());
+            assertEquals(List.of("", "", "1:02:03", ""), result.get().stream().map(item -> item.video().duration())
+                    .collect(java.util.stream.Collectors.toList()));
+        } finally {
+            call.cancel();
+            PublicVideoSearch.httpForTest = null;
+        }
+    }
+
     @Test public void publicHomeSearchLive() throws Exception {
         if (!"true".equals(InstrumentationRegistry.getArguments().getString("publicSearch"))) return;
         var complete = new CountDownLatch(1);

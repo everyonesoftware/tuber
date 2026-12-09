@@ -18,13 +18,9 @@ import android.widget.TextView;
 
 /** One native, focusable action for the artwork, metadata and optional watch progress. */
 final class BrowseVideoCard extends LinearLayout {
+    @android.annotation.SuppressLint("RtlHardcoded") // The badge stays in the physical bottom-right corner.
     BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails, VideoPublicationDates dates,
             YouTubeAuth.Video video, boolean compact) {
-        this(context, theme, thumbnails, dates, video, compact, "");
-    }
-
-    BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails, VideoPublicationDates dates,
-            YouTubeAuth.Video video, boolean compact, String duration) {
         super(context);
         setOrientation(compact ? HORIZONTAL : VERTICAL);
         setGravity(Gravity.CENTER_VERTICAL);
@@ -59,19 +55,23 @@ final class BrowseVideoCard extends LinearLayout {
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumbnails.bind(image, video.videoId());
         artwork.addView(image, new FrameLayout.LayoutParams(-1, -1));
+        String duration = video.duration();
         if (!duration.isEmpty()) {
             var badge = new TextView(context);
             badge.setText(duration);
             badge.setTextColor(Color.WHITE);
-            badge.setTextSize(11);
-            badge.setPadding(dp(4), dp(1), dp(4), dp(1));
+            badge.setTextSize(12);
+            badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            badge.setTextDirection(TEXT_DIRECTION_LTR);
+            badge.setIncludeFontPadding(false);
+            badge.setPadding(dp(5), dp(2), dp(5), dp(2));
             var background = new GradientDrawable();
-            background.setColor(0xe60c100d);
+            background.setColor(0xff151216);
             background.setCornerRadius(dp(4));
             badge.setBackground(background);
-            var badgeLayout = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-            badgeLayout.setMarginEnd(dp(4));
-            badgeLayout.bottomMargin = dp(4);
+            var badgeLayout = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT);
+            badgeLayout.rightMargin = dp(6);
+            badgeLayout.bottomMargin = dp(6);
             artwork.addView(badge, badgeLayout);
         }
         addView(artwork, new LinearLayout.LayoutParams(compact ? dp(112) : -1, -2));
@@ -139,6 +139,7 @@ final class BrowseVideoCard extends LinearLayout {
             publication.setText(age);
             setTooltipText(VideoPublication.tooltip(context, video, age, fallback));
             String description = age == null ? baseLabel : context.getString(R.string.video_card_details, baseLabel, age);
+            if (!duration.isEmpty()) description = context.getString(R.string.video_card_details, description, duration);
             if (hasProgress) description = context.getString(R.string.video_card_details, description,
                     context.getString(R.string.auth_percent, percent));
             setContentDescription(description);

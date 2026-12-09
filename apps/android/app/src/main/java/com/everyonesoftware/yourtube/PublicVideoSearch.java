@@ -35,7 +35,7 @@ final class PublicVideoSearch {
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     private static final Pattern LINK = Pattern.compile(
             "(?i)(?:[a-z][a-z0-9+.-]*+:[\\s]*+[/\\\\]|//|(?:https?|file|data|intent|mailto|tel|sms|magnet|blob|youtube|vnd\\.youtube)\\s*:|www\\.|(?:[a-z0-9-]++\\.)*youtube\\.com(?:[/?#:]|$)|youtu\\.be(?:[/?#:]|$)|[^\\s/?#]+\\.[^\\s./?#]++[/?#])");
-    private static final Pattern DURATION = Pattern.compile("(?:[0-9]{1,3}:)?[0-9]{1,2}:[0-5][0-9]");
+
     private static final OkHttpClient HTTP = new OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
             .cookieJar(CookieJar.NO_COOKIES).authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
@@ -45,7 +45,7 @@ final class PublicVideoSearch {
     private final Call.Factory http = httpForTest == null ? HTTP : httpForTest;
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    record Result(YouTubeAuth.Video video, String duration) { }
+    record Result(YouTubeAuth.Video video) { }
 
     static String normalize(String query) {
         int start = 0, end = query.length();
@@ -185,9 +185,8 @@ final class PublicVideoSearch {
             String channel = text(video.optJSONObject("longBylineText"), 256);
             if (channel.isEmpty()) channel = text(video.optJSONObject("ownerText"), 256);
             String age = text(video.optJSONObject("publishedTimeText"), 64);
-            String duration = text(video.optJSONObject("lengthText"), 16);
-            videos.add(new Result(new YouTubeAuth.Video(id, title, channel, null, age.isEmpty() ? null : age, null),
-                    DURATION.matcher(duration).matches() ? duration : ""));
+            String duration = YouTubeAuth.Video.readDuration(video.opt("lengthText"));
+            videos.add(new Result(new YouTubeAuth.Video(id, title, channel, null, age.isEmpty() ? null : age, null, duration)));
         }
         return invalidVideo;
     }

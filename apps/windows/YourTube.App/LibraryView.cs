@@ -280,13 +280,19 @@ internal sealed partial class MainWindow
         art.Children.Add(image);
         if (!string.IsNullOrWhiteSpace(video.Duration))
         {
-            art.Children.Add(new Border
+            var badge = new Border
             {
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 6, 7), Padding = new Thickness(5, 2, 5, 2), CornerRadius = new CornerRadius(4),
-                Background = new SolidColorBrush(ColorHelper.FromArgb(230, 17, 23, 19)),
-                Child = new TextBlock { Text = video.Duration, FontSize = 12 }
-            });
+                Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(5, 2, 5, 2), CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(ColorHelper.FromArgb(255, 21, 18, 22)),
+                Child = new TextBlock
+                {
+                    Text = video.Duration, FontSize = 12,
+                    Foreground = new SolidColorBrush(Colors.White), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+                }
+            };
+            AutomationProperties.SetAccessibilityView(badge, AccessibilityView.Raw);
+            art.Children.Add(badge);
         }
         var progress = controller?.View is BrowseView.History or BrowseView.Subscriptions ? video.PercentWatched : null;
         if (progress is > 0)

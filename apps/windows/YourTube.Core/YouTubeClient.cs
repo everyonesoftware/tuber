@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -474,8 +475,7 @@ public sealed partial class YouTubeClient
             if (lockup) channel = Find(card, "metadataParts").SelectMany(n => n.EnumerateArray()).Select(n => TextAt(n, "text")).FirstOrDefault() ?? "";
             var percent = Find(card, "percentDurationWatched").FirstOrDefault();
             if (lockup) percent = Find(card, "startPercent").FirstOrDefault();
-            var duration = tile ? Find(card, "thumbnailOverlayTimeStatusRenderer").Select(n => TextAt(n, "text")).FirstOrDefault() ?? "" : TextAt(card, "lengthText");
-            if (lockup) duration = Find(card, "thumbnailBadgeViewModel").Select(n => TextAt(n, "text")).FirstOrDefault() ?? "";
+            var duration = ReadCardDuration(card);
             var age = PublicationAge(ReadPublicationText(At(card, "publishedTimeText")));
             if (tile)
             {
@@ -509,6 +509,45 @@ public sealed partial class YouTubeClient
             });
         }
         return videos;
+    }
+
+    private static string ReadCardDuration(JsonElement card)
+    {
+        var legacyOverlays = new[] { At(card, "thumbnailOverlays"), At(card, "header", "tileHeaderRenderer", "thumbnailOverlays") };
+        var modernOverlays = new[] { At(card, "contentImage", "thumbnailViewModel", "overlays"), At(card, "thumbnail", "thumbnailViewModel", "overlays") };
+        return new[] { At(card, "lengthText") }
+            .Concat(legacyOverlays.SelectMany(ArrayItems).Select(item => At(item, "thumbnailOverlayTimeStatusRenderer", "text")))
+            .Concat(modernOverlays.SelectMany(ArrayItems)
+                .SelectMany(item => ArrayItems(At(item, "thumbnailOverlayBadgeViewModel", "thumbnailBadges")))
+                .Select(item => At(item, "thumbnailBadgeViewModel", "text")))
+            .Select(ReadDurationText)
+            .FirstOrDefault(text => text.Length is >= 4 and <= 9 &&
+                Regex.IsMatch(text, @"\A(?:[0-9]{1,2}|[0-9]{1,3}:[0-5][0-9]):[0-5][0-9]\z")) ?? "";
+    }
+
+    private static string ReadDurationText(JsonElement value)
+    {
+        const int maxRawLength = 64;
+        foreach (var field in new[] { value, At(value, "content"), At(value, "simpleText") })
+            if (field.ValueKind == JsonValueKind.String)
+                return Decode(field) is { Length: <= maxRawLength } text ? text.Trim(' ') : "";
+        var runs = At(value, "runs");
+        if (runs.ValueKind != JsonValueKind.Array || runs.GetArrayLength() > maxRawLength) return "";
+        var joined = new StringBuilder();
+        foreach (var run in runs.EnumerateArray())
+        {
+            var part = At(run, "text");
+            if (part.ValueKind != JsonValueKind.String || Decode(part) is not { } text || text.Length > maxRawLength - joined.Length)
+                return "";
+            joined.Append(text);
+        }
+        return joined.ToString().Trim(' ');
+
+        static string? Decode(JsonElement field)
+        {
+            try { return field.GetString(); }
+            catch (InvalidOperationException) { return null; } // Undecodable optional metadata must not reject the card.
+        }
     }
 
     private static IEnumerable<string> TileLineText(JsonElement row) => ArrayItems(At(row, "lineRenderer", "items"))

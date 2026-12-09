@@ -3,6 +3,8 @@ package com.everyonesoftware.yourtube;
 import java.net.URI;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** Blocking provider operations for a worker thread. The caller owns session storage and UI. */
 interface YouTubeAuth {
@@ -21,9 +23,46 @@ interface YouTubeAuth {
     }
 
     record Video(String videoId, String title, String channel, Integer percentWatched,
-                 String publishedAge, java.time.LocalDate publishedDate) {
+                 String publishedAge, java.time.LocalDate publishedDate, String duration) {
+        private static final int MAX_DURATION_TEXT = 64;
+        private static final java.util.regex.Pattern DURATION = java.util.regex.Pattern.compile(
+                "(?:[0-9]{1,2}|[0-9]{1,3}:[0-5][0-9]):[0-5][0-9]");
+
+        public Video {
+            duration = durationLabel(duration);
+        }
+
         Video(String videoId, String title, String channel, Integer percentWatched) {
             this(videoId, title, channel, percentWatched, null, null);
+        }
+
+        Video(String videoId, String title, String channel, Integer percentWatched,
+                String publishedAge, java.time.LocalDate publishedDate) {
+            this(videoId, title, channel, percentWatched, publishedAge, publishedDate, "");
+        }
+
+        static String readDuration(Object value) {
+            if (value instanceof String direct) return durationLabel(direct);
+            if (!(value instanceof JSONObject object)) return "";
+            if (object.opt("content") instanceof String content) return durationLabel(content);
+            if (object.opt("simpleText") instanceof String simple) return durationLabel(simple);
+            if (!(object.opt("runs") instanceof JSONArray runs) || runs.length() > MAX_DURATION_TEXT) return "";
+            var joined = new StringBuilder();
+            for (int i = 0; i < runs.length(); i++) {
+                if (!(runs.opt(i) instanceof JSONObject run) || !(run.opt("text") instanceof String part)
+                        || part.length() > MAX_DURATION_TEXT - joined.length()) return "";
+                joined.append(part);
+            }
+            return durationLabel(joined.toString());
+        }
+
+        private static String durationLabel(String value) {
+            if (value == null || value.length() > MAX_DURATION_TEXT) return "";
+            int start = 0, end = value.length();
+            while (start < end && value.charAt(start) == ' ') start++;
+            while (end > start && value.charAt(end - 1) == ' ') end--;
+            String label = value.substring(start, end);
+            return label.length() <= 9 && DURATION.matcher(label).matches() ? label : "";
         }
     }
 
