@@ -6,6 +6,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,6 +17,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.everyonesoftware.yourtube.TvAccounts;
 
 public final class LivingRoomActivity extends Activity {
     // Root Cellar uses the same color roles and artwork as the phone app.
@@ -37,6 +39,9 @@ public final class LivingRoomActivity extends Activity {
     private LinearLayout content;
 
     private View first, second;
+    private TextView accountAvatar, railAccount, accountSettings, accountStatus;
+    private TvAccountPanel accountPanel;
+    private TvAccounts.Account currentAccount;
     private Destination destination = Destination.HOME;
     private int homeFocus = R.string.open_search;
 
@@ -60,7 +65,20 @@ public final class LivingRoomActivity extends Activity {
         header.addView(logo, new LinearLayout.LayoutParams(dp(38), dp(38)));
         TextView wordmark = label(R.string.app_name, 25, TEXT, true);
         wordmark.setPadding(dp(10), 0, 0, 0);
-        header.addView(wordmark, new LinearLayout.LayoutParams(0, WRAP, 1));
+        header.addView(wordmark, new LinearLayout.LayoutParams(WRAP, WRAP));
+        accountAvatar = action(R.string.switch_accounts, () -> accountPanel.open(accountAvatar));
+        accountAvatar.setGravity(Gravity.CENTER);
+        accountAvatar.setPadding(0, 0, 0, 0);
+        accountAvatar.setTextSize(20);
+        var avatarBackground = new StateListDrawable();
+        avatarBackground.addState(new int[]{android.R.attr.state_focused}, avatarShape(SELECTED, ACCENT, 3));
+        avatarBackground.addState(new int[0], avatarShape(SURFACE, ACCENT, 1));
+        accountAvatar.setBackground(avatarBackground);
+        var avatarSize = new LinearLayout.LayoutParams(dp(44), dp(44));
+        avatarSize.leftMargin = dp(12);
+        header.addView(accountAvatar, avatarSize);
+        accountAvatar.setVisibility(View.GONE);
+        header.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         TextView settings = action(R.string.settings, () -> select(Destination.SETTINGS, R.string.settings));
         settings.setText("\u2699\uFE0E");
         settings.setTextSize(24);
@@ -83,9 +101,11 @@ public final class LivingRoomActivity extends Activity {
             add(nav, item, dp(47), 6);
         }
         nav.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1));
-        TextView account = label(R.string.signed_out, 15, MUTED, false);
-        account.setPadding(dp(13), 0, 0, dp(6));
-        add(nav, account, WRAP, 0);
+        railAccount = label(R.string.signed_out, 15, MUTED, false);
+        railAccount.setPadding(dp(13), 0, 0, dp(6));
+        railAccount.setSingleLine(true);
+        railAccount.setEllipsize(TextUtils.TruncateAt.END);
+        add(nav, railAccount, WRAP, 0);
 
         View divider = new View(this);
         divider.setBackgroundColor(BORDER);
@@ -102,7 +122,38 @@ public final class LivingRoomActivity extends Activity {
         scroll.addView(content, new FrameLayout.LayoutParams(MATCH, WRAP));
         setContentView(root);
         hideSystemBars();
+        accountPanel = new TvAccountPanel(this, this::updateAccount);
         render(state == null ? R.string.open_search : state.getInt("focused", homeFocus));
+        accountPanel.restore();
+    }
+
+    @Override protected void onDestroy() {
+        if (accountPanel != null) accountPanel.destroy();
+        super.onDestroy();
+    }
+
+    void focusSettings() { rail[Destination.SETTINGS.ordinal()].requestFocus(); }
+
+    private void updateAccount(TvAccounts.Account active) {
+        currentAccount = active;
+        accountAvatar.setVisibility(active == null ? View.GONE : View.VISIBLE);
+        if (active != null) {
+            String name = active.profileLabel();
+            accountAvatar.setText(new String(Character.toChars(Character.toUpperCase(name.codePointAt(0)))));
+            accountAvatar.setContentDescription(getString(R.string.current_profile, name));
+            railAccount.setText(name);
+        } else {
+            accountAvatar.setText("");
+            accountAvatar.setContentDescription(null);
+            railAccount.setText(R.string.signed_out);
+        }
+        if (accountSettings != null) {
+            int action = active == null ? R.string.connect_youtube : R.string.manage_accounts;
+            accountSettings.setText(action);
+            accountSettings.setContentDescription(getString(action));
+            accountStatus.setText(active == null ? R.string.signed_out : R.string.accounts_only);
+        }
+        wireFocus();
     }
 
     @SuppressWarnings("deprecation")
@@ -141,6 +192,8 @@ public final class LivingRoomActivity extends Activity {
         add(content, label(R.string.browse, 13, ACCENT, true), WRAP, 4);
         add(content, heading(destination == Destination.SEARCH ? R.string.search_youtube : destination.label, 35), WRAP, 13);
         second = null;
+        accountSettings = null;
+        accountStatus = null;
         switch (destination) {
             case HOME -> {
                 first = action(R.string.open_search, () -> select(Destination.SEARCH, R.string.open_search));
@@ -153,7 +206,10 @@ public final class LivingRoomActivity extends Activity {
             case HISTORY -> panel(R.string.recently_watched, R.string.no_history, null, 13);
             case SETTINGS -> {
                 panel(R.string.appearance, R.string.root_cellar, null, 12);
-                panel(R.string.account, R.string.account_unavailable, null, 13);
+                accountSettings = action(currentAccount == null ? R.string.connect_youtube : R.string.manage_accounts,
+                        () -> accountPanel.open(accountSettings));
+                accountStatus = panel(R.string.account, currentAccount == null ? R.string.signed_out : R.string.accounts_only,
+                        accountSettings, 13);
             }
         }
         if (destination != Destination.HOME) {
@@ -187,16 +243,31 @@ public final class LivingRoomActivity extends Activity {
             second.setNextFocusUpId(first.getId());
             second.setNextFocusDownId(second.getId());
         }
+        View settings = rail[Destination.SETTINGS.ordinal()];
+        if (currentAccount != null) {
+            settings.setNextFocusLeftId(accountAvatar.getId());
+            first.setNextFocusUpId(accountAvatar.getId());
+            accountAvatar.setNextFocusDownId(first.getId());
+            accountAvatar.setNextFocusRightId(settings.getId());
+        }
+        if (accountSettings != null) {
+            first.setNextFocusUpId(accountSettings.getId());
+            accountSettings.setNextFocusDownId(first.getId());
+            accountSettings.setNextFocusUpId(currentAccount == null ? settings.getId() : accountAvatar.getId());
+            accountSettings.setNextFocusLeftId(settings.getId());
+        }
     }
 
-    private void panel(int title, int message, View button, int gap) {
+    private TextView panel(int title, int message, View button, int gap) {
         LinearLayout card = column();
         card.setBackground(shape(SURFACE, BORDER, 1));
         card.setPadding(dp(14), dp(9), dp(14), dp(9));
         if (title != 0) add(card, heading(title, 21), WRAP, 3);
-        add(card, label(message, 16, MUTED, false), WRAP, button == null ? 0 : 7);
+        TextView status = label(message, 16, MUTED, false);
+        add(card, status, WRAP, button == null ? 0 : 7);
         if (button != null) card.addView(button, new LinearLayout.LayoutParams(WRAP, dp(42)));
         add(content, card, WRAP, gap);
+        return status;
     }
 
     private TextView action(int name, Runnable click) {
@@ -229,6 +300,12 @@ public final class LivingRoomActivity extends Activity {
         drawable.setCornerRadius(dp(10));
         drawable.setStroke(dp(width), ColorStateList.valueOf(stroke));
         return drawable;
+    }
+
+    private GradientDrawable avatarShape(int fill, int stroke, int width) {
+        GradientDrawable result = shape(fill, stroke, width);
+        result.setShape(GradientDrawable.OVAL);
+        return result;
     }
 
     private TextView heading(int string, int size) {

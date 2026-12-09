@@ -48,6 +48,10 @@ try {
   key('BACK'); await screen('History');
   key('DPAD_UP'); key('DPAD_UP'); key('DPAD_UP'); key('DPAD_UP'); await screen('Settings');
   key('DPAD_CENTER'); await screen('Back to Home','Appearance','Root Cellar');
+  key('DPAD_UP'); await screen('Connect YouTube');
+  key('DPAD_CENTER'); await screen('Connect YouTube','Back');
+  key('BACK'); await screen('Connect YouTube','Appearance');
+  key('DPAD_DOWN'); await screen('Back to Home');
   key('BACK'); await screen('Settings','Recommended');
   key('DPAD_RIGHT'); await screen('Open Search');
   key('DPAD_CENTER'); await screen('Back to Home','Search YouTube');
@@ -56,7 +60,7 @@ try {
   key('BACK'); await screen('View subscriptions','From your subscriptions');
   key('DPAD_LEFT'); await screen('Home');
   key('DPAD_RIGHT'); await screen('Open Search');
-  console.log('Passed: Android TV launcher, Home shelves, four destinations, D-pad and Back focus restoration.');
+  console.log('Passed: Android TV launcher, Home shelves, four destinations, signed-out account panel, D-pad and Back focus restoration.');
 } finally {
   run('shell','rm','-f',dumpPath);
 }

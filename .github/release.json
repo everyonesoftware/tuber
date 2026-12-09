@@ -29,6 +29,11 @@
       "inputs": [
         "apps/android-tv/", "scripts/test-android-tv-native.sh", "scripts/prepare-android-tv-release.mjs",
         "apps/android/gradlew", "apps/android/gradle/wrapper/",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/YouTubeAuth.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/TvYouTubeAuth.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/YouTubeLoginStore.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/HistoryResults.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/WatchPlayerContext.java",
         "apps/android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png"
       ]
     },

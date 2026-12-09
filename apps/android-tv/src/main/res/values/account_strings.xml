@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connect_youtube">Connect YouTube</string>
+    <string name="manage_accounts">Manage YouTube accounts</string>
+    <string name="switch_accounts">Switch accounts</string>
+    <string name="current_profile">Switch accounts. Current YouTube profile: %1$s</string>
+    <string name="switch_accounts_detail">Choose a Google account signed in to Tuber on this TV.</string>
+    <string name="active_account">%1$s · Active</string>
+    <string name="account_profile">%1$s\nYouTube profile: %2$s</string>
+    <string name="add_google_account">Add Google account</string>
+    <string name="switch_profile">Switch YouTube profile</string>
+    <string name="choose_profile">Choose a YouTube profile</string>
+    <string name="personal_profile">Personal profile</string>
+    <string name="brand_profile">Brand channel</string>
+    <string name="profile_kind">%1$s · %2$s</string>
+    <string name="account_back">Back</string>
+    <string name="account_cancel">Cancel</string>
+    <string name="account_looking_up">Loading YouTube profiles…</string>
+    <string name="account_connecting">Getting a sign-in code…</string>
+    <string name="account_saving">Saving your selection…</string>
+    <string name="account_removing">Removing the account from this TV…</string>
+    <string name="account_pair">Sign in with your phone</string>
+    <string name="account_pair_steps">Scan the QR code, or open %1$s on another device. Enter this code and approve on that device.</string>
+    <string name="account_qr_desc">Activation page QR code</string>
+    <string name="account_waiting">Waiting for approval…</string>
+    <string name="account_retry">Try again</string>
+    <string name="account_new_code">Get a new code</string>
+    <string name="account_sign_out">Sign out</string>
+    <string name="account_remove_title">Sign out on this TV?</string>
+    <string name="account_remove_detail">This removes %1$s and their linked YouTube profiles from Tuber on this TV. Other accounts stay signed in. It does not sign you out of Google elsewhere.</string>
+    <string name="account_remove_action">Sign out on this TV</string>
+    <string name="account_error_title">YouTube account</string>
+    <string name="account_expired">This code has expired.</string>
+    <string name="account_declined">YouTube sign-in was declined.</string>
+    <string name="account_offline">Could not reach YouTube. Try again.</string>
+    <string name="account_reconnect">YouTube could not renew this sign-in. Sign out of this account on this TV and connect it again.</string>
+    <string name="account_no_profiles">YouTube did not return any profiles for this sign-in.</string>
+    <string name="account_storage">Could not update the saved sign-ins on this TV.</string>
+    <string name="account_sign_out_unrecorded">Could not record sign-out on this TV. This account may return if you reopen Tuber. Try signing out again.</string>
+    <string name="account_capacity">There is no room for another saved account. Sign out of one on this TV first.</string>
+    <string name="account_provider_error">YouTube sign-in is unavailable right now.</string>
+    <string name="accounts_only">Account connected. Recommendations, subscriptions, history, and playback are not available on TV yet.</string>
+</resources>

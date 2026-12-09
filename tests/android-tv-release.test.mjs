@@ -162,49 +162,143 @@ test('TV native smoke refuses a missing APK before touching an emulator', t => {
   assert.match(result.stderr,/Signed Android TV APK required/);
 });
 
-test('TV signed producer stages exact bytes only after native smoke passes', t => {
+test('TV signed native gate refuses to boot without both debug fixture APKs', t => {
+  const {cwd} = fixture(t);
+  for (const name of ['signed.apk', 'debug.apk']) writeFileSync(join(cwd,name),'fixture');
+  for (const args of [['signed.apk'], ['signed.apk','debug.apk','missing-test.apk']]) {
+    const result = spawnSync('bash', [path('test-android-tv-native.sh'), ...args], {cwd, encoding:'utf8',
+      env:{...process.env,RELEASE_VERSION:version,RELEASE_SIGNING_ENABLED:'true',ANDROID_HOME:''}});
+    assert.equal(result.status,1,result.stderr);
+    assert.match(result.stderr,/instrumentation requires both debug APKs/);
+  }
+});
+
+test('TV producer stages signed bytes only after signed smoke and both account fixture classes pass', t => {
   const {cwd,dir,git} = fixture(t);
   const sdk = join(dir,'sdk'), tools = join(sdk,'build-tools/36.0.0');
-  mkdirSync(tools,{recursive:true});
+  const bin = join(dir,'bin'), calls = join(dir,'calls'), results = join(dir,'results');
+  for (const subdir of [tools,bin,join(sdk,'platform-tools'),join(sdk,'emulator'),
+    join(sdk,'cmdline-tools/latest/bin'),join(sdk,'system-images/android-36/android-tv/x86_64')]) mkdirSync(subdir,{recursive:true});
+  writeFileSync(join(sdk,'system-images/android-36/android-tv/x86_64/package.xml'),'');
   mkdirSync(join(cwd,'scripts'));
   const sh = (name, body) => writeFileSync(name,`#!/usr/bin/env bash\nset -eu\n${body}\n`,{mode:0o755});
   const noSecrets = '[[ -z ${RELEASE_KEYSTORE_BASE64:-} && -z ${RELEASE_KEYSTORE_PASSWORD:-} && -z ${RELEASE_KEY_ALIAS:-} && -z ${RELEASE_KEY_PASSWORD:-} ]]';
   writeFileSync(join(cwd,'.gitignore'),'/artifacts/\n/apps/android-tv/build/\n');
   sh(join(cwd,'apps/android/gradlew'), `${noSecrets}
-dir=apps/android-tv/build/outputs/apk/release
-mkdir -p "$dir"
-printf 'unsigned fixture' > "$dir/TuberTV-release-unsigned.apk"`);
+printf 'gradle %s\\n' "$*" >> "$FIXTURE_CALLS"
+dir=apps/android-tv/build/outputs/apk
+mkdir -p "$dir/release"
+printf 'unsigned fixture' > "$dir/release/TuberTV-release-unsigned.apk"
+if [[ " $* " == *' :assembleDebug '* && " $* " == *' :assembleDebugAndroidTest '* ]]; then
+  mkdir -p "$dir/debug" "$dir/androidTest/debug"
+  printf 'debug fixture' > "$dir/debug/TuberTV-debug.apk"
+  printf 'androidTest fixture' > "$dir/androidTest/debug/TuberTV-debug-androidTest.apk"
+fi`);
   sh(join(tools,'aapt'), `printf "%s\\n" "package: name='${packageId}' versionCode='3' versionName='0.1.3' platformBuildVersionName='16'" "leanback-launchable-activity: name='${packageId}.LivingRoomActivity' label='Tuber' banner='res/drawable/tv_banner.xml'"`);
   sh(join(tools,'apksigner'), String.raw`
 case "$*" in
   'verify apps/'*) printf 'DOES NOT VERIFY\nERROR: Missing META-INF/MANIFEST.MF\n'; exit 1;;
   'verify --verbose --print-certs '*) printf '%s\n' 'Signer #1 certificate SHA-256 digest: ${signer}';;
+  'verify '*) [[ $(< "$2") == 'signed fixture' ]];;
   'sign '*)
     while [[ $1 != --out ]]; do shift; done
     [[ $(< "$3") == 'unsigned fixture' ]]
     printf 'signed fixture' > "$2";;
   *) exit 99;;
 esac`);
-  sh(join(cwd,'scripts/test-android-tv-native.sh'), `
-[[ $(< "$1") == 'signed fixture' && ! -e artifacts/android-tv-ci ]]
-${noSecrets}
-printf 'Smoke reached\\n'
+  // Exercise the real native gate with a fake SDK; no emulator or device is accessed.
+  sh(join(cwd,'scripts/test-android-tv-native.sh'), 'OSTYPE=linux-gnu\n' + readFileSync(path('test-android-tv-native.sh'),'utf8'));
+  sh(join(sdk,'cmdline-tools/latest/bin/avdmanager'), String.raw`
+[[ $* == 'create avd -n '* ]]
+printf '%s\n' "$4" > "$ANDROID_AVD_HOME/name"`);
+  sh(join(sdk,'emulator/emulator'), String.raw`
+printf '%s\n' "$$" > "$ANDROID_AVD_HOME/pid"
+exec sleep 60`);
+  sh(join(bin,'node'), `${noSecrets}
+[[ $1 == apps/android-tv/smoke.mjs && $3 == emulator-5556 && ! -e artifacts/android-tv-ci ]]
+printf 'smoke\\n' >> "$FIXTURE_CALLS"
 exit "$FIXTURE_SMOKE_STATUS"`);
+  sh(join(sdk,'platform-tools/adb'), String.raw`
+if [[ $* == devices ]]; then exit 0; fi
+[[ $1 == -s && $2 == emulator-5556 ]]
+shift 2
+case "$*" in
+  'emu avd name') [[ -s $ANDROID_AVD_HOME/pid ]] && printf '%s\nOK\n' "$(< "$ANDROID_AVD_HOME/name")";;
+  'emu kill') kill "$(< "$ANDROID_AVD_HOME/pid")";;
+  'shell getprop sys.boot_completed') echo 1;;
+  'shell getprop ro.build.version.sdk') echo 36;;
+  'shell getprop ro.product.cpu.abi') echo x86_64;;
+  'shell pm has-feature android.software.leanback') echo true;;
+  'shell pm path android') echo package:android;;
+  'shell dumpsys package ${packageId}') printf '    versionName=0.1.3\n    versionCode=3 minSdk=26\n';;
+  'shell pm path ${packageId}') echo package:/data/app/fixture/base.apk;;
+  'shell sha256sum '*) sha256sum "$ANDROID_AVD_HOME/installed";;
+  'shell input keyevent KEYCODE_WAKEUP') ;;
+  'install --no-streaming '*)
+    printf 'install %s\n' "$(< "$3")" >> "$FIXTURE_CALLS"
+    cp "$3" "$ANDROID_AVD_HOME/installed";;
+  'uninstall '*) printf '%s\n' "$*" >> "$FIXTURE_CALLS"; printf 'Success\r\n';;
+  'shell am instrument -w -r ${packageId}.test/androidx.test.runner.AndroidJUnitRunner')
+    [[ ! -e artifacts/android-tv-ci ]]
+    printf 'instrument\n' >> "$FIXTURE_CALLS"
+    cat "$FIXTURE_RESULTS";;
+  *) printf 'Unexpected adb call: %s\n' "$*" >&2; exit 99;;
+esac`);
   git('add','.'); git('commit','-m','producer fixture');
   const sourceSha = git('rev-parse','HEAD');
-  const run = status => spawnSync('bash', ['-c','OSTYPE=linux-gnu; source "$1"','fixture',path('build-android-tv.sh')], {cwd, encoding:'utf8',
-    env:{...process.env, ANDROID_HOME:sdk.replaceAll('\\','/'), RUNNER_TEMP:dir.replaceAll('\\','/'), GITHUB_SHA:sourceSha,
+  const posix = name => name.replaceAll('\\','/').replace(/^([a-z]):\//i, (_, drive) => process.platform === 'win32' ? `/${drive.toLowerCase()}/` : `${drive}:/`);
+  const run = (output, signing='true', smokeStatus='0') => {
+    writeFileSync(calls,'');
+    writeFileSync(results,output);
+    return spawnSync('bash', ['-c','export PATH="$FIXTURE_BIN:$PATH"; OSTYPE=linux-gnu; source "$1"','fixture',path('build-android-tv.sh')], {cwd, encoding:'utf8', timeout:30_000,
+    env:{...process.env, ANDROID_HOME:posix(sdk), RUNNER_TEMP:posix(dir), GITHUB_SHA:sourceSha, GITHUB_ACTIONS:'false', TV_SMOKE_PORT:'5556',
+      FIXTURE_BIN:posix(bin), FIXTURE_CALLS:posix(calls), FIXTURE_RESULTS:posix(results), FIXTURE_SMOKE_STATUS:smokeStatus,
       GITHUB_EVENT_NAME:'workflow_dispatch', GITHUB_REPOSITORY:'everyonesoftware/tuber', GITHUB_REF:'refs/heads/main',
-      RELEASE_VERSION:'0.1.3', RELEASE_ARTIFACT_DIR:'artifacts/android-tv-ci', RELEASE_SIGNING_ENABLED:'true',
+      RELEASE_VERSION:'0.1.3', RELEASE_ARTIFACT_DIR:'artifacts/android-tv-ci', RELEASE_SIGNING_ENABLED:signing,
       RELEASE_KEYSTORE_BASE64:'ZGlzcG9zYWJsZS1maXh0dXJl', RELEASE_KEYSTORE_PASSWORD:'fixture', RELEASE_KEY_ALIAS:'fixture',
-      RELEASE_KEY_PASSWORD:'fixture', FIXTURE_SMOKE_STATUS:String(status)}});
+      RELEASE_KEY_PASSWORD:'fixture'}});
+  };
   const target = join(cwd,'artifacts/android-tv-ci');
-  const failed = run(71);
-  assert.equal(failed.status,71,failed.stderr);
-  assert.match(failed.stdout,/Smoke reached/);
+  const commandLog = () => readFileSync(calls,'utf8').trim().split('\n');
+  const gradle = 'gradle -p apps/android-tv -PtuberTvBuildVersion=0.1.3 :lintDebug :assembleRelease';
+  const unsigned = run('', 'false'), unsignedName = 'Tuber-android-tv-0.1.3-unsigned.apk';
+  assert.equal(unsigned.status,0,unsigned.stderr);
+  assert.deepEqual(commandLog(),[`${gradle} --console=plain --max-workers=2`]);
+  assert.equal(readFileSync(join(target,unsignedName),'utf8'),'unsigned fixture');
+  assert.equal(readFileSync(join(target,`${unsignedName}.sha256`),'utf8'),`${digest('unsigned fixture')}  ${unsignedName}\n`);
+  assert.deepEqual(JSON.parse(readFileSync(join(target,'build.android-tv.json'),'utf8')),
+    {platform,packageId,version:'0.1.3',versionCode:3,sourceSha,signed:false,signerSha256:null});
+  rmSync(target,{recursive:true});
+  const result = (name, test='fixture', code=0) => `INSTRUMENTATION_STATUS: class=${name}\nINSTRUMENTATION_STATUS: test=${test}\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=${name}\nINSTRUMENTATION_STATUS: test=${test}\nINSTRUMENTATION_STATUS_CODE: ${code}\n`;
+  const end = n => `INSTRUMENTATION_RESULT: stream=\n\nOK (${n} test${n === 1 ? '' : 's'})\n\nINSTRUMENTATION_CODE: -1\n`;
+  const qrClass = `${packageId}.TvAccountQrTest`;
+  const qr = result(qrClass), accounts = result('com.everyonesoftware.yourtube.TvAccountsTest');
+  const refresh = result('com.everyonesoftware.yourtube.TvRefreshDispatchTest');
+  const full = qr + accounts + refresh + end(3);
+  const failedSmoke = run(full, 'true', '71');
+  assert.equal(failedSmoke.status,71,failedSmoke.stderr);
+  assert.deepEqual(commandLog().slice(1),['install signed fixture','smoke']);
   assert.equal(existsSync(target),false);
-  const passed = run(0), name = 'Tuber-android-tv-0.1.3.apk';
+  for (const [label,output] of [
+    ['assertion',result(qrClass,'fixture',-2) + '\nFAILURES!!!\nprivate-assertion-value\nINSTRUMENTATION_CODE: -1\n'],
+    ['crash even with a success summary', 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\n'+full],
+    ['successful adb exit but no tests',end(0)],
+    ['missing account class',qr+refresh+end(2)],
+    ['missing refresh class',qr+accounts+end(2)],
+    ['missing successful completion',qr+accounts+end(3)],
+    ['missing final runner code',full.replace('INSTRUMENTATION_CODE: -1','')],
+  ]) {
+    const failed = run(output);
+    assert.equal(failed.status,1,`${label}: ${failed.error ?? failed.stderr}`);
+    assert.match(failed.stderr,/Android TV account instrumentation/);
+    assert.doesNotMatch(failed.stdout+failed.stderr,/private-assertion-value/);
+    assert.equal(existsSync(target),false);
+  }
+  const passed = run(full.replaceAll('\n','\r\n')), name = 'Tuber-android-tv-0.1.3.apk';
   assert.equal(passed.status,0,passed.stderr);
+  assert.deepEqual(commandLog(),[`${gradle} :assembleDebug :assembleDebugAndroidTest --console=plain --max-workers=2`,
+    'install signed fixture','smoke',`uninstall ${packageId}`,'install debug fixture','install androidTest fixture','instrument',
+    `uninstall ${packageId}.test`,`uninstall ${packageId}`]);
   assert.deepEqual(readdirSync(target).sort(),[name,`${name}.sha256`,'build.android-tv.json'].sort());
   assert.equal(readFileSync(join(target,name),'utf8'),'signed fixture');
   assert.equal(readFileSync(join(target,`${name}.sha256`),'utf8'),`${digest('signed fixture')}  ${name}\n`);

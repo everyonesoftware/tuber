@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# Install and exercise the exact signed APK on a dedicated, disposable TV AVD.
+# Smoke the exact signed APK and run account fixtures on a dedicated TV AVD.
 set -euo pipefail
 export LC_ALL=C
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 apk=${1:-}
 [[ -f $apk ]] || fail 'Signed Android TV APK required.'
+debug_apk=${2:-}
+test_apk=${3:-}
+# Keep the one-APK local diagnostic; signed CI must supply both fixture APKs.
+if (( $# != 1 )) || [[ ${RELEASE_SIGNING_ENABLED:-} == true ]]; then
+    (( $# == 3 )) && [[ -f $debug_apk && -f $test_apk ]] || fail 'Android TV account instrumentation requires both debug APKs.'
+fi
 [[ ${RELEASE_VERSION:-} =~ ^0\.1\.[1-9][0-9]{0,8}$ ]] || fail 'Invalid Android TV smoke version.'
 sdk=${ANDROID_HOME:?Android SDK required}
 image='system-images;android-36;android-tv;x86_64'
@@ -109,3 +115,40 @@ remote_sum=$(MSYS2_ARG_CONV_EXCL='*' timeout 30 "${adb[@]}" shell sha256sum "${B
 timeout 20 "${adb[@]}" shell input keyevent KEYCODE_WAKEUP
 timeout 360 node apps/android-tv/smoke.mjs "$adb_bin" "$serial"
 printf 'Exact signed Android TV APK installed and passed native smoke.\n'
+
+if [[ -n $debug_apk ]]; then
+    uninstall() {
+        local result
+        result=$(timeout 45 "${adb[@]}" uninstall "$1" | tr -d '\r') && [[ $result == Success ]] ||
+            fail "Could not uninstall $1 on the owned Android TV emulator."
+    }
+    owns_avd || fail 'Android TV emulator ownership was lost before account instrumentation.'
+    # The signed release and debug app share the package ID but not a signer.
+    uninstall "$package_id"
+    timeout 120 "${adb[@]}" install --no-streaming "$debug_apk"
+    timeout 120 "${adb[@]}" install --no-streaming "$test_apk"
+    timeout 600 "${adb[@]}" shell am instrument -w -r "$package_id.test/androidx.test.runner.AndroidJUnitRunner" \
+        > "$work/instrumentation.log" 2>&1 || fail 'Android TV account instrumentation command failed.'
+    # adb can exit zero for runner failures. Require its JUnit summary to agree
+    # with successful test completions, including every account fixture class.
+    # Do not print raw runner output or assertion values.
+    awk -v qr="$package_id.TvAccountQrTest" -v accounts='com.everyonesoftware.yourtube.TvAccountsTest' \
+        -v refresh='com.everyonesoftware.yourtube.TvRefreshDispatchTest' '
+        { sub(/\r$/, "") }
+        /^INSTRUMENTATION_STATUS: class=/ { current = substr($0, index($0, "=") + 1) }
+        /^INSTRUMENTATION_STATUS_CODE: / {
+            if ($0 == "INSTRUMENTATION_STATUS_CODE: 0") { passed++; classes[current]++ }
+            else if ($0 != "INSTRUMENTATION_STATUS_CODE: 1") failed = 1
+            current = ""
+        }
+        /^OK \([1-9][0-9]* tests?\)$/ { summaries++; expected = substr($0, 5) + 0 }
+        /^(FAILURES!!!|INSTRUMENTATION_FAILED:|(INSTRUMENTATION_RESULT: )?shortMsg=)/ { failed = 1 }
+        /^INSTRUMENTATION_CODE: / { endings++; if ($0 != "INSTRUMENTATION_CODE: -1") failed = 1 }
+        END {
+            if (failed || summaries != 1 || endings != 1 || passed != expected || !classes[qr] || !classes[accounts] || !classes[refresh]) exit 1
+            printf "Android TV account instrumentation passed: %d tests.\n", passed
+        }
+    ' "$work/instrumentation.log" || fail 'Android TV account instrumentation did not complete successfully in every fixture class.'
+    uninstall "$package_id.test"
+    uninstall "$package_id"
+fi

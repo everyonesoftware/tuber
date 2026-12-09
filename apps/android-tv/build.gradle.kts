@@ -15,11 +15,39 @@ android {
         }
         versionCode = ciVersion?.substringAfterLast('.')?.toInt() ?: 1
         versionName = ciVersion ?: "0.1.0-dev"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.zxing:core:3.5.4")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+}
+
+// Reuse the phone transport and device ID storage without pulling in phone UI or playback.
+abstract class TvAccountSources : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+    @get:OutputDirectory abstract val output: DirectoryProperty
+    @get:Inject abstract val files: FileSystemOperations
+
+    @TaskAction fun copySources() = files.sync {
+        from(sources) { into("com/everyonesoftware/yourtube") }
+        into(output)
+    }.let { Unit }
+}
+
+val tvAccountSources = tasks.register<TvAccountSources>("tvAccountSources") {
+    val phone = layout.projectDirectory.dir("../android/app/src/main/java/com/everyonesoftware/yourtube")
+    sources.from(listOf("YouTubeAuth", "TvYouTubeAuth", "YouTubeLoginStore", "HistoryResults", "WatchPlayerContext")
+        .map { phone.file("$it.java") })
+    output.set(layout.buildDirectory.dir("generated/tvAccountSources"))
 }
 
 abstract class TvBrandAssets : DefaultTask() {
@@ -39,4 +67,5 @@ val tvBrandAssets = tasks.register<TvBrandAssets>("tvBrandAssets") {
 }
 androidComponents.onVariants { variant ->
     variant.sources.res?.addGeneratedSourceDirectory(tvBrandAssets, TvBrandAssets::output)
+    variant.sources.java?.addGeneratedSourceDirectory(tvAccountSources, TvAccountSources::output)
 }

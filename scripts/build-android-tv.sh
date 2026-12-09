@@ -28,9 +28,11 @@ require_exact_checkout() {
 }
 if [[ $RELEASE_SIGNING_ENABLED == true ]]; then require_exact_checkout; fi
 
+tasks=(:lintDebug :assembleRelease)
+if [[ $RELEASE_SIGNING_ENABLED == true ]]; then tasks+=(:assembleDebug :assembleDebugAndroidTest); fi
 env -u RELEASE_KEYSTORE_BASE64 -u RELEASE_KEYSTORE_PASSWORD -u RELEASE_KEY_ALIAS -u RELEASE_KEY_PASSWORD \
     bash apps/android/gradlew -p apps/android-tv -PtuberTvBuildVersion="$RELEASE_VERSION" \
-    :lintDebug :assembleRelease --console=plain --max-workers=2
+    "${tasks[@]}" --console=plain --max-workers=2
 
 apk=apps/android-tv/build/outputs/apk/release/TuberTV-release-unsigned.apk
 sdk_bin="${ANDROID_HOME:?Android SDK required}/build-tools/36.0.0"
@@ -70,7 +72,9 @@ if [[ $RELEASE_SIGNING_ENABLED == true ]]; then
     [[ $signers == "Signer #1 certificate SHA-256 digest: $signer" ]] || fail 'Unexpected Android TV APK signer.'
     apk="$private/$name"
     fingerprint="\"$signer\""
-    bash scripts/test-android-tv-native.sh "$apk"
+    bash scripts/test-android-tv-native.sh "$apk" \
+        apps/android-tv/build/outputs/apk/debug/TuberTV-debug.apk \
+        apps/android-tv/build/outputs/apk/androidTest/debug/TuberTV-debug-androidTest.apk
     require_exact_checkout
     umask 022
 fi

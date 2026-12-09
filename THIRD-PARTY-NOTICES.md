@@ -2,7 +2,7 @@
 
 ## MediaServiceCore / SmartTube HTTP behavior reference
 
-Tuber's experimental Windows C# YouTube core adapts HTTP request behavior and parsing patterns from yuliskov/MediaServiceCore, pinned at commit `c1d202fc21bd97d800a5f92d058cd8f5fbbd65d8`.
+Tuber's experimental Windows and Android YouTube clients adapt HTTP request behavior and parsing patterns from yuliskov/MediaServiceCore, pinned at commit `c1d202fc21bd97d800a5f92d058cd8f5fbbd65d8`. Android TV reuses the Android account transport.
 
 Upstream repository: https://github.com/yuliskov/MediaServiceCore
 
