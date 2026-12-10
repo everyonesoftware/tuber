@@ -174,7 +174,9 @@ public final class MainActivity extends ComponentActivity {
         overlay.bind(stage, theme, this::openPlaybackProgress,
                 this::closePlayer, this::togglePlayback, this::openPlayerAction, this::openPlayerVolume,
                 () -> setChaptersOpen(!chaptersOpen), chapterPanel::setCurrent);
-        accountActions = new PlaybackAccountActions(this, theme, findViewById(R.id.portrait_account_actions),
+        LinearLayout portraitActions = findViewById(R.id.portrait_account_actions);
+        overlay.bindPortraitAccountActions(portraitActions, findViewById(R.id.account_actions_fallback));
+        accountActions = new PlaybackAccountActions(this, theme, portraitActions,
                 findViewById(R.id.video_account_notice), findViewById(R.id.dismiss_video_account_notice), overlay,
                 authForTest == null ? PlaybackAccountActions.provider() : videoActionsForTest, overlay::armHide);
         findViewById(R.id.local_player).addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
@@ -695,9 +697,11 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void renderAccountActions() {
-        if (accountActions != null && signIn != null) accountActions.render(onlineVideo,
+        if (accountActions == null || signIn == null) return;
+        accountActions.render(onlineVideo,
                 onlineOwner == signIn.selected ? onlineOwner : null, canUseVideoAccountActions(),
                 !overlay.usesDock() || player == null, signIn);
+        overlay.placePortraitAccountActions(player != null && !overlay.usesDock());
     }
 
     private void togglePlayback() {

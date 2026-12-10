@@ -71,15 +71,11 @@
                     android:layout_height="112dp" android:layout_weight="1">
                   <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
                     <LinearLayout android:id="@+id/online_metadata" android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp" android:gravity="center_vertical" android:orientation="horizontal" android:visibility="gone">
-                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                            <TextView android:id="@+id/online_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-                                android:textSize="20sp" android:maxLines="2" android:ellipsize="end" />
-                            <TextView android:id="@+id/online_channel" android:layout_width="match_parent" android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" />
-                        </LinearLayout>
-                        <LinearLayout android:id="@+id/portrait_account_actions" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp" android:orientation="horizontal" android:visibility="gone" />
+                        android:layout_marginTop="12dp" android:orientation="vertical" android:visibility="gone">
+                        <TextView android:id="@+id/online_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:textSize="20sp" android:maxLines="2" android:ellipsize="end" />
+                        <TextView android:id="@+id/online_channel" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" />
                     </LinearLayout>
                     <FrameLayout android:id="@+id/portrait_account_feedback" android:layout_width="match_parent" android:layout_height="wrap_content">
                       <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical"
@@ -104,6 +100,10 @@
                         <Button android:id="@+id/open_youtube" android:tag="openYouTube"
                             android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/playback_open_youtube" />
                     </LinearLayout>
+                    <FrameLayout android:id="@+id/account_actions_fallback" android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <LinearLayout android:id="@+id/portrait_account_actions" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:layout_gravity="end" android:orientation="horizontal" android:visibility="gone" />
+                    </FrameLayout>
                   </LinearLayout>
                 </androidx.core.widget.NestedScrollView>
               </LinearLayout>

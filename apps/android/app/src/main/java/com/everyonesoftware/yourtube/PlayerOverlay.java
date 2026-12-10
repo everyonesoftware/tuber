@@ -60,6 +60,9 @@ public final class PlayerOverlay extends FrameLayout {
     private static final Action[] WINDOWED_ACTIONS = {Action.SPEED, Action.QUALITY, Action.CAPTIONS, Action.SHARE};
     private final LinearLayout center, dock, corner, primary, row, buttons, first, second, portraitTransport;
     private final LinearLayout chapterSlot, portraitActions;
+    private final HorizontalScrollView portraitActionScroll;
+    private View portraitAccountActions;
+    private FrameLayout accountActionsFallback;
     private final HorizontalScrollView overflow;
     private final LinearLayout overflowRow;
     private final ImageButton play, rewind, forward, progress, close, fullscreen, volume;
@@ -138,6 +141,11 @@ public final class PlayerOverlay extends FrameLayout {
         portraitTransport.setPadding(dp(12), 0, dp(12), 0);
         chapterSlot = layout(false, Gravity.START | Gravity.CENTER_VERTICAL);
         portraitActions = layout(false, Gravity.END | Gravity.CENTER_VERTICAL);
+        portraitActionScroll = new HorizontalScrollView(context);
+        portraitActionScroll.setFocusable(false);
+        portraitActionScroll.setHorizontalScrollBarEnabled(false);
+        portraitActionScroll.setFillViewport(true);
+        portraitActionScroll.addView(portraitActions, new FrameLayout.LayoutParams(-2, -1));
         place(chapterSlot, chapter, -2, target, 0);
         chapter.setMaxWidth(dp(212));
         addView(portraitTransport, new LayoutParams(-1, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
@@ -251,6 +259,27 @@ public final class PlayerOverlay extends FrameLayout {
         int visibility = visible ? VISIBLE : GONE;
         actionButtons[Action.LIKE.ordinal()].setVisibility(visibility);
         actionButtons[Action.SAVE.ordinal()].setVisibility(visibility);
+    }
+
+    void bindPortraitAccountActions(View actions, FrameLayout fallback) {
+        portraitAccountActions = actions;
+        accountActionsFallback = fallback;
+    }
+
+    void placePortraitAccountActions(boolean inline) {
+        View actions = portraitAccountActions;
+        ViewGroup destination = inline ? portraitActions : accountActionsFallback;
+        if (actions.getParent() != destination) {
+            if (actions.getParent() instanceof ViewGroup oldParent) oldParent.removeView(actions);
+            if (inline) portraitActions.addView(actions, 0, new LinearLayout.LayoutParams(-2, target));
+            else accountActionsFallback.addView(actions, new FrameLayout.LayoutParams(-2, -2, Gravity.END));
+        }
+        paintVisibility();
+    }
+
+    private boolean hasInlineAccountActions() {
+        return portraitAccountActions != null && portraitAccountActions.getParent() == portraitActions
+                && portraitAccountActions.getVisibility() == VISIBLE;
     }
 
     void paintAccountActions(PhoneTheme.Palette p, Boolean liked, Boolean saved, boolean liking, boolean saving) {
@@ -515,7 +544,7 @@ public final class PlayerOverlay extends FrameLayout {
         row.removeAllViews();
         overflowRow.removeAllViews();
         portraitTransport.removeAllViews();
-        portraitActions.removeAllViews();
+        for (Action action : WINDOWED_ACTIONS) portraitActions.removeView(actionButtons[action.ordinal()]);
         center.removeAllViews();
         corner.removeAllViews();
         first.removeAllViews();
@@ -544,7 +573,7 @@ public final class PlayerOverlay extends FrameLayout {
             place(center, play, dp(60), dp(60), 0);
             place(center, forward, target, target, 0);
             portraitTransport.addView(chapterSlot);
-            portraitTransport.addView(portraitActions);
+            portraitTransport.addView(portraitActionScroll);
             for (Action action : WINDOWED_ACTIONS) place(portraitActions, actionButtons[action.ordinal()], target, target, 0);
             fitPortraitTransport(getWidth());
             dock.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0x90000000}));
@@ -658,7 +687,10 @@ public final class PlayerOverlay extends FrameLayout {
         seek.setVisibility(playable ? VISIBLE : GONE);
         row.setVisibility(playable ? VISIBLE : GONE);
         time.setVisibility(quiet ? INVISIBLE : VISIBLE);
-        portraitTransport.setVisibility(active && portrait && playable ? VISIBLE : GONE);
+        portraitTransport.setVisibility(active && portrait && (playable || hasInlineAccountActions()) ? VISIBLE : GONE);
+        for (Action action : WINDOWED_ACTIONS) {
+            actionButtons[action.ordinal()].setVisibility(!portrait || playable ? VISIBLE : GONE);
+        }
         chapter.setVisibility(canChooseChapter() ? VISIBLE : INVISIBLE);
         chapterSlot.setVisibility(splitPortraitTransport && chapter.getVisibility() != VISIBLE ? GONE : VISIBLE);
     }
@@ -775,15 +807,16 @@ public final class PlayerOverlay extends FrameLayout {
     }
 
     private void fitPortraitTransport(int width) {
-        int actionWidth = WINDOWED_ACTIONS.length * target;
+        int actionWidth = ((playable ? WINDOWED_ACTIONS.length : 0) + (hasInlineAccountActions() ? 2 : 0)) * target;
         int padding = Math.min(dp(12), Math.max(0, (width - actionWidth) / 2));
         boolean split = width < actionWidth + 2 * padding + dp(96);
         if (portraitTransport.getPaddingLeft() != padding) portraitTransport.setPadding(padding, 0, padding, 0);
-        if (chapterSlot.getLayoutParams().height != target || splitPortraitTransport != split) {
+        var actionsSize = (LinearLayout.LayoutParams) portraitActionScroll.getLayoutParams();
+        if (actionsSize.height != target || splitPortraitTransport != split) {
             splitPortraitTransport = split;
             portraitTransport.setOrientation(split ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             chapterSlot.setLayoutParams(new LinearLayout.LayoutParams(split ? -1 : 0, target, split ? 0 : 1));
-            portraitActions.setLayoutParams(new LinearLayout.LayoutParams(split ? -1 : -2, target));
+            portraitActionScroll.setLayoutParams(new LinearLayout.LayoutParams(split ? -1 : -2, target));
         }
         chapterSlot.setVisibility(split && chapter.getVisibility() != VISIBLE ? GONE : VISIBLE);
     }

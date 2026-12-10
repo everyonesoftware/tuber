@@ -691,7 +691,7 @@ public final class SignInFlowTest {
         });
     }
 
-    @Test public void signedInPortraitShowsIconOnlyAccountActionsBesideVideoDetails() throws Exception {
+    @Test public void signedInPortraitShowsIconOnlyAccountActionsInPlayerRow() throws Exception {
         withFixture(new Fake(false), store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             MainActivity.resolverForTest = (id, attempt) -> OnlineMediaTest.fixture(id, attempt);
@@ -710,14 +710,44 @@ public final class SignInFlowTest {
                     assertNotNull(like.getContentDescription());
                     assertNotNull(save.getContentDescription());
                     View title = activity.findViewById(R.id.online_title), byline = activity.findViewById(R.id.online_channel);
-                    int[] action = new int[2], text = new int[2];
-                    like.getLocationInWindow(action);
-                    for (View detail : List.of(title, byline)) {
-                        detail.getLocationInWindow(text);
-                        assertTrue("Icons must sit to the right of the video details", action[0] >= text[0] + detail.getWidth());
+                    View speed = root.findViewWithTag("playerAction:speed");
+                    View quality = root.findViewWithTag("playerAction:quality");
+                    View captions = root.findViewWithTag("playerAction:captions");
+                    View share = root.findViewWithTag("playerAction:share");
+                    View picture = activity.findViewById(R.id.player);
+                    View details = activity.findViewById(R.id.player_details);
+                    int[] row = new int[2], position = new int[2];
+                    speed.getLocationInWindow(row);
+                    picture.getLocationInWindow(position);
+                    assertTrue("The action row must sit below the picture", row[1] >= position[1] + picture.getHeight());
+                    int end = Integer.MIN_VALUE;
+                    int target = PhoneTheme.dp(like, 48);
+                    var actionsInRow = List.of(like, save, speed, quality, captions, share);
+                    for (View button : actionsInRow) {
+                        button.getLocationInWindow(position);
+                        assertEquals("All actions must share the same row", row[1], position[1]);
+                        assertTrue("Actions must not overlap", position[0] >= end);
+                        end = position[0] + button.getWidth();
+                        assertTrue(button.getWidth() >= target && button.getHeight() >= target);
                     }
-                    int dp48 = PhoneTheme.dp(like, 48);
-                    assertTrue(like.getWidth() >= dp48 && save.getWidth() >= dp48);
+                    details.getLocationInWindow(position);
+                    int contentLeft = position[0] + details.getPaddingLeft();
+                    int contentWidth = details.getWidth() - details.getPaddingLeft() - details.getPaddingRight();
+                    for (View detail : List.of(title, byline)) {
+                        detail.getLocationInWindow(position);
+                        assertEquals(contentLeft, position[0]);
+                        assertEquals("Details must span the available width", contentWidth, detail.getWidth());
+                        assertTrue(position[1] >= row[1] + speed.getHeight());
+                    }
+                    boolean needsScroll = picture.getWidth() < actionsInRow.size() * target;
+                    for (View button : actionsInRow) {
+                        if (needsScroll) button.requestRectangleOnScreen(
+                                new android.graphics.Rect(0, 0, button.getWidth(), button.getHeight()), true);
+                        var visible = new android.graphics.Rect();
+                        assertTrue(button.getGlobalVisibleRect(visible));
+                        assertTrue(visible.width() >= target && visible.height() >= target);
+                    }
+                    if (needsScroll) like.requestRectangleOnScreen(new android.graphics.Rect(0, 0, target, target), true);
                 });
                 waitFor(scenario, activity -> hasState(activity.findViewById(android.R.id.content)
                         .findViewWithTag("portraitLike"), "Not liked"), "confirmed initial Like state");
