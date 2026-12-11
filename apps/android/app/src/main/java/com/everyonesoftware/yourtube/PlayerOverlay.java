@@ -209,8 +209,7 @@ public final class PlayerOverlay extends FrameLayout {
         bringChildToFront(findViewById(R.id.loading_video));
         bindSponsorAction(theme);
         stage.setOnClickListener(v -> {
-            if (active && usesDock()) setControls(!shown);
-            else if (active && playable) {
+            if (active && playable) {
                 setControls(true);
                 togglePlay.run();
                 flashWindowTransport();
@@ -676,14 +675,14 @@ public final class PlayerOverlay extends FrameLayout {
             if (sponsorAction != null && sponsorAction.isShown()) requestLayout();
         }
         if (stage != null) {
-            stage.setClickable(active && (!portrait || playable));
-            stage.setContentDescription(!active ? null : !portrait ? getContext().getText(R.string.player_toggle_controls)
-                    : playable ? play.getContentDescription() : null);
+            stage.setClickable(active && playable);
+            stage.setContentDescription(active && playable ? play.getContentDescription() : null);
         }
         center.setVisibility(portrait && active && playable && (!quiet || feedback || center.hasFocus()) ? VISIBLE : INVISIBLE);
         dock.setVisibility(active && (portrait || playable && shown) ? VISIBLE : INVISIBLE);
         boolean chromeVisible = !portrait || portraitChromeVisible();
         corner.setVisibility(!active ? GONE : chromeVisible ? VISIBLE : INVISIBLE);
+        close.setVisibility(full ? GONE : VISIBLE);
         progress.setVisibility(!portrait && !shown && playable ? INVISIBLE : VISIBLE);
         fullscreen.setVisibility(chromeVisible ? VISIBLE : INVISIBLE);
         seek.setVisibility(playable ? VISIBLE : GONE);

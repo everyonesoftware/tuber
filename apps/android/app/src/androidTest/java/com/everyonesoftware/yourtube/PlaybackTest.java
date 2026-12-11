@@ -288,7 +288,7 @@ public final class PlaybackTest {
         }
     }
 
-    @Test public void windowsStyleFullscreenKeepsPlayerAndCloseReleasesIt() {
+    @Test public void fullscreenExitsKeepPlaybackAndWindowedCloseReleasesIt() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             MainActivity[] original = {null};
             Player[] attached = {null};
@@ -313,13 +313,13 @@ public final class PlaybackTest {
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
                 verifyActionRow(activity);
-                Rect playback = new Rect(), menu = new Rect(), volume = new Rect(), close = new Rect();
+                Rect playback = new Rect(), menu = new Rect(), volume = new Rect();
                 assertTrue(control(root, "playerPlay").getGlobalVisibleRect(playback));
                 assertTrue(control(root, "playerVolume").getGlobalVisibleRect(volume));
                 assertTrue(control(root, "playbackProgress").getGlobalVisibleRect(menu));
-                assertTrue(control(root, "closePlayer").getGlobalVisibleRect(close));
+                assertFalse("Fullscreen must not offer Close video", control(root, "closePlayer").isShown());
                 assertTrue(playback.left < volume.left && playback.top == volume.top);
-                assertTrue(menu.top == close.top && menu.left < close.left && close.top < playback.top);
+                assertTrue(menu.top < playback.top);
                 assertSame(original[0], activity);
                 assertSame(attached[0], stage(activity).getPlayer());
             });
@@ -360,14 +360,47 @@ public final class PlaybackTest {
             scenario.onActivity(activity -> control(activity.findViewById(R.id.root), "playerPlay").performClick());
             await(scenario, player -> player == attached[0] && player.isPlaying() && player.getCurrentPosition() > 8300,
                     "dock play resumes same fullscreen player");
-            tapView(scenario, activity -> stage(activity), .10f, .40f);
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            awaitOrientation(scenario, Configuration.ORIENTATION_PORTRAIT);
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
-                assertFalse(control(root, "playerPlay").isShown());
+                assertSame("Android Back exits fullscreen without closing playback", attached[0], stage(activity).getPlayer());
                 assertTrue(control(root, "closePlayer").isShown());
                 assertTrue(control(root, "closePlayer").performClick());
                 assertNull(stage(activity).getPlayer());
                 assertTrue(root.findViewWithTag("tab:Home").isShown());
+            });
+        }
+    }
+
+    @Test public void fullscreenPictureTapsPauseAndResume() {
+        verifyDockedPictureTaps(true);
+    }
+
+    @Test public void windowedLandscapePictureTapsPauseAndResume() {
+        verifyDockedPictureTaps(false);
+    }
+
+    private void verifyDockedPictureTaps(boolean fullscreen) {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> activity.openSource(fixture(), false));
+            await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "docked touch fixture ready");
+            Player[] attached = {null};
+            scenario.onActivity(activity -> {
+                attached[0] = stage(activity).getPlayer();
+                if (fullscreen) control(activity.findViewById(R.id.root), "playerAction:fullscreen").performClick();
+                else activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+            });
+            awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
+            tapView(scenario, PlaybackTest::stage, .5f, .4f);
+            await(scenario, p -> p == attached[0] && p.isPlaying() && p.getCurrentPosition() > 300,
+                    "tap on paused docked picture resumes playback");
+            tapView(scenario, PlaybackTest::stage, .5f, .4f);
+            await(scenario, p -> p == attached[0] && !p.getPlayWhenReady(), "tap on playing docked picture pauses playback");
+            scenario.onActivity(activity -> {
+                View root = activity.findViewById(R.id.root);
+                assertTrue("Pausing reveals the dock", control(root, "playerPlay").isShown());
+                assertEquals(!fullscreen, control(root, "closePlayer").isShown());
             });
         }
     }

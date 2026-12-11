@@ -15,7 +15,6 @@
     <string name="player_forward">Forward 15 seconds</string>
     <string name="player_seek">Seek video</string>
     <string name="player_volume">Playback volume</string>
-    <string name="player_toggle_controls">Toggle player controls</string>
     <string name="player_more">More playback controls</string>
     <string name="player_chapters">Chapters</string>
     <string name="player_close_chapters">Close chapters</string>
