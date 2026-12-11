@@ -519,7 +519,14 @@ public final class PlaybackTest {
             publishEmpty.get().run();
             await(scenario, player -> player.getPlaybackState() == Player.STATE_ENDED, "empty source ended without error");
             var ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
-            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playbackProgress"), .5f, .5f);
+            // This checks startup timing, not touch routing. Open the real popup through its
+            // launcher without depending on a screen-coordinate tap during a window transition.
+            scenario.onActivity(activity -> {
+                View launcher = control(activity.findViewById(R.id.root), "playbackProgress");
+                assertTrue("Progress launcher stays visible after Ended", launcher.getGlobalVisibleRect(new Rect()));
+                assertTrue("Progress launcher has an action", launcher.performClick());
+            });
+            awaitWindow(ui, "Startup unconfirmed");
             var first = copyStartupSummary(scenario, ui);
             assertTrue("Must observe initial buffering:\n" + first, first.matches("(?s).*Initial buffering: [0-9]+\\.[0-9]{2} s.*"));
             SystemClock.sleep(250);
@@ -527,19 +534,22 @@ public final class PlaybackTest {
             assertTrue(first.contains("Startup: Startup unconfirmed"));
             assertTrue(first.contains("Player ready: Not measured"));
             assertTrue(first.matches("(?s).*Initial buffering: [0-9]+\\.[0-9]{2} s \\(Interrupted\\).*"));
-            awaitWindow(ui, "Startup unconfirmed");
             await(scenario, player -> player.getPlaybackState() == Player.STATE_ENDED, "progress does not change playback");
         }
     }
 
     private static String copyStartupSummary(ActivityScenario<MainActivity> scenario, android.app.UiAutomation ui) {
-        var window = awaitWindow(ui, "Copy startup summary");
-        assertTrue(window.findAccessibilityNodeInfosByText("Copy startup summary").get(0)
-                .performAction(AccessibilityNodeInfo.ACTION_CLICK));
+        String action = activityString(R.string.playback_progress_copy);
+        var window = awaitWindow(ui, action);
+        scenario.onActivity(activity -> activity.getSystemService(android.content.ClipboardManager.class)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Pending fixture copy", "")));
+        clickFlyoutChoice(window, action);
         var text = new AtomicReference<String>();
         scenario.onActivity(activity -> {
             var clip = activity.getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
             assertNotNull(clip);
+            assertEquals("Each click must replace the clipboard contents", activityString(R.string.playback_progress_summary_title),
+                    clip.getDescription().getLabel().toString());
             text.set(clip.getItemAt(0).getText().toString());
         });
         return text.get();
