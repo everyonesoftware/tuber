@@ -478,6 +478,7 @@ public final class PlaybackTest {
             assertTrue("Player ready must be a disclosure", ready.isCheckable());
             assertFalse(ready.isChecked());
             assertTrue(progress.findAccessibilityNodeInfosByText("Initial buffering").isEmpty());
+            assertTrue(progress.findAccessibilityNodeInfosByText("Includes the YouTube video ID").isEmpty());
             assertTrue(progress.findAccessibilityNodeInfosByText("Copy startup summary").get(0)
                     .performAction(AccessibilityNodeInfo.ACTION_CLICK));
             scenario.onActivity(activity -> {
@@ -491,6 +492,10 @@ public final class PlaybackTest {
                 }
                 assertFalse(summary.contains("range"));
                 assertFalse(summary.contains("asset:"));
+                assertFalse(summary.contains("YouTube video ID:"));
+                assertFalse(summary.contains("Playback attempt:"));
+                assertFalse(summary.contains("Previous attempt startup:"));
+                assertFalse(summary.contains("CPU load"));
             });
             assertTrue(ready.performAction(AccessibilityNodeInfo.ACTION_CLICK));
             assertFalse(awaitWindow(ui, "Initial buffering").findAccessibilityNodeInfosByText("Video decoder init").isEmpty());

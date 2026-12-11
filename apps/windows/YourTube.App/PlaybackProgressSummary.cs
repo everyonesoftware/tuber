@@ -99,18 +99,26 @@ internal static class PlaybackProgressSummary
             : $"{label}: {Missing()}";
     }
 
-    public static string Format(PlaybackStartupSnapshot state, int autoHeight, Version version)
+    private static string Result(PlaybackStartupSnapshot state) =>
+        state.Failed ? "Couldn’t start playback" : state.EndedUnconfirmed ? "Video ended before startup was confirmed" :
+        state.SourceReplaced ? "Original source replaced before startup was confirmed" :
+        state.IsFinal ? "Playback started" : FormattableString.Invariant($"{state.Completed} of {PlaybackStartupSnapshot.StepCount} steps complete");
+
+    public static string Format(PlaybackStartupSnapshot state, int autoHeight, Version version,
+        string? videoId = null, int retryCount = 0, PlaybackStartupSnapshot? previous = null)
     {
-        string result = state.Failed ? "Couldn’t start playback" : state.EndedUnconfirmed ? "Video ended before startup was confirmed" :
-            state.SourceReplaced ? "Original source replaced before startup was confirmed" :
-            state.IsFinal ? "Playback started" : FormattableString.Invariant($"{state.Completed} of {PlaybackStartupSnapshot.StepCount} steps complete");
-        var lines = new List<string>
+        var lines = new List<string> { $"Tuber {version.ToString(3)} — Playback progress" };
+        if (videoId is not null && BrowserPolicy.VideoUri(videoId) is not null)
         {
-            $"Tuber {version.ToString(3)} — Playback progress",
-            $"Startup: {result}",
-            $"Total startup time: {Seconds(state.ElapsedMs)}",
-            "Auto startup quality preference: " + (autoHeight == 0 ? "Let Windows decide" : FormattableString.Invariant($"{autoHeight}p"))
-        };
+            lines.Add($"YouTube video ID: {videoId}");
+            lines.Add(retryCount > 0 ? FormattableString.Invariant($"Playback attempt: Retry {retryCount}") : "Playback attempt: Initial");
+            if (retryCount > 0 && previous is not null)
+                lines.Add($"Previous startup: {Result(previous)} ({Seconds(previous.ElapsedMs)})");
+            lines.Add("CPU load before/after retry (if known): [add here]");
+        }
+        lines.Add($"Startup: {Result(state)}");
+        lines.Add($"Total startup time: {Seconds(state.ElapsedMs)}");
+        lines.Add("Auto startup quality preference: " + (autoHeight == 0 ? "Let Windows decide" : FormattableString.Invariant($"{autoHeight}p")));
         for (int i = 0; i < StartupLabels.Count; i++)
         {
             lines.Add($"{StartupLabels[i]}: {Stage(state, state.StepDurations[i], i == state.Completed)}");

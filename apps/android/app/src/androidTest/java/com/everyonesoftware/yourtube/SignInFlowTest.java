@@ -1573,7 +1573,9 @@ public final class SignInFlowTest {
             var calls = new AtomicInteger();
             var release = new CountDownLatch(1);
             MainActivity.resolverForTest = (id, attempt) -> {
-                if (calls.incrementAndGet() != 1) return OnlineMediaTest.fixture(id, attempt);
+                int call = calls.incrementAndGet();
+                if (call == 2) return null;
+                if (call != 1) return OnlineMediaTest.fixture(id, attempt);
                 try {
                     if (!release.await(10, TimeUnit.SECONDS)) throw new AssertionError("Progress never opened");
                     return OnlineMediaTest.incompatibleFixture(id, attempt);
@@ -1589,30 +1591,34 @@ public final class SignInFlowTest {
                 release.countDown();
                 PlaybackTest.awaitWindow(ui, "No compatible audio and video found");
                 PlaybackTest.awaitWindow(ui, "Compatible tracks: 0 video · 1 audio");
+                PlaybackTest.awaitWindow(ui, "Includes the YouTube video ID. Review before sharing an unlisted video.");
+                String initial = copyPlaybackSummary(scenario, ui);
+                assertOnlineReproductionContext(initial, "Initial");
+                assertTrue(initial.contains("\nStartup: No compatible audio and video found\n"));
+                assertFalse(initial.contains("Previous attempt startup:"));
                 assertProgressEscape(scenario, "Retry playback");
                 tap(scenario, "playbackProgress");
                 PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Retry playback"), "Retry playback");
+                PlaybackTest.awaitWindow(ui, "Retry playback");
+                String firstRetry = copyPlaybackSummary(scenario, ui);
+                assertOnlineReproductionContext(firstRetry, "Retry 1");
+                assertTrue(firstRetry.contains("\nPrevious attempt startup: No compatible audio and video found\n"));
+                assertTrue(firstRetry.contains("\nStartup: Couldn’t start playback\n"));
+                PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Retry playback"), "Retry playback");
                 awaitOnlinePlayback(scenario);
-                assertEquals(2, calls.get());
+                assertEquals(3, calls.get());
                 // Retry opens the new attempt, not the old expanded panel.
                 var progress = PlaybackTest.awaitWindow(ui, "Copy startup summary");
                 assertTrue(progress.findAccessibilityNodeInfosByText("Prepare media source").isEmpty());
-                PlaybackTest.clickFlyoutChoice(progress, "Copy startup summary");
-                instrumentation.waitForIdleSync();
-                scenario.onActivity(activity -> {
-                    var clipboard = activity.getSystemService(android.content.ClipboardManager.class);
-                    var clip = clipboard.getPrimaryClip();
-                    assertNotNull(clip);
-                    String text = clip.getItemAt(0).getText().toString();
-                    assertTrue(text.contains("Playback started"));
-                    assertTrue(clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"));
-                    assertTrue(text.contains("Prepare media source:"));
-                    assertTrue(text.contains("Formats inspected: 2"));
-                    assertTrue(text.contains("Compatible tracks: 1 video · 1 audio"));
-                    assertFalse(text.contains("ZYXWVUTSRQP"));
-                    assertFalse(text.contains("googlevideo.com"));
-                    assertFalse(text.contains("Failed"));
-                });
+                String next = copyPlaybackSummary(scenario, ui);
+                assertOnlineReproductionContext(next, "Retry 2");
+                assertTrue(next.contains("\nStartup: Playback started\n"));
+                assertTrue(next.contains("\nPrevious attempt startup: Couldn’t start playback\n"));
+                assertTrue(next.contains("Prepare media source:"));
+                assertTrue(next.contains("Formats inspected: 2"));
+                assertTrue(next.contains("Compatible tracks: 1 video · 1 audio"));
+                assertFalse(next.contains("No compatible audio and video found"));
+                assertFalse(next.contains("Failed"));
                 PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Find video streams"), "Find video streams");
                 PlaybackTest.awaitWindow(ui, "Prepare media source");
                 assertFalse(PlaybackTest.awaitWindow(ui, "Copy startup summary")
@@ -1620,6 +1626,13 @@ public final class SignInFlowTest {
                 assertProgressEscape(scenario, "Copy startup summary");
                 scenario.onActivity(activity -> assertNotNull(
                         ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer()));
+                tap(scenario, "closePlayer");
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                tap(scenario, "playbackProgress");
+                String reopened = copyPlaybackSummary(scenario, ui);
+                assertOnlineReproductionContext(reopened, "Initial");
+                assertFalse(reopened.contains("Previous attempt startup:"));
             } finally {
                 release.countDown();
             }
@@ -1643,7 +1656,7 @@ public final class SignInFlowTest {
                 assertTrue("Missing changed retry failure", failed.contains("Video latest range failure: HTTP 429"));
                 assertTrue("Missing audio range rejection", failed.contains("Audio first range failure: Unexpected byte range (HTTP 206)"));
                 assertFalse(failed.contains("googlevideo.com"));
-                assertFalse(failed.contains("ZYXWVUTSRQP"));
+                assertOnlineReproductionContext(failed, "Initial");
                 assertFalse(failed.contains("private-response-phrase"));
                 assertFalse(failed.contains("/8192"));
 
@@ -1674,14 +1687,28 @@ public final class SignInFlowTest {
         });
     }
 
+    private static void assertOnlineReproductionContext(String summary, String attempt) {
+        assertTrue(summary.contains("\nYouTube video ID: ZYXWVUTSRQP\n"));
+        assertTrue(summary.contains("\nPlayback attempt: " + attempt + "\n"));
+        assertTrue(summary.contains("\nCPU load before/after retry (if known): [add here]\n"));
+        assertFalse(summary.contains("https://"));
+        assertFalse(summary.contains("googlevideo.com"));
+        assertFalse(summary.contains("brand-page"));
+        assertFalse(summary.contains("refresh-fixture"));
+    }
+
     private static String copyPlaybackSummary(ActivityScenario<MainActivity> scenario, android.app.UiAutomation ui) {
-        PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Copy startup summary"), "Copy startup summary");
+        var window = PlaybackTest.awaitWindow(ui, "Copy startup summary");
+        scenario.onActivity(activity -> activity.getSystemService(android.content.ClipboardManager.class)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Pending fixture copy", "")));
+        PlaybackTest.clickFlyoutChoice(window, "Copy startup summary");
         var copied = new AtomicReference<String>();
         scenario.onActivity(activity -> {
             var clipboard = activity.getSystemService(android.content.ClipboardManager.class);
             var clip = clipboard.getPrimaryClip();
             assertNotNull(clip);
             assertTrue(clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"));
+            assertEquals(activity.getString(R.string.playback_progress_summary_title), clip.getDescription().getLabel());
             copied.set(clip.getItemAt(0).getText().toString());
         });
         return copied.get();

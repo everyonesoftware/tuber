@@ -48,6 +48,12 @@
     <string name="playback_progress_step_status">%1$s (%2$s)</string>
     <string name="playback_progress_summary_title">Tuber for Android — Playback progress</string>
     <string name="playback_progress_app_version">App version: %1$s</string>
+    <string name="playback_progress_summary_video_id">YouTube video ID: %1$s</string>
+    <string name="playback_progress_summary_initial">Playback attempt: Initial</string>
+    <string name="playback_progress_summary_retry">Playback attempt: Retry %1$s</string>
+    <string name="playback_progress_summary_previous">Previous attempt startup: %1$s</string>
+    <string name="playback_progress_summary_cpu_note">CPU load before/after retry (if known): [add here]</string>
+    <string name="playback_progress_copy_video_notice">Includes the YouTube video ID. Review before sharing an unlisted video.</string>
     <string name="playback_progress_range_failures">Media range failures</string>
     <string name="playback_progress_video_first_failure">Video first range failure</string>
     <string name="playback_progress_video_latest_failure">Video latest range failure</string>

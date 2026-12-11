@@ -70,6 +70,18 @@ internal static class PlaybackProgressSummaryTests
                 }
             };
             var partial = PlaybackProgressSummary.Format(failed, 0, version);
+            const string videoId = "Abc_def-123";
+            var initial = PlaybackProgressSummary.Format(failed, 0, version, videoId);
+            Check(initial.Contains("YouTube video ID: Abc_def-123\nPlayback attempt: Initial\n" +
+                "CPU load before/after retry (if known): [add here]\nStartup: Couldn’t start playback") &&
+                !initial.Contains("Previous startup:"), "first copy identifies the video and asks for CPU context without guessing it");
+            var retry = PlaybackProgressSummary.Format(success, autoHeight, version, videoId, 2, failed);
+            Check(retry.Contains("YouTube video ID: Abc_def-123\nPlayback attempt: Retry 2\n" +
+                "Previous startup: Couldn’t start playback (0.890 s)\n" +
+                "CPU load before/after retry (if known): [add here]\nStartup: Playback started"),
+                "a successful retry copies both startup outcomes without copying arbitrary diagnostics from the prior attempt");
+            foreach (var invalidId in new[] { videoId + "\n", "https://www.youtube.com/watch?v=" + videoId, "aaaaaaaaaaé" })
+                Equal(partial, PlaybackProgressSummary.Format(failed, 0, version, invalidId), "no arbitrary source identity or raw URL in the copy");
             Check(partial.Contains("Startup: Couldn’t start playback\nTotal startup time: 0.890 s") &&
                 partial.Contains("Auto startup quality preference: Let Windows decide") &&
                 partial.Contains("Find video streams: 0.890 s (failed)") &&

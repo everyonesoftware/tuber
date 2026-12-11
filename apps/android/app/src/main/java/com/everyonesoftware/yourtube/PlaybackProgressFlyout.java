@@ -137,6 +137,10 @@ final class PlaybackProgressFlyout {
         rangeFailureDetails = caption(readyBranch, 12, 0);
         rangeFailureDetails.setVisibility(View.GONE);
 
+        if (startup.reproduction != null) {
+            var notice = caption(window.footer, 12, R.string.playback_progress_copy_video_notice);
+            notice.setPaddingRelative(dp(12), dp(4), dp(12), 0);
+        }
         var actions = new LinearLayout(context);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         actions.setPaddingRelative(dp(8), dp(4), dp(8), dp(8));
@@ -181,10 +185,10 @@ final class PlaybackProgressFlyout {
         var ready = startup.readyTiming.snapshot();
         long elapsed = startup.totalMillis();
         var discovery = startup.discovery(elapsed);
-        int message = startup.resultLabel(discovery);
-        setText(status, context.getString(message));
+        var outcome = startup.outcome(discovery);
+        setText(status, context.getString(outcome.label));
         status.setTextColor(startup.failedToStart() ? ERROR_COLOR : palette.muted);
-        setText(total, context.getString(message == R.string.playback_progress_started
+        setText(total, context.getString(outcome == PlaybackStartup.Outcome.STARTED
                 ? R.string.playback_progress_to_start : R.string.playback_progress_elapsed, seconds(elapsed)));
         for (var entry : milestones.entrySet()) entry.getValue().render(milestone(entry.getKey(), elapsed));
         for (var entry : steps.entrySet()) entry.getValue().render(step(entry.getKey(), discovery));
@@ -271,8 +275,20 @@ final class PlaybackProgressFlyout {
                 text.append('\n').append(context.getString(R.string.playback_progress_app_version, version));
             }
         } catch (PackageManager.NameNotFoundException ignored) { /* Version is optional. */ }
+        var reproduction = startup.reproduction;
+        if (reproduction != null) {
+            text.append('\n').append(context.getString(R.string.playback_progress_summary_video_id, reproduction.videoId()));
+            text.append('\n').append(reproduction.retryNumber() == 0
+                    ? context.getString(R.string.playback_progress_summary_initial)
+                    : context.getString(R.string.playback_progress_summary_retry, Integer.toString(reproduction.retryNumber())));
+            if (reproduction.previousOutcome() != null) {
+                text.append('\n').append(context.getString(R.string.playback_progress_summary_previous,
+                        context.getString(reproduction.previousOutcome().label)));
+            }
+            text.append('\n').append(context.getString(R.string.playback_progress_summary_cpu_note));
+        }
         text.append('\n')
-                .append(context.getString(R.string.playback_progress_summary_result, context.getString(startup.resultLabel(discovery))))
+                .append(context.getString(R.string.playback_progress_summary_result, context.getString(startup.outcome(discovery).label)))
                 .append('\n').append(context.getString(R.string.playback_progress_summary_total, totalText))
                 .append("\n\n").append(context.getString(R.string.playback_progress_milestones));
         for (var stage : milestones.keySet()) append(text, PlaybackStartup.label(stage), milestone(stage, elapsed), "");

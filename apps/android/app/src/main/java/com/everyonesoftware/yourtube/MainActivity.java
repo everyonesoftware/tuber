@@ -769,30 +769,30 @@ public final class MainActivity extends ComponentActivity {
         Integer percent = video.percentWatched();
         resumePercent = checkpoint == null && percent != null && percent > 0 && percent < 100 ? percent : 0;
         local = true;
-        resolveOnline(true);
+        resolveOnline(true, null);
     }
 
     private void retryOnlinePlayback() {
         if (onlineVideo == null || !started || onlineError == 0) return;
         resumePosition = 0;
         resumePercent = 0;
-        resolveOnline(true);
+        resolveOnline(true, startup);
     }
 
-    private void resolveOnline(boolean autoplay) {
+    private void resolveOnline(boolean autoplay, PlaybackStartup retried) {
         accountPlaybackReady = false;
         resetPlayerViewport();
         retireOnlineAttempt();
         source = null;
         releasePlayer();
-        var timing = new PlaybackStartup(true, autoplay);
+        String id = onlineVideo.videoId();
+        var timing = new PlaybackStartup(autoplay, id, retried);
         startup = timing;
         onlineError = 0;
         var attempt = new PublicVideoSource.Attempt(timing.readyTiming);
         timing.setDiscovery(attempt.discovery);
         onlineAttempt = attempt;
         PublicVideoSource.Resolver resolver = resolverForTest == null ? PublicVideoSource::resolve : resolverForTest;
-        String id = onlineVideo.videoId();
         status.setText(null);
         renderChrome();
         onlineWorker.execute(() -> {
@@ -953,7 +953,7 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onStart() {
         super.onStart();
         started = true;
-        if (onlineVideo != null && onlineError == 0) resolveOnline(false);
+        if (onlineVideo != null && onlineError == 0) resolveOnline(false, null);
         else {
             attachPlayer();
             renderChrome();

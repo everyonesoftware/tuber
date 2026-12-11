@@ -322,14 +322,21 @@ internal static class PlaybackStateTests
         await player.SelectAsync(B);
         var second = player.StartupTiming!;
         StateTests.Verify(second.ReadStartup() is { Completed: 1, Failed: true }, "current failure freezes the actual step");
+        StateTests.Verify(player.StartupRetryCount == 0 && player.PreviousStartup is null, "a different video does not inherit a preceding startup");
         late.SetResult(new Handle());
         await obsolete;
         StateTests.Verify(ReferenceEquals(second, player.StartupTiming), "late completion never replaces the visible attempt");
         await player.RetryAsync();
         StateTests.Verify(!ReferenceEquals(second, player.StartupTiming) && player.StartupTiming?.ReadStartup() is { Failed: false },
             "retry gets a fresh timeline");
+        StateTests.Verify(player.StartupRetryCount == 1 && player.PreviousStartup is { Failed: true, Completed: 1 },
+            "retry keeps only the immediately preceding startup outcome for this video");
         player.Fail(player.Active!);
         StateTests.Verify(player.StartupTiming?.ReadStartup() is { Failed: true }, "native failure before progress is visible");
+        await player.RetryAsync();
+        StateTests.Verify(player.StartupRetryCount == 2 && player.PreviousStartup is { Failed: true }, "explicit retries are numbered");
+        await player.SelectAsync(B);
+        StateTests.Verify(player.StartupRetryCount == 0 && player.PreviousStartup is null, "a fresh selection of the same video is not a retry");
         player.Back();
         StateTests.Verify(player.StartupTiming is null, "closing clears the current timeline");
         Console.WriteLine("PASS: startup progress is scoped to the current video attempt, with failure and retry.");

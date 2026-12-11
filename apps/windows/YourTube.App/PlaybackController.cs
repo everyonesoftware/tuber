@@ -64,6 +64,8 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     public T? Active { get; private set; }
     public bool Busy { get; private set; }
     public PlaybackTiming? StartupTiming { get; private set; }
+    public int StartupRetryCount { get; private set; }
+    public PlaybackStartupSnapshot? PreviousStartup { get; private set; }
     public string? Error { get; private set; }
     public bool QualityBusy => qualityCancellation is not null;
     public int? QualityHeight { get; private set; }
@@ -104,10 +106,13 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     private bool CanSelect(HistoryVideo video) => !disposed && eligible && feed.Any(v => ReferenceEquals(v, video)) && BrowserPolicy.VideoUri(video.VideoId) is not null;
     public Task SelectAsync(HistoryVideo video) => SelectAsync(video, resume: true);
 
-    private async Task SelectAsync(HistoryVideo video, bool resume)
+    private async Task SelectAsync(HistoryVideo video, bool resume, bool retry = false)
     {
         if (!CanSelect(video)) return;
+        var previousStartup = retry ? StartupTiming?.ReadStartup() : null;
         Stop();
+        StartupRetryCount = retry ? StartupRetryCount + 1 : 0;
+        PreviousStartup = previousStartup;
         Selected = video; Busy = true; Error = null; resumeHistory = resume; recentProgress = null;
         var timing = StartupTiming = startTiming();
         cancellation = new CancellationTokenSource();
@@ -147,7 +152,7 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
             if (id == generation) { Busy = false; Changed?.Invoke(); }
         }
     }
-    public Task RetryAsync() => Selected is { } video && !Busy ? SelectAsync(video, resumeHistory) : Task.CompletedTask;
+    public Task RetryAsync() => Selected is { } video && !Busy ? SelectAsync(video, resumeHistory, retry: true) : Task.CompletedTask;
     public Task NextAsync() => Queue.FirstOrDefault() is { } video ? SelectAsync(video) : Task.CompletedTask;
 
     internal sealed class QualityRollbackException : Exception;
@@ -288,6 +293,7 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     {
         var notify = Selected is not null || Active is not null || Busy || Error is not null;
         Stop(); Selected = null; Busy = false; Error = null; StartupTiming = null;
+        StartupRetryCount = 0; PreviousStartup = null;
         if (notify) Changed?.Invoke();
     }
     public void Dispose()

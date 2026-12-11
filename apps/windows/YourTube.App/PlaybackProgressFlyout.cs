@@ -96,6 +96,8 @@ internal sealed partial class MainWindow
         feed.Children.Add(rows);
         feed.Children.Add(progressNote);
         feed.Children.Add(progressRetry);
+        feed.Children.Add(new TextBlock { Text = "Includes the YouTube video ID. Review before sharing an unlisted video.",
+            FontSize = 12, TextWrapping = TextWrapping.Wrap });
         feed.Children.Add(progressCopy);
         AutomationProperties.SetLiveSetting(copyFeedback, AutomationLiveSetting.Polite);
         feed.Children.Add(copyFeedback);
@@ -142,11 +144,12 @@ internal sealed partial class MainWindow
 
     private void CopyPlaybackSummary()
     {
-        if (closed || !playerProgressOpen || settingsVisible || playback.Selected is null ||
+        if (closed || !playerProgressOpen || settingsVisible || playback.Selected is not { } selected ||
             playback.StartupTiming is not { } timing || !ReferenceEquals(timing, displayedStartup) ||
             timing.ReadStartup() is not { } state) return;
         var package = new DataPackage();
-        package.SetText(PlaybackProgressSummary.Format(state, startupAutoHeight, AppVersion));
+        package.SetText(PlaybackProgressSummary.Format(state, startupAutoHeight, AppVersion,
+            selected.VideoId, playback.StartupRetryCount, playback.PreviousStartup));
         bool copied;
         try
         {

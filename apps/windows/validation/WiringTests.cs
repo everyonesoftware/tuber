@@ -541,7 +541,9 @@ internal static class WiringTests
             "Player ready is an attempt-scoped disclosure populated from the same snapshot formatter as Copy");
         StateTests.Verify(Regex.IsMatch(progressCode, @"progressCopy\.Click \+= \(_, _\) => CopyPlaybackSummary\(\);") &&
             Regex.IsMatch(progressCode, @"void CopyPlaybackSummary\(\)\s*\{\s*if \(closed \|\| !playerProgressOpen \|\| settingsVisible[^;]+return;") &&
-            progressCode.Contains("package.SetText(PlaybackProgressSummary.Format(state, startupAutoHeight, AppVersion));") &&
+            progressCode.Contains("PlaybackProgressSummary.Format(state, startupAutoHeight, AppVersion,") &&
+            progressCode.Contains("selected.VideoId, playback.StartupRetryCount, playback.PreviousStartup)") &&
+            progressCode.Contains("Includes the YouTube video ID. Review before sharing an unlisted video.") &&
             Regex.Matches(progressCode, @"\bClipboard\.").Count == 1 &&
             progressCode.Contains("IsAllowedInHistory = false, IsRoamable = false") &&
             progressCode.Contains("AutomationProperties.SetLiveSetting(copyFeedback, AutomationLiveSetting.Polite)") &&

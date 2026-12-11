@@ -10,12 +10,22 @@ import java.util.function.LongSupplier;
 /** In-memory measurements for one playback attempt. All calls are on the Activity's UI thread. */
 final class PlaybackStartup {
     enum Stage { RESOLVED, ATTACHED, READY, FIRST_FRAME, PLAYING }
+    enum Outcome {
+        STARTING(R.string.playback_progress_starting), STARTED(R.string.playback_progress_started),
+        PREPARED(R.string.playback_progress_prepared), UNCONFIRMED(R.string.playback_progress_unconfirmed),
+        FAILED(R.string.playback_progress_failed), NO_PAIR(R.string.playback_progress_no_pair);
+
+        final int label;
+        Outcome(int label) { this.label = label; }
+    }
+    record Reproduction(String videoId, int retryNumber, Outcome previousOutcome) {}
 
     private static final Stage[] STAGES = Stage.values();
 
     private final boolean online, autoplay;
     private final LongSupplier clock;
     final PlayerReadyTiming readyTiming;
+    final Reproduction reproduction;
     private final long startedAt;
     private final long[] milestones = new long[STAGES.length];
     private long latestMillis;
@@ -25,20 +35,33 @@ final class PlaybackStartup {
     boolean discoveryExpanded, readyExpanded;
 
     PlaybackStartup(boolean online, boolean autoplay) {
-        this(online, autoplay, SystemClock::elapsedRealtime);
+        this(online, autoplay, SystemClock::elapsedRealtime, null);
+    }
+
+    PlaybackStartup(boolean autoplay, String videoId, PlaybackStartup retried) {
+        this(true, autoplay, SystemClock::elapsedRealtime, reproduction(videoId, retried));
     }
 
     PlaybackStartup(boolean online, LongSupplier clock) {
-        this(online, true, clock);
+        this(online, true, clock, null);
     }
 
-    private PlaybackStartup(boolean online, boolean autoplay, LongSupplier clock) {
+    private PlaybackStartup(boolean online, boolean autoplay, LongSupplier clock, Reproduction reproduction) {
         this.online = online;
         this.autoplay = autoplay;
         this.clock = clock;
+        this.reproduction = reproduction;
         startedAt = clock.getAsLong();
         readyTiming = new PlayerReadyTiming(clock);
         Arrays.fill(milestones, -1);
+    }
+
+    private static Reproduction reproduction(String videoId, PlaybackStartup retried) {
+        if (!HistoryResults.isVideoId(videoId)) return null;
+        Reproduction previous = retried == null ? null : retried.reproduction;
+        if (previous == null || !videoId.equals(previous.videoId())) return new Reproduction(videoId, 0, null);
+        int retryNumber = previous.retryNumber() == Integer.MAX_VALUE ? Integer.MAX_VALUE : previous.retryNumber() + 1;
+        return new Reproduction(videoId, retryNumber, retried.outcome(retried.discovery(retried.totalMillis())));
     }
 
     void mark(Stage stage) {
@@ -94,16 +117,15 @@ final class PlaybackStartup {
 
     boolean failedToStart() { return failed && endpointMillis() < 0; }
 
-    int resultLabel(StreamDiscovery.Snapshot snapshot) {
-        if (endedUnconfirmed) return R.string.playback_progress_unconfirmed;
+    Outcome outcome(StreamDiscovery.Snapshot snapshot) {
+        if (endedUnconfirmed) return Outcome.UNCONFIRMED;
         if (failedToStart()) {
             if (snapshot != null && snapshot.active == StreamDiscovery.Step.COMPATIBLE_TRACKS
                     && snapshot.counts != null && (snapshot.counts.video() == 0 || snapshot.counts.audio() == 0))
-                return R.string.playback_progress_no_pair;
-            return R.string.playback_progress_failed;
+                return Outcome.NO_PAIR;
+            return Outcome.FAILED;
         }
-        return isStarting() ? R.string.playback_progress_starting
-                : autoplay ? R.string.playback_progress_started : R.string.playback_progress_prepared;
+        return isStarting() ? Outcome.STARTING : autoplay ? Outcome.STARTED : Outcome.PREPARED;
     }
 
     void setDiscovery(StreamDiscovery discovery) { this.discovery = discovery; }
