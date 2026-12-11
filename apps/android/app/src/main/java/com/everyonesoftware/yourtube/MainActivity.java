@@ -552,6 +552,12 @@ public final class MainActivity extends ComponentActivity {
         if (!save) overlay.armHide();
     }
 
+    void openPortraitAccountMenu(View anchor) {
+        if (!canUseVideoAccountActions() || player == null || overlay.usesDock() || !anchor.isShown()) return;
+        dismissPlayerPanels();
+        accountActions.openMenu(anchor);
+    }
+
     private boolean canUseVideoAccountActions() {
         return started && local && !finishingAfterWatch && !isFinishing() && !settings.isShown()
                 && onlineVideo != null && onlineOwner != null && signIn.selected == onlineOwner
@@ -698,10 +704,11 @@ public final class MainActivity extends ComponentActivity {
 
     private void renderAccountActions() {
         if (accountActions == null || signIn == null) return;
+        boolean inline = player != null && !overlay.usesDock();
         accountActions.render(onlineVideo,
                 onlineOwner == signIn.selected ? onlineOwner : null, canUseVideoAccountActions(),
-                !overlay.usesDock() || player == null, signIn);
-        overlay.placePortraitAccountActions(player != null && !overlay.usesDock());
+                !overlay.usesDock() || player == null, inline, signIn);
+        overlay.placePortraitAccountActions(inline);
     }
 
     private void togglePlayback() {

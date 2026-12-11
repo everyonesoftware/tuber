@@ -38,7 +38,7 @@ final class VideoAccountClient {
         @Override public String toString() { return "Playlist[redacted]"; }
     }
     // Null rows mean the picker readback failed, not that the picker was empty.
-    record Creation(List<Playlist> rows, boolean confirmed) { }
+    record PlaylistChange(List<Playlist> rows, boolean confirmed) { }
 
     private enum Endpoint {
         NEXT("next", false), PICKER("playlist/get_add_to_playlist", false),
@@ -110,22 +110,33 @@ final class VideoAccountClient {
         return picker(s, i, video, cancelled).rows();
     }
 
-    List<Playlist> changeMembership(Session s, Identity i, String video, String id, boolean wanted, BooleanSupplier cancelled)
+    PlaylistChange changeMembership(Session s, Identity i, String video, String id, boolean wanted, BooleanSupplier cancelled)
             throws Failure, InterruptedException {
         checkCancelled(cancelled);
         if (!mutableId(id)) throw invalid();
         var prior = picker(s, i, video, cancelled).rows();
         var row = find(prior, id);
-        if (row == null || row.member() == null) return null;
-        if (row.member() == wanted) return prior;
+        if (row == null || row.member() == null) return new PlaylistChange(prior, false);
+        if (row.member() == wanted) return new PlaylistChange(prior, true);
         var action = object("action", wanted ? ADD : REMOVE, wanted ? "addedVideoId" : "removedVideoId", video);
-        attemptWrite(Endpoint.EDIT, s, i, object("playlistId", id, "actions", new JSONArray().put(action)), cancelled);
+        Object acknowledgement = attemptWrite(Endpoint.EDIT, s, i,
+                object("playlistId", id, "actions", new JSONArray().put(action)), cancelled);
         var after = reconcilePicker(s, i, video, cancelled);
         row = find(after, id);
-        return row != null && Boolean.valueOf(wanted).equals(row.member()) ? after : null;
+        // A successful HTTP exchange is not confirmation. Give an explicitly stale row one
+        // more read; never replay an edit, or extend an already failed/timed-out picker read.
+        if (acknowledgement != null && row != null && row.member() != null && row.member() != wanted) {
+            checkCancelled(cancelled);
+            Thread.sleep(350);
+            checkCancelled(cancelled);
+            var later = reconcilePicker(s, i, video, cancelled);
+            if (later != null) after = later;
+            row = find(after, id);
+        }
+        return new PlaylistChange(after, row != null && Boolean.valueOf(wanted).equals(row.member()));
     }
 
-    Creation createPlaylist(Session s, Identity i, String video, String title, Visibility visibility, BooleanSupplier cancelled)
+    PlaylistChange createPlaylist(Session s, Identity i, String video, String title, Visibility visibility, BooleanSupplier cancelled)
             throws Failure, InterruptedException {
         checkCancelled(cancelled);
         if (!validTitle(title) || visibility == null) throw invalid();
@@ -138,9 +149,9 @@ final class VideoAccountClient {
         // Refresh even if the acknowledgement lost the ID; never infer creation by title.
         var after = reconcilePicker(s, i, video, cancelled);
         if (fields.invalid || !matches(CUSTOM, id) || (status != null && !"STATUS_SUCCEEDED".equals(status))
-                || before.declaredIds().contains(id)) return new Creation(after, false);
+                || before.declaredIds().contains(id)) return new PlaylistChange(after, false);
         var row = find(after, id);
-        return new Creation(after, row != null && Boolean.TRUE.equals(row.member()) && row.visibility() == visibility);
+        return new PlaylistChange(after, row != null && Boolean.TRUE.equals(row.member()) && row.visibility() == visibility);
     }
 
     private Object attemptWrite(Endpoint endpoint, Session s, Identity i, JSONObject body, BooleanSupplier cancelled)

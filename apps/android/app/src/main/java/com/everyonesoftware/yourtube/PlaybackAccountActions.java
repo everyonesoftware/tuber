@@ -23,8 +23,13 @@ import android.widget.TextView;
 import androidx.core.view.ViewCompat;
 import androidx.annotation.OptIn;
 import androidx.media3.common.util.UnstableApi;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -38,10 +43,10 @@ final class PlaybackAccountActions {
                 throws YouTubeAuth.Failure, InterruptedException;
         List<VideoAccountClient.Playlist> readPlaylists(YouTubeAuth.Session session, YouTubeAuth.Identity identity, String video, BooleanSupplier retired)
                 throws YouTubeAuth.Failure, InterruptedException;
-        List<VideoAccountClient.Playlist> changeMembership(YouTubeAuth.Session session, YouTubeAuth.Identity identity, String video,
+        VideoAccountClient.PlaylistChange changeMembership(YouTubeAuth.Session session, YouTubeAuth.Identity identity, String video,
                                                            String id, boolean wanted, BooleanSupplier retired)
                 throws YouTubeAuth.Failure, InterruptedException;
-        VideoAccountClient.Creation createPlaylist(YouTubeAuth.Session session, YouTubeAuth.Identity identity, String video,
+        VideoAccountClient.PlaylistChange createPlaylist(YouTubeAuth.Session session, YouTubeAuth.Identity identity, String video,
                                                          String title, VideoAccountClient.Visibility visibility, BooleanSupplier retired)
                 throws YouTubeAuth.Failure, InterruptedException;
     }
@@ -55,10 +60,10 @@ final class PlaybackAccountActions {
                 throws YouTubeAuth.Failure, InterruptedException { return client.changeLike(s, i, video, wanted, guard); }
         public List<VideoAccountClient.Playlist> readPlaylists(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video, BooleanSupplier guard)
                 throws YouTubeAuth.Failure, InterruptedException { return client.readPlaylists(s, i, video, guard); }
-        public List<VideoAccountClient.Playlist> changeMembership(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video,
+        public VideoAccountClient.PlaylistChange changeMembership(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video,
                                                                 String id, boolean wanted, BooleanSupplier guard)
                 throws YouTubeAuth.Failure, InterruptedException { return client.changeMembership(s, i, video, id, wanted, guard); }
-        public VideoAccountClient.Creation createPlaylist(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video, String title,
+        public VideoAccountClient.PlaylistChange createPlaylist(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video, String title,
                                                                VideoAccountClient.Visibility visibility, BooleanSupplier guard)
                 throws YouTubeAuth.Failure, InterruptedException { return client.createPlaylist(s, i, video, title, visibility, guard); }
     }
@@ -72,17 +77,20 @@ final class PlaybackAccountActions {
     private final ImageButton dismissNotice;
     private final PlayerOverlay dock;
     private final Backend backend;
-    private final ImageButton like, save;
+    private final ImageButton like, save, more;
     private final RollingAccountGlyph likeGlyph, saveGlyph;
     private final Runnable onDismiss;
     private Owner owner;
     private Opening picker;
+    private PlayerFlyout menu;
+    private Button menuLike, menuSave;
 
     private static final class Owner {
         final YouTubeAuth.Identity identity;
         final YouTubeAuth.Video video;
         volatile boolean retired;
         Boolean liked, saved;
+        final Map<String, Boolean> unconfirmedMembership = new HashMap<>();
         boolean readingLike, likePending, likeStarted, savePending, uncertainCreate;
         int likeNotice;
         Owner(YouTubeAuth.Identity identity, YouTubeAuth.Video video) { this.identity = identity; this.video = video; }
@@ -102,6 +110,9 @@ final class PlaybackAccountActions {
         this.onDismiss = onDismiss;
         like = icon(portrait, R.string.player_like, "portraitLike");
         save = icon(portrait, R.string.player_save, "portraitSave");
+        more = icon(portrait, R.string.playback_account_more, "portraitAccountMore");
+        more.setImageResource(R.drawable.player_account_more);
+        more.setOnClickListener(activity::openPortraitAccountMenu);
         likeGlyph = RollingAccountGlyph.attach(like, false);
         saveGlyph = RollingAccountGlyph.attach(save, true);
         like.setOnClickListener(v -> activity.openAccountAction(false, v));
@@ -110,6 +121,7 @@ final class PlaybackAccountActions {
             if (owner != null) owner.likeNotice = 0;
             if (!v.isInTouchMode()) {
                 if (like.isShown()) like.requestFocus();
+                else if (more.isShown()) more.requestFocus();
                 else dock.focusAccountLike();
             }
             paint();
@@ -118,25 +130,66 @@ final class PlaybackAccountActions {
     }
 
     boolean showing() { return picker != null; }
-    void dismiss() { if (picker != null) close(picker, false); }
+    void dismiss() {
+        if (menu != null) menu.dismiss();
+        if (picker != null) close(picker, false);
+    }
 
     void clear() {
         if (owner != null) owner.retired = true;
         owner = null;
         portrait.setVisibility(View.GONE);
         dock.setAccountActionsVisible(false);
-        if (picker != null) close(picker, false);
+        dismiss();
         paint();
     }
 
-    void render(YouTubeAuth.Video video, YouTubeAuth.Identity identity, boolean ready, boolean portraitVisible, SignInModel model) {
+    void render(YouTubeAuth.Video video, YouTubeAuth.Identity identity, boolean ready, boolean portraitVisible,
+                boolean inline, SignInModel model) {
         if (owner != null && (owner.video != video || owner.identity != identity)) clear();
         if (ready && video != null && identity != null && owner == null) owner = new Owner(identity, video);
         portrait.setVisibility(ready && portraitVisible && owner != null ? View.VISIBLE : View.GONE);
+        more.setVisibility(inline ? View.VISIBLE : View.GONE);
+        like.setVisibility(inline ? View.GONE : View.VISIBLE);
+        save.setVisibility(inline ? View.GONE : View.VISIBLE);
+        if (menu != null && (!inline || !more.isShown())) menu.dismiss();
         dock.setAccountActionsVisible(ready && !portraitVisible && owner != null);
         positionNotice(ready && !portraitVisible);
         paint();
         if (ready && owner != null && !owner.likeStarted) readLike(owner, model, false);
+    }
+
+    void openMenu(View anchor) {
+        var active = owner;
+        if (active == null || !owns(active, null) || anchor != more || !anchor.isShown()) return;
+        var palette = theme.current();
+        var opening = new PlayerFlyout(anchor, palette, R.string.playback_account_more, 228, false);
+        menuLike = menuAction(opening, palette, "menuLike", () -> {
+            if (menu == opening && owns(active, null)) activity.openAccountAction(false, anchor);
+        });
+        menuSave = menuAction(opening, palette, "menuSave", () -> {
+            if (menu == opening && owns(active, null)) activity.openAccountAction(true, anchor);
+        });
+        menu = opening;
+        paint();
+        if (!opening.open(true, () -> clearMenu(opening))) clearMenu(opening);
+    }
+
+    private Button menuAction(PlayerFlyout opening, PhoneTheme.Palette palette, String tag, Runnable command) {
+        var button = new Button(activity);
+        button.setAllCaps(false);
+        button.setTag(tag);
+        button.setMinHeight(dp(48));
+        button.setOnClickListener(v -> command.run());
+        PhoneTheme.styleAction(button, palette, false);
+        opening.body.addView(button, new LinearLayout.LayoutParams(-1, -2));
+        return button;
+    }
+
+    private void clearMenu(PlayerFlyout opening) {
+        if (menu != opening) return;
+        menu = null;
+        menuLike = menuSave = null;
     }
 
     void invoke(boolean playlists, View anchor, SignInModel model, boolean docked) {
@@ -187,6 +240,15 @@ final class PlaybackAccountActions {
         boolean liking = active != null && active.likePending, saving = active != null && active.savePending;
         paintIcon(like, likeGlyph, p.text, p, false, liked, liking);
         paintIcon(save, saveGlyph, p.text, p, true, saved, saving);
+        more.setImageTintList(ColorStateList.valueOf(p.text));
+        if (menuLike != null) {
+            menuLike.setText(Boolean.TRUE.equals(liked) ? R.string.playback_unlike : R.string.player_like);
+            ViewCompat.setStateDescription(menuLike, activity.getText(liking ? R.string.playback_action_working
+                    : liked == null ? R.string.playback_action_unknown : liked ? R.string.playback_liked : R.string.playback_not_liked));
+            menuSave.setText(R.string.playback_save_to_playlist);
+            ViewCompat.setStateDescription(menuSave, activity.getText(saving ? R.string.playback_action_working
+                    : saved == null ? R.string.playback_action_unknown : saved ? R.string.playback_saved : R.string.playback_not_saved));
+        }
         dock.paintAccountActions(p, liked, saved, liking, saving);
         int message = active == null ? 0 : active.likeNotice;
         notice.setText(message == 0 ? null : activity.getText(message));
@@ -292,6 +354,8 @@ final class PlaybackAccountActions {
         volatile boolean retired;
         boolean busy, editing, restoreFocus;
         String pendingRow;
+        final Set<String> confirmedRemovals = new HashSet<>();
+        boolean removing;
 
         Opening(Owner active, View anchor, SignInModel model, boolean docked) {
             this.active = active; this.anchor = anchor; this.model = model;
@@ -356,17 +420,54 @@ final class PlaybackAccountActions {
             dispatch(active, this, model, true, (session, guard) -> backend.readPlaylists(session, active.identity,
                     active.video.videoId(), guard), result -> {
                 busy = false;
-                apply(result);
+                if (result != null) acceptPickerRead(result);
+                else apply(null);
                 showRows(null, result == null ? R.string.playback_playlists_unavailable : 0);
             });
+        }
+
+        void acceptPickerRead(List<VideoAccountClient.Playlist> result) {
+            for (var row : result) {
+                if (row.member() == null) continue;
+                Boolean wanted = active.unconfirmedMembership.get(row.id());
+                if (!row.member().equals(wanted)) continue;
+                active.unconfirmedMembership.remove(row.id());
+                if (!wanted) confirmedRemovals.add(row.id());
+            }
+            apply(result);
         }
 
         void apply(List<VideoAccountClient.Playlist> result) {
             rows = result;
             if (rows == null) active.saved = null;
-            else if (rows.stream().anyMatch(row -> Boolean.TRUE.equals(row.member()))) active.saved = true;
-            else active.saved = rows.stream().anyMatch(row -> row.member() == null) ? null : false;
+            else if (rows.stream().anyMatch(row -> Boolean.TRUE.equals(row.member())
+                    && !active.unconfirmedMembership.containsKey(row.id()))) active.saved = true;
+            else active.saved = !active.unconfirmedMembership.isEmpty() || rows.stream().anyMatch(row -> row.member() == null) ? null : false;
             paint();
+        }
+
+        void markMembershipUnknown(String id) {
+            if (rows == null) return;
+            var retained = new ArrayList<VideoAccountClient.Playlist>(rows.size());
+            for (var row : rows) {
+                retained.add(id.equals(row.id())
+                        ? new VideoAccountClient.Playlist(row.id(), row.title(), row.visibility(), null) : row);
+            }
+            apply(List.copyOf(retained));
+        }
+
+        void recheckMembership(String id) {
+            if (busy || !owns(active, this)) return;
+            busy = true;
+            pendingRow = id;
+            showRows(id, R.string.playback_checking_saved_list);
+            dispatch(active, this, model, true, (session, guard) -> backend.readPlaylists(session, active.identity,
+                    active.video.videoId(), guard), result -> {
+                busy = false;
+                pendingRow = null;
+                if (result != null) acceptPickerRead(result);
+                showRows(id, result == null && active.unconfirmedMembership.isEmpty() ? R.string.playback_playlists_unavailable : 0);
+            });
         }
 
         void showRows(String focusId, int message) {
@@ -374,6 +475,7 @@ final class PlaybackAccountActions {
             reset(R.string.playback_save_to);
             if (active.uncertainCreate) status(R.string.playback_create_unconfirmed);
             if (message != 0) status(message);
+            else if (!active.unconfirmedMembership.isEmpty() && !busy) status(R.string.playback_save_unconfirmed);
             View focus = close;
             if (rows == null) focus = action(R.string.playback_reload_playlists, false, "reloadPlaylists", this::load);
             else {
@@ -382,6 +484,7 @@ final class PlaybackAccountActions {
                     var row = new LinearLayout(activity);
                     row.setGravity(Gravity.CENTER_VERTICAL);
                     boolean working = busy && Objects.equals(item.id(), pendingRow);
+                    boolean uncertain = active.unconfirmedMembership.containsKey(item.id());
                     var text = new LinearLayout(activity);
                     text.setOrientation(LinearLayout.VERTICAL);
                     text.setPaddingRelative(dp(7), dp(4), dp(4), dp(4));
@@ -389,33 +492,48 @@ final class PlaybackAccountActions {
                     name.setText(item.title());
                     text.addView(name);
                     if (item.visibility() != null) text.addView(label(visibilityLabel(item.visibility()), 12, palette.muted));
+                    int feedback = working && active.savePending ? (removing ? R.string.playback_removing_playlist_video : R.string.playback_saving_playlist_video)
+                            : uncertain ? R.string.playback_action_unknown
+                            : confirmedRemovals.contains(item.id()) && Boolean.FALSE.equals(item.member()) ? R.string.playback_removed_from_playlist
+                            : Boolean.TRUE.equals(item.member()) ? R.string.playback_saved : 0;
+                    if (feedback != 0) {
+                        var feedbackLabel = label(feedback, 12, palette.accent);
+                        feedbackLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                        text.addView(feedbackLabel);
+                    }
                     row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
                     row.setMinimumHeight(dp(48));
                     var artwork = new ImageView(activity);
                     artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                     artwork.setPadding(dp(10), dp(10), dp(10), dp(10));
                     RollingAccountGlyph.attach(artwork, true).setState(palette.text, palette.accent,
-                            palette.surface, Boolean.TRUE.equals(item.member()), working);
+                            palette.surface, !uncertain && Boolean.TRUE.equals(item.member()), working);
                     row.addView(artwork, new LinearLayout.LayoutParams(dp(42), dp(44)));
                     row.setContentDescription(item.title());
                     ViewCompat.setStateDescription(row, activity.getText(working ? R.string.playback_action_working :
-                            item.member() == null ? R.string.playback_action_unknown : item.member() ? R.string.playback_saved : R.string.playback_not_saved));
+                            uncertain || item.member() == null ? R.string.playback_action_unknown : item.member() ? R.string.playback_saved : R.string.playback_not_saved));
                     row.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.selected), null,
                             new ColorDrawable(Color.WHITE)));
                     row.setFocusable(true);
                     row.setOnClickListener(v -> {
                         if (busy || !owns(active, this)) return;
-                        if (item.member() == null) { load(); return; }
-                        change(item.id(), false, (session, guard) -> {
-                            var updated = backend.changeMembership(session, active.identity,
-                                    active.video.videoId(), item.id(), !item.member(), guard);
-                            return new VideoAccountClient.Creation(updated, updated != null);
-                        });
+                        if (active.unconfirmedMembership.containsKey(item.id()) || item.member() == null) {
+                            recheckMembership(item.id());
+                            return;
+                        }
+                        removing = item.member();
+                        change(item.id(), false, (session, guard) -> backend.changeMembership(session, active.identity,
+                                active.video.videoId(), item.id(), !item.member(), guard));
                     });
                     row.setTag("savedListRow");
                     body.addView(row, new LinearLayout.LayoutParams(-1, -2));
                     if (Objects.equals(focusId, item.id())) focus = row;
+                    if (uncertain && !busy) {
+                        recheckAction(item.id());
+                    }
                 }
+                if (!busy && active.unconfirmedMembership.keySet().stream().anyMatch(id -> rows.stream().noneMatch(row -> id.equals(row.id()))))
+                    focus = recheckAction(null);
                 var add = action(R.string.playback_new_playlist, false, "newPlaylist", this::editor);
                 add.setEnabled(!busy);
                 if ("".equals(focusId)) focus = add;
@@ -473,10 +591,14 @@ final class PlaybackAccountActions {
             input.requestFocus();
         }
 
-        void change(String id, boolean creating, SignInModel.VideoWork<VideoAccountClient.Creation> work) {
+        void change(String id, boolean creating, SignInModel.VideoWork<VideoAccountClient.PlaylistChange> work) {
             if (!owns(active, this) || busy) return;
             busy = active.savePending = true;
             pendingRow = id;
+            if (!creating) {
+                confirmedRemovals.remove(id);
+                active.unconfirmedMembership.put(id, !removing);
+            }
             if (creating) {
                 active.uncertainCreate = true;
                 activity.getSystemService(android.view.inputmethod.InputMethodManager.class)
@@ -491,9 +613,19 @@ final class PlaybackAccountActions {
                 pendingRow = null;
                 boolean confirmed = result != null && result.confirmed();
                 if (creating && confirmed) active.uncertainCreate = false;
-                apply(result == null ? null : result.rows());
-                showRows(creating ? "" : id, !confirmed && !creating ? R.string.playback_save_unconfirmed : 0);
+                if (!creating && confirmed) {
+                    Boolean wanted = active.unconfirmedMembership.remove(id);
+                    if (Boolean.FALSE.equals(wanted)) confirmedRemovals.add(id);
+                }
+                List<VideoAccountClient.Playlist> updated = result == null ? null : result.rows();
+                if (creating || updated != null) apply(updated);
+                else markMembershipUnknown(id);
+                showRows(creating ? "" : id, 0);
             });
+        }
+
+        Button recheckAction(String id) {
+            return action(R.string.playback_recheck_saved_list, false, "recheckSavedList", () -> recheckMembership(id));
         }
 
         void reset(int text) { heading.setText(text); body.removeAllViews(); }

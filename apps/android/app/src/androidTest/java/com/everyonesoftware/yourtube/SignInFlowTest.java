@@ -691,7 +691,8 @@ public final class SignInFlowTest {
         });
     }
 
-    @Test public void signedInPortraitShowsIconOnlyAccountActionsInPlayerRow() throws Exception {
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void signedInPortraitKeepsAccountActionsInTheTrailingMenu() throws Exception {
         withFixture(new Fake(false), store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             MainActivity.resolverForTest = (id, attempt) -> OnlineMediaTest.fixture(id, attempt);
@@ -703,12 +704,11 @@ public final class SignInFlowTest {
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(android.R.id.content);
                     View like = root.findViewWithTag("portraitLike"), save = root.findViewWithTag("portraitSave");
-                    assertNotNull("Missing portrait Like icon", like);
-                    assertNotNull("Missing portrait Save icon", save);
-                    assertTrue(like.isShown() && save.isShown());
-                    assertTrue(like instanceof ImageView && save instanceof ImageView);
-                    assertNotNull(like.getContentDescription());
-                    assertNotNull(save.getContentDescription());
+                    View more = root.findViewWithTag("portraitAccountMore");
+                    assertNotNull("Missing portrait account overflow", more);
+                    assertTrue(more instanceof ImageView && more.isShown());
+                    assertFalse(like != null && like.isShown());
+                    assertFalse(save != null && save.isShown());
                     View title = activity.findViewById(R.id.online_title), byline = activity.findViewById(R.id.online_channel);
                     View speed = root.findViewWithTag("playerAction:speed");
                     View quality = root.findViewWithTag("playerAction:quality");
@@ -721,8 +721,8 @@ public final class SignInFlowTest {
                     picture.getLocationInWindow(position);
                     assertTrue("The action row must sit below the picture", row[1] >= position[1] + picture.getHeight());
                     int end = Integer.MIN_VALUE;
-                    int target = PhoneTheme.dp(like, 48);
-                    var actionsInRow = List.of(like, save, speed, quality, captions, share);
+                    int target = PhoneTheme.dp(more, 48);
+                    var actionsInRow = List.of(speed, quality, captions, share, more);
                     for (View button : actionsInRow) {
                         button.getLocationInWindow(position);
                         assertEquals("All actions must share the same row", row[1], position[1]);
@@ -747,25 +747,36 @@ public final class SignInFlowTest {
                         assertTrue(button.getGlobalVisibleRect(visible));
                         assertTrue(visible.width() >= target && visible.height() >= target);
                     }
-                    if (needsScroll) like.requestRectangleOnScreen(new android.graphics.Rect(0, 0, target, target), true);
                 });
-                waitFor(scenario, activity -> hasState(activity.findViewById(android.R.id.content)
-                        .findViewWithTag("portraitLike"), "Not liked"), "confirmed initial Like state");
+                tap(scenario, "portraitAccountMore");
+                waitFor(scenario, activity -> hasState(dialogTag("menuLike"), "Not liked")
+                        && dialogTag("menuSave") != null, "Like and Save are shown in the menu");
                 assertEquals(0, actions.pickerReads.get());
                 try {
-                    tap(scenario, "portraitLike");
+                    scenario.onActivity(activity -> assertTrue(dialogTag("menuLike").performClick()));
                     assertTrue(actions.likeEntered.await(5, TimeUnit.SECONDS));
                     scenario.onActivity(activity -> {
-                        var like = (ImageView) activity.findViewById(android.R.id.content).findViewWithTag("portraitLike");
-                        assertTrue(like.getDrawable() instanceof RollingAccountGlyph);
+                        View like = dialogTag("menuLike");
                         assertTrue(hasState(like, "Working"));
                         like.performClick();
                     });
                     assertEquals(1, actions.likeWrites.get());
                 } finally { actions.releaseLike.countDown(); }
-                waitFor(scenario, activity -> hasState(activity.findViewById(android.R.id.content)
-                        .findViewWithTag("portraitLike"), "Liked"), "confirmed Like");
+                waitFor(scenario, activity -> hasState(dialogTag("menuLike"), "Liked"), "confirmed Like");
                 assertEquals("brand-page", actions.identity.get());
+                var instrumentation = InstrumentationRegistry.getInstrumentation();
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_TAB);
+                scenario.onActivity(activity -> assertTrue(dialogTag("menuSave").requestFocus()));
+                waitFor(scenario, activity -> dialogTag("menuSave").hasFocus(), "keyboard focus inside overflow");
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ESCAPE);
+                waitFor(scenario, activity -> dialogTag("menuLike") == null, "overflow dismissed");
+                tap(scenario, "portraitAccountMore");
+                waitFor(scenario, activity -> dialogTag("menuSave") != null, "Save entry in reopened overflow");
+                scenario.onActivity(activity -> assertTrue(dialogTag("menuSave").performClick()));
+                waitFor(scenario, activity -> dialogTag("savedListRow") != null && dialogTag("menuSave") == null,
+                        "Save opens the picker and closes overflow");
+                assertEquals(0, actions.saveWrites.get());
+                scenario.onActivity(activity -> assertTrue(dialogTag("closeSavePicker").performClick()));
                 scenario.onActivity(activity -> {
                     var stage = (androidx.media3.ui.PlayerView) activity.findViewById(R.id.player);
                     stage.performClick();
@@ -776,7 +787,7 @@ public final class SignInFlowTest {
                     View dockLike = root.findViewWithTag("playerAction:like");
                     View dockSave = root.findViewWithTag("playerAction:save");
                     return dockLike != null && dockLike.isShown() && hasState(dockLike, "Liked") && dockSave != null && dockSave.isShown()
-                            && !root.findViewWithTag("portraitLike").isShown();
+                            && !root.findViewWithTag("portraitAccountMore").isShown();
                 }, "fullscreen dock retains the confirmed Like");
             }
         });
@@ -797,7 +808,15 @@ public final class SignInFlowTest {
                 assertEquals(0, actions.saveWrites.get());
                 scenario.onActivity(activity -> assertTrue(dialogTag("savedListRow").performClick()));
                 waitFor(scenario, activity -> hasState(dialogTag("savedListRow"), "Saved"), "Watch Later saved");
+                scenario.onActivity(activity -> assertTrue("Saved must be visible on the edited playlist",
+                        visible(dialogTag("savedListRow"), "Saved")));
                 assertEquals(1, actions.saveWrites.get());
+                scenario.onActivity(activity -> assertTrue(dialogTag("savedListRow").performClick()));
+                waitFor(scenario, activity -> {
+                    View row = dialogTag("savedListRow");
+                    return hasState(row, "Not saved") && visible(row, "Removed");
+                }, "Watch Later removal is shown on the edited playlist");
+                assertEquals(2, actions.saveWrites.get());
                 scenario.onActivity(activity -> {
                     assertTrue(dialogTag("newPlaylist").performClick());
                     assertTrue(((android.widget.RadioButton) dialogTag("PRIVATE")).isChecked());
@@ -810,7 +829,7 @@ public final class SignInFlowTest {
                 assertEquals(VideoAccountClient.Visibility.PRIVATE, actions.createdVisibility.get());
                 scenario.onActivity(activity -> assertTrue(dialogTag("closeSavePicker").performClick()));
                 waitFor(scenario, activity -> hasState(activity.findViewById(android.R.id.content)
-                        .findViewWithTag("portraitSave"), "Saved"), "confirmed toolbar bookmark");
+                        .findViewWithTag("portraitSave"), "Saved"), "confirmed fallback bookmark after creation");
             }
         });
     }
@@ -847,7 +866,7 @@ public final class SignInFlowTest {
             var workerObserved = new CountDownLatch(1);
             var retired = new AtomicBoolean();
             MainActivity.videoActionsForTest = new PlaybackActionsFixture() {
-                @Override public List<VideoAccountClient.Playlist> changeMembership(YouTubeAuth.Session s,
+                @Override public VideoAccountClient.PlaylistChange changeMembership(YouTubeAuth.Session s,
                         YouTubeAuth.Identity i, String video, String id, boolean wanted,
                         java.util.function.BooleanSupplier guard) {
                     entered.countDown();
@@ -1056,10 +1075,10 @@ public final class SignInFlowTest {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             MainActivity.resolverForTest = (id, attempt) -> { throw new java.io.IOException("fixture"); };
             var actions = new PlaybackActionsFixture() {
-                @Override public VideoAccountClient.Creation createPlaylist(YouTubeAuth.Session s, YouTubeAuth.Identity i,
+                @Override public VideoAccountClient.PlaylistChange createPlaylist(YouTubeAuth.Session s, YouTubeAuth.Identity i,
                         String video, String title, VideoAccountClient.Visibility visibility, java.util.function.BooleanSupplier guard) {
                     var created = super.createPlaylist(s, i, video, title, visibility, guard);
-                    return created == null ? null : new VideoAccountClient.Creation(created.rows(), false);
+                    return created == null ? null : new VideoAccountClient.PlaylistChange(created.rows(), false);
                 }
             };
             MainActivity.videoActionsForTest = actions;
@@ -1085,6 +1104,144 @@ public final class SignInFlowTest {
         });
     }
 
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void unconfirmedMembershipKeepsRowsAndRechecksWithoutAnotherWrite() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> { throw new java.io.IOException("fixture"); };
+            var actions = new PlaybackActionsFixture() {
+                @Override public VideoAccountClient.PlaylistChange changeMembership(YouTubeAuth.Session s,
+                        YouTubeAuth.Identity i, String video, String id, boolean wanted,
+                        java.util.function.BooleanSupplier guard) {
+                    super.changeMembership(s, i, video, id, wanted, guard);
+                    return new VideoAccountClient.PlaylistChange(null, false);
+                }
+            };
+            MainActivity.videoActionsForTest = actions;
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                tap(scenario, "portraitSave");
+                waitFor(scenario, activity -> dialogTag("savedListRow") != null, "editable playlist");
+                scenario.onActivity(activity -> assertTrue(dialogTag("savedListRow").performClick()));
+                waitFor(scenario, activity -> {
+                    View close = dialogTag("closeSavePicker");
+                    return close != null && visible(close.getRootView(), activity.getString(R.string.playback_save_unconfirmed));
+                }, "unconfirmed edit");
+                scenario.onActivity(activity -> {
+                    View row = dialogTag("savedListRow");
+                    assertNotNull("An inconclusive edit must keep the affected playlist visible", row);
+                    assertTrue(hasState(row, activity.getString(R.string.playback_action_unknown)));
+                    assertTrue(dialogTag("recheckSavedList").performClick());
+                });
+                waitFor(scenario, activity -> hasState(dialogTag("savedListRow"), activity.getString(R.string.playback_saved)),
+                        "confirmed membership after a read-only recheck");
+                assertEquals(1, actions.saveWrites.get());
+                assertEquals(2, actions.pickerReads.get());
+            }
+        });
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void inconclusiveEditsOnDifferentPlaylistsKeepBothRechecksReadOnly() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> { throw new java.io.IOException("fixture"); };
+            String custom = "PL0123456789abcdefghijklmnopqrstuv";
+            var actions = new PlaybackActionsFixture() {
+                @Override List<VideoAccountClient.Playlist> rows() {
+                    return List.of(super.rows().get(0), new VideoAccountClient.Playlist(custom, "Other list", null, false));
+                }
+                @Override public List<VideoAccountClient.Playlist> readPlaylists(YouTubeAuth.Session s,
+                        YouTubeAuth.Identity i, String video, java.util.function.BooleanSupplier guard) {
+                    return pickerReads.incrementAndGet() == 1 ? rows() : null;
+                }
+                @Override public VideoAccountClient.PlaylistChange changeMembership(YouTubeAuth.Session s,
+                        YouTubeAuth.Identity i, String video, String id, boolean wanted,
+                        java.util.function.BooleanSupplier guard) {
+                    saveWrites.incrementAndGet();
+                    return new VideoAccountClient.PlaylistChange("WL".equals(id) ? rows() : null, false);
+                }
+            };
+            MainActivity.videoActionsForTest = actions;
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                tap(scenario, "portraitSave");
+                waitFor(scenario, activity -> playlistRow("Other list") != null, "both playlists are loaded");
+                scenario.onActivity(activity -> assertTrue(playlistRow("Watch Later").performClick()));
+                waitFor(scenario, activity -> hasState(playlistRow("Watch Later"), "Not yet confirmed"), "first edit is uncertain");
+                scenario.onActivity(activity -> assertTrue(playlistRow("Other list").performClick()));
+                waitFor(scenario, activity -> hasState(playlistRow("Other list"), "Not yet confirmed"), "second edit is uncertain");
+                scenario.onActivity(activity -> assertTrue(playlistRow("Watch Later").performClick()));
+                waitFor(scenario, activity -> actions.pickerReads.get() == 2 && dialogTag("recheckSavedList") != null,
+                        "failed read-only recheck preserves the picker");
+                scenario.onActivity(activity -> {
+                    assertTrue(hasState(playlistRow("Watch Later"), "Not yet confirmed"));
+                    assertTrue(hasState(playlistRow("Other list"), "Not yet confirmed"));
+                });
+                assertEquals(2, actions.saveWrites.get());
+            }
+        });
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void recheckConfirmsRemovalWithoutShowingStaleSavedStatus() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> { throw new java.io.IOException("fixture"); };
+            var actions = new PlaybackActionsFixture() {
+                @Override public List<VideoAccountClient.Playlist> readPlaylists(YouTubeAuth.Session s,
+                        YouTubeAuth.Identity i, String video, java.util.function.BooleanSupplier guard) {
+                    var current = super.readPlaylists(s, i, video, guard);
+                    return pickerReads.get() == 2 ? List.of(new VideoAccountClient.Playlist(
+                            "WL", "Watch Later", VideoAccountClient.Visibility.PRIVATE, true)) : current;
+                }
+                @Override public VideoAccountClient.PlaylistChange changeMembership(YouTubeAuth.Session s,
+                        YouTubeAuth.Identity i, String video, String id, boolean wanted,
+                        java.util.function.BooleanSupplier guard) {
+                    var stale = rows();
+                    super.changeMembership(s, i, video, id, wanted, guard);
+                    return new VideoAccountClient.PlaylistChange(stale, false);
+                }
+            };
+            actions.saved = true;
+            MainActivity.videoActionsForTest = actions;
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                tap(scenario, "portraitSave");
+                waitFor(scenario, activity -> hasState(playlistRow("Watch Later"), "Saved"), "initially saved");
+                scenario.onActivity(activity -> assertTrue(playlistRow("Watch Later").performClick()));
+                waitFor(scenario, activity -> hasState(playlistRow("Watch Later"), "Not yet confirmed"), "stale removal");
+                scenario.onActivity(activity -> {
+                    assertFalse(visible(playlistRow("Watch Later"), "Saved"));
+                    assertTrue(hasState(activity.findViewById(android.R.id.content).findViewWithTag("portraitSave"), "Not yet confirmed"));
+                    assertTrue(dialogTag("recheckSavedList").performClick());
+                });
+                waitFor(scenario, activity -> actions.pickerReads.get() == 2 && dialogTag("recheckSavedList") != null,
+                        "first recheck still shows the old membership");
+                scenario.onActivity(activity -> {
+                    assertTrue(hasState(playlistRow("Watch Later"), "Not yet confirmed"));
+                    assertTrue(hasState(activity.findViewById(android.R.id.content).findViewWithTag("portraitSave"), "Not yet confirmed"));
+                    assertTrue(dialogTag("recheckSavedList").performClick());
+                });
+                waitFor(scenario, activity -> {
+                    View row = playlistRow("Watch Later");
+                    return hasState(row, "Not saved") && visible(row, "Removed");
+                }, "read-only recheck confirms removal");
+                assertEquals(1, actions.saveWrites.get());
+                assertEquals(3, actions.pickerReads.get());
+            }
+        });
+    }
+
+    private static View playlistRow(String title) {
+        var close = dialogTag("closeSavePicker");
+        if (close == null) return null;
+        var matches = new java.util.ArrayList<View>();
+        close.getRootView().findViewsWithText(matches, title, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        for (var match : matches) if ("savedListRow".equals(match.getTag()) && title.contentEquals(match.getContentDescription())) return match;
+        return null;
+    }
+
     private static class PlaybackActionsFixture implements PlaybackAccountActions.Backend {
         final AtomicInteger likeWrites = new AtomicInteger(), saveWrites = new AtomicInteger(),
                 creates = new AtomicInteger(), pickerReads = new AtomicInteger();
@@ -1108,20 +1265,20 @@ public final class SignInFlowTest {
             pickerReads.incrementAndGet();
             return rows();
         }
-        public List<VideoAccountClient.Playlist> changeMembership(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video,
+        public VideoAccountClient.PlaylistChange changeMembership(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video,
                                                                  String id, boolean wanted, java.util.function.BooleanSupplier guard) {
             if (!id.equals("WL") || guard.getAsBoolean()) return null;
             saveWrites.incrementAndGet();
             saved = wanted;
-            return rows();
+            return new VideoAccountClient.PlaylistChange(rows(), true);
         }
-        public VideoAccountClient.Creation createPlaylist(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video,
+        public VideoAccountClient.PlaylistChange createPlaylist(YouTubeAuth.Session s, YouTubeAuth.Identity i, String video,
                                                                 String title, VideoAccountClient.Visibility visibility,
                                                                 java.util.function.BooleanSupplier guard) {
             if (guard.getAsBoolean()) return null;
             creates.incrementAndGet();
             createdVisibility.set(visibility);
-            return new VideoAccountClient.Creation(List.of(rows().get(0),
+            return new VideoAccountClient.PlaylistChange(List.of(rows().get(0),
                     new VideoAccountClient.Playlist("PL0123456789abcdefghijklmnopqrstuv", title, visibility, true)), true);
         }
         List<VideoAccountClient.Playlist> rows() {

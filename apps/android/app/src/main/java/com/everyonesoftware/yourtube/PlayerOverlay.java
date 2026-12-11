@@ -271,7 +271,7 @@ public final class PlayerOverlay extends FrameLayout {
         ViewGroup destination = inline ? portraitActions : accountActionsFallback;
         if (actions.getParent() != destination) {
             if (actions.getParent() instanceof ViewGroup oldParent) oldParent.removeView(actions);
-            if (inline) portraitActions.addView(actions, 0, new LinearLayout.LayoutParams(-2, target));
+            if (inline) portraitActions.addView(actions, new LinearLayout.LayoutParams(-2, target));
             else accountActionsFallback.addView(actions, new FrameLayout.LayoutParams(-2, -2, Gravity.END));
         }
         paintVisibility();
@@ -575,6 +575,8 @@ public final class PlayerOverlay extends FrameLayout {
             portraitTransport.addView(chapterSlot);
             portraitTransport.addView(portraitActionScroll);
             for (Action action : WINDOWED_ACTIONS) place(portraitActions, actionButtons[action.ordinal()], target, target, 0);
+            if (portraitAccountActions != null && portraitAccountActions.getParent() == portraitActions)
+                portraitAccountActions.bringToFront();
             fitPortraitTransport(getWidth());
             dock.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0x90000000}));
         }
@@ -807,7 +809,7 @@ public final class PlayerOverlay extends FrameLayout {
     }
 
     private void fitPortraitTransport(int width) {
-        int actionWidth = ((playable ? WINDOWED_ACTIONS.length : 0) + (hasInlineAccountActions() ? 2 : 0)) * target;
+        int actionWidth = ((playable ? WINDOWED_ACTIONS.length : 0) + (hasInlineAccountActions() ? 1 : 0)) * target;
         int padding = Math.min(dp(12), Math.max(0, (width - actionWidth) / 2));
         boolean split = width < actionWidth + 2 * padding + dp(96);
         if (portraitTransport.getPaddingLeft() != padding) portraitTransport.setPadding(padding, 0, padding, 0);

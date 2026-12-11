@@ -144,8 +144,12 @@ public final class VideoAccountClientTest {
         String before = picker(row(LIST, "ALL", "PRIVATE", corroboration), row(OTHER, "NONE", "PRIVATE", ""));
         var f = new Fixture(before, new Http(503, "private-fixture"), picker(row(LIST, "NONE", "PRIVATE", "")),
                 before, ACK, picker(row(OTHER, "NONE", "PRIVATE", "")));
-        assertEquals(Boolean.FALSE, f.client.changeMembership(SESSION, BRAND, VIDEO, LIST, false, () -> false).get(0).member());
-        assertNull(f.client.changeMembership(SESSION, OWNER, VIDEO, LIST, false, () -> false));
+        var confirmed = f.client.changeMembership(SESSION, BRAND, VIDEO, LIST, false, () -> false);
+        assertTrue(confirmed.confirmed());
+        assertEquals(Boolean.FALSE, confirmed.rows().get(0).member());
+        var missingTarget = f.client.changeMembership(SESSION, OWNER, VIDEO, LIST, false, () -> false);
+        assertFalse(missingTarget.confirmed());
+        assertEquals(OTHER, missingTarget.rows().get(0).id());
         assertEquals(List.of(PICKER, EDIT, PICKER, PICKER, EDIT, PICKER), f.paths());
         var edit = request(f, 1, BRAND, false);
         assertEquals(LIST, edit.getString("playlistId"));
@@ -156,14 +160,35 @@ public final class VideoAccountClientTest {
         assertEquals(VIDEO, action.getString("removedVideoId"));
     }
 
+    @Test public void editReadbackDistinguishesUnchangedMembershipFromAReadFailure() throws Exception {
+        String before = picker(row("WL", "NONE", null, ""));
+        var f = new Fixture(before, ACK, before, before, before, ACK, new Http(503, "fixture"));
+        var unchanged = f.client.changeMembership(SESSION, OWNER, VIDEO, "WL", true, () -> false);
+        assertFalse(unchanged.confirmed());
+        assertEquals(Boolean.FALSE, unchanged.rows().get(0).member());
+        var unavailable = f.client.changeMembership(SESSION, OWNER, VIDEO, "WL", true, () -> false);
+        assertFalse(unavailable.confirmed());
+        assertNull(unavailable.rows());
+        assertEquals(List.of(PICKER, EDIT, PICKER, PICKER, PICKER, EDIT, PICKER), f.paths());
+    }
+
+    @Test public void aLaggingMembershipReadIsRecheckedWithoutReplayingTheEdit() throws Exception {
+        String before = picker(row("WL", "NONE", null, ""));
+        var f = new Fixture(before, ACK, before, picker(row("WL", "ALL", null, "")));
+        var result = f.client.changeMembership(SESSION, OWNER, VIDEO, "WL", true, () -> false);
+        assertTrue(result.confirmed());
+        assertEquals(Boolean.TRUE, result.rows().get(0).member());
+        assertEquals(List.of(PICKER, EDIT, PICKER, PICKER), f.paths());
+    }
+
     @Test public void membershipDoesNotWriteForMissingDuplicateUnknownOrMatchingRows() throws Exception {
         var f = new Fixture(picker(), picker(row(LIST, "ALL", "PRIVATE", ""), row(LIST, "NONE", "PRIVATE", "")),
                 picker(row(LIST, "SOME", "PRIVATE", "")), picker(row(LIST, "ALL", "PRIVATE", "")),
                 picker(row("WL", "NONE", null, "")), ACK, picker(row("WL", "ALL", null, "")));
         for (int attempt = 0; attempt < 3; attempt++)
-            assertNull(f.client.changeMembership(SESSION, OWNER, VIDEO, LIST, true, () -> false));
-        assertEquals(Boolean.TRUE, f.client.changeMembership(SESSION, OWNER, VIDEO, LIST, true, () -> false).get(0).member());
-        assertEquals(Boolean.TRUE, f.client.changeMembership(SESSION, OWNER, VIDEO, "WL", true, () -> false).get(0).member());
+            assertFalse(f.client.changeMembership(SESSION, OWNER, VIDEO, LIST, true, () -> false).confirmed());
+        assertTrue(f.client.changeMembership(SESSION, OWNER, VIDEO, LIST, true, () -> false).confirmed());
+        assertTrue(f.client.changeMembership(SESSION, OWNER, VIDEO, "WL", true, () -> false).confirmed());
         assertEquals(List.of(PICKER, PICKER, PICKER, PICKER, PICKER, EDIT, PICKER), f.paths());
         var edit = request(f, 5, OWNER, false);
         assertEquals("WL", edit.getString("playlistId"));
