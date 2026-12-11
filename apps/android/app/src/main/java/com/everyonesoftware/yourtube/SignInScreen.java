@@ -7,12 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
-import android.graphics.drawable.StateListDrawable;
 import android.os.PersistableBundle;
-import android.text.Editable;
-import android.text.InputFilter;
-import android.text.InputType;
-import android.text.TextWatcher;
 import android.view.ActionMode;
 import android.view.ContextMenu;
 import android.view.Gravity;
@@ -24,12 +19,13 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.textclassifier.TextClassifier;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import androidx.core.view.OneShotPreDrawListener;
 import androidx.core.view.ViewCompat;
 import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.RecyclerView;
@@ -62,6 +58,10 @@ final class SignInScreen {
     private final VideoThumbnails thumbnails;
     private final VideoPublicationDates publicationDates;
     private final HomeSearchPanel homeSearch;
+    private final BrowseSearchField historySearch;
+    private final ImageButton searchToggle;
+    private LinearLayout historyResults;
+    private View playedHistoryCard;
     private final TextView subscriptionHeading;
     private final SubscriptionStrip subscriptionStrip;
     private YouTubeAuth.SubscriptionChannel renderedChannel;
@@ -91,7 +91,13 @@ final class SignInScreen {
         theme.bind(subscriptionHeading, p -> subscriptionHeading.setTextColor(p.text));
         subscriptionStrip = new SubscriptionStrip(activity.<RecyclerView>findViewById(R.id.subscription_strip),
                 theme, thumbnails, model::selectSubscription);
-        homeSearch = new HomeSearchPanel(activity, theme, publicationDates, playVideo, this::scheduleBottomCheck);
+        searchToggle = activity.findViewById(R.id.browse_search_toggle);
+        BrowseSearchField.styleAction(searchToggle, theme);
+        homeSearch = new HomeSearchPanel(activity, theme, publicationDates, playVideo, searchToggle, this::scheduleBottomCheck);
+        historySearch = new BrowseSearchField(activity, theme, R.id.history_search_bar, "historySearch",
+                R.string.auth_history_search, 256, EditorInfo.IME_ACTION_DONE);
+        historySearch.onChange(this::filterHistory);
+        searchToggle.setOnClickListener(v -> toggleSearch());
         theme.bind(refresh, p -> {
             refresh.setProgressBackgroundColorSchemeColor(p.surface);
             refresh.setColorSchemeColors(p.accent);
@@ -186,13 +192,65 @@ final class SignInScreen {
 
     void setFeedVisible(boolean visible) {
         homeSearch.setVisible(visible);
+        updateSearchChrome(visible);
         thumbnails.setActive(visible);
-        if (visible) scheduleBottomCheck();
+        if (visible) {
+            if (playedHistoryCard != null) {
+                View card = playedHistoryCard;
+                playedHistoryCard = null;
+                if (!card.isInTouchMode() && card.isShown()) card.requestFocus();
+            }
+            scheduleBottomCheck();
+        }
     }
 
-    boolean closeHomeSearch() { return homeSearch.active() && homeSearch.close(true); }
+    private boolean historySearchAvailable() {
+        return renderedPage == PhoneTabs.Page.History && renderedFeed != null && renderedFeed == model.selected
+                && model.screen == SignInModel.Screen.HISTORY && model.history.videos() != null;
+    }
 
-    boolean isEditingHomeSearch() { return homeSearch.fieldFocused(); }
+    private void updateSearchChrome(boolean visible) {
+        boolean home = homeSearch.available();
+        boolean history = historySearchAvailable();
+        boolean expanded = home && homeSearch.active() || history && model.historySearchOpen;
+        searchToggle.setVisibility(visible && (home || history) ? View.VISIBLE : View.GONE);
+        searchToggle.setImageResource(expanded ? R.drawable.player_close : R.drawable.ic_history_search);
+        BrowseSearchField.describe(searchToggle, expanded ? R.string.browse_search_close
+                : home ? R.string.home_search : R.string.auth_history_search);
+        searchToggle.setSelected(expanded);
+        theme.applyTo(searchToggle);
+        historySearch.show(history && model.historySearchOpen);
+    }
+
+    private void toggleSearch() {
+        if (!searchToggle.isShown() || closeSearch()) return;
+        if (homeSearch.available()) homeSearch.open();
+        else if (historySearchAvailable()) {
+            model.historyBrowseOffset = scroll.getScrollY();
+            model.historySearchOpen = true;
+            historySearch.show(true);
+            historySearch.focus();
+        }
+        updateSearchChrome(true);
+    }
+
+    boolean closeSearch() {
+        if (!searchToggle.isShown()) return false;
+        if (!homeSearch.close(true)) {
+            if (!model.historySearchOpen) return false;
+            int offset = model.historyBrowseOffset;
+            historySearch.hideKeyboard();
+            searchToggle.requestFocus();
+            model.resetHistorySearch();
+            historySearch.input.setText("");
+            renderHistoryResults();
+            restoreHistoryOffset(offset);
+        }
+        updateSearchChrome(true);
+        return true;
+    }
+
+    boolean isEditingSearch() { return homeSearch.fieldFocused() || historySearch.input.hasFocus(); }
 
     void dispose() {
         pagingAnchor = null;
@@ -231,6 +289,8 @@ final class SignInScreen {
     void render(PhoneTabs.Page page) {
         scroll.removeCallbacks(checkFeedBottom);
         pagingAnchor = null;
+        historyResults = null;
+        playedHistoryCard = null;
         var horizontalOffsets = new IdentityHashMap<YouTubeAuth.HomeShelf, Integer>();
         if (page == PhoneTabs.Page.Home && page == renderedPage && renderedFeed == model.selected) {
             homeRows.forEach((shelf, row) -> horizontalOffsets.put(shelf, row.savedScrollX()));
@@ -247,6 +307,7 @@ final class SignInScreen {
         var visibleFeed = browsing ? model.selected : null;
         boolean sameFeed = page == renderedPage && visibleFeed != null && visibleFeed == renderedFeed
                 && (page != PhoneTabs.Page.Subscriptions || renderedChannel == model.subscriptionChannel);
+        if (page != PhoneTabs.Page.History || renderedPage != null && !sameFeed) model.resetHistorySearch();
         if (!sameFeed) {
             scroll.scrollTo(0, 0);
             refresh.setRefreshing(false);
@@ -260,6 +321,10 @@ final class SignInScreen {
                 && (model.subscriptions.videos() != null || !model.subscriptionChannels.isEmpty()),
                 model.subscriptionChannels, renderedChannel);
         homeSearch.setOwner(page == PhoneTabs.Page.Home ? visibleFeed : null);
+        if (!historySearch.input.getText().toString().equals(model.historyQuery)) {
+            historySearch.input.setText(model.historyQuery);
+            historySearch.input.setSelection(historySearch.input.length());
+        }
         updateRefresh();
         actionAtBottom = null;
         browserError = null;
@@ -338,14 +403,15 @@ final class SignInScreen {
                     progress(R.string.auth_history_wait);
                     break;
                 }
-                var results = model.history.videos().isEmpty() ? null : buildHistoryResults();
+                historyResults = new LinearLayout(context);
+                historyResults.setOrientation(LinearLayout.VERTICAL);
+                renderHistoryResults();
                 if (model.loading && model.historyOperation == SignInModel.HistoryOperation.REFRESH && !refresh.isRefreshing()) {
                     progress(R.string.auth_history_refreshing);
                 }
                 boolean statusAtBottom = model.historyOperation == SignInModel.HistoryOperation.OLDER;
                 if (!statusAtBottom) historyStatus();
-                if (results == null) body(R.string.auth_history_empty);
-                else content.addView(results, params(0));
+                content.addView(historyResults, params(0));
                 if (statusAtBottom) historyStatus();
                 if (model.loading && model.historyOperation == SignInModel.HistoryOperation.OLDER) {
                     progress(R.string.auth_history_older_wait);
@@ -476,58 +542,35 @@ final class SignInScreen {
         }
     }
 
-    private LinearLayout buildHistoryResults() {
-        var history = model.history.videos();
-        EditText search = new EditText(context);
-        search.setTag("historySearch");
-        search.setSingleLine(true);
-        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        search.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        search.setSaveEnabled(false);
-        search.setFilters(new InputFilter[] {new InputFilter.LengthFilter(256)});
-        search.setMinHeight(dp(48));
-        search.setTextSize(15);
-        search.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_history_search, 0, 0, 0);
-        search.setCompoundDrawablePadding(dp(8));
-        theme.bind(search, p -> {
-            search.setTextColor(p.text);
-            search.setHintTextColor(p.muted);
-            search.setCompoundDrawableTintList(ColorStateList.valueOf(p.muted));
-            var background = new StateListDrawable();
-            background.addState(new int[]{android.R.attr.state_focused}, PhoneTheme.shape(search, p.surface, p.accent, 2));
-            background.addState(new int[0], PhoneTheme.shape(search, p.surface, p.border, 1));
-            search.setBackground(background);
-            search.setPaddingRelative(dp(12), dp(6), dp(12), dp(6));
-            search.setHighlightColor(p.selected);
-        });
-        search.setHint(R.string.auth_history_search);
-        search.setText(model.historyQuery);
-        search.setSelection(search.length());
-        content.addView(search, params(dp(8)));
-        LinearLayout results = new LinearLayout(context);
-        results.setOrientation(LinearLayout.VERTICAL);
+    private void filterHistory(String query) {
+        if (!model.historySearchOpen || !historySearch.input.isShown() || !historySearchAvailable()
+                || model.historyQuery.equals(query)) return;
+        model.historyQuery = query;
+        renderHistoryResults();
+        if (query.trim().isEmpty()) restoreHistoryOffset(model.historyBrowseOffset);
+        else scroll.scrollTo(0, 0);
+    }
 
-        Runnable update = () -> {
-            results.removeAllViews();
-            var matches = HistoryResults.filter(history, model.historyQuery);
-            if (matches.isEmpty()) {
-                text(results, context.getString(R.string.auth_history_no_matches), 16, MUTED, false)
-                        .setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    private void restoreHistoryOffset(int offset) {
+        var owner = renderedFeed;
+        OneShotPreDrawListener.add(scroll, () -> {
+            if (renderedPage == PhoneTabs.Page.History && renderedFeed == owner && model.historyQuery.trim().isEmpty()) {
+                scroll.scrollTo(0, offset);
+                scheduleBottomCheck();
             }
-            for (var video : matches) videoCard(results, video, true);
-        };
-        search.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                if (search.getParent() != content || !search.isShown()) return;
-                model.historyQuery = s.toString();
-                update.run();
-            }
-            @Override public void afterTextChanged(Editable s) { }
         });
-        update.run();
-        return results;
+    }
+
+    private void renderHistoryResults() {
+        if (historyResults == null) return;
+        historyResults.removeAllViews();
+        var matches = HistoryResults.filter(model.history.videos(), model.historyQuery);
+        if (matches.isEmpty()) {
+            int message = model.historyQuery.trim().isEmpty() ? R.string.auth_history_empty : R.string.auth_history_no_matches;
+            text(historyResults, context.getString(message), 16, MUTED, false)
+                    .setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        }
+        for (var video : matches) videoCard(historyResults, video, true);
     }
 
     private void videoCard(LinearLayout parent, YouTubeAuth.Video video, boolean compact) {
@@ -542,6 +585,7 @@ final class SignInScreen {
         parent.addView(card, layout);
         card.setOnClickListener(v -> {
             if (card.getParent() != parent || !card.isAttachedToWindow() || !card.isShown()) return;
+            if (compact && model.historySearchOpen) playedHistoryCard = card;
             playVideo.accept(video);
         });
     }

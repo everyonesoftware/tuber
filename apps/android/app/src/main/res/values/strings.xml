@@ -15,10 +15,9 @@
     <string name="nav_view_history">View History</string>
     <string name="home_loading">Loading Home…</string>
     <string name="home_search">Search YouTube</string>
-    <string name="home_search_hint">Enter a video title, topic, or channel.</string>
     <string name="home_search_submit">Submit search</string>
-    <string name="home_search_clear">Clear query</string>
-    <string name="home_search_back">Back to Home feed</string>
+    <string name="browse_search_clear">Clear query</string>
+    <string name="browse_search_close">Close search</string>
     <string name="home_search_loading">Searching YouTube…</string>
     <string name="home_search_error">Couldn’t search YouTube.</string>
     <string name="home_search_keywords">Enter keywords instead of a link.</string>

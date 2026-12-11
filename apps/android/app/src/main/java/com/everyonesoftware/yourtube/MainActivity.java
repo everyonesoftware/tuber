@@ -254,7 +254,7 @@ public final class MainActivity extends ComponentActivity {
                 if (settings.isShown()) { setSettingsOpen(false); return; }
                 if (chaptersOpen) { setChaptersOpen(false); return; }
                 if (local) { closePlayer(); return; }
-                if (accountScreen.closeHomeSearch()) return;
+                if (accountScreen.closeSearch()) return;
                 switch (signIn.screen) {
                     case REQUEST, CODE, BROWSER, APPROVAL, WAITING, ACCOUNTS, CHOOSE -> signIn.cancel();
                     case ERROR -> {
@@ -397,7 +397,7 @@ public final class MainActivity extends ComponentActivity {
     private void applyPlayerInsets(View root) {
         int types = WindowInsetsCompat.Type.displayCutout();
         if (!fullscreen) types |= WindowInsetsCompat.Type.systemBars();
-        if (!local && accountScreen != null && accountScreen.isEditingHomeSearch()) types |= WindowInsetsCompat.Type.ime();
+        if (!local && accountScreen != null && accountScreen.isEditingSearch()) types |= WindowInsetsCompat.Type.ime();
         Insets insets = latestInsets == null ? Insets.NONE : latestInsets.getInsets(types);
         int padding = fullscreen || local && !settings.isShown() && (source != null || onlineVideo != null) ? 0 : normalPadding;
         root.setPadding(padding + insets.left, padding + insets.top, padding + insets.right, padding + insets.bottom);
@@ -579,10 +579,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void selectPage(PhoneTabs.Page next) {
-        if (page == next) {
-            if (next == PhoneTabs.Page.Home) accountScreen.closeHomeSearch();
-            return;
-        }
+        if (page == next) return;
         page = next;
         View focus = destinations.findFocus();
         if (focus != null) {
@@ -590,6 +587,12 @@ public final class MainActivity extends ComponentActivity {
             focus.clearFocus();
         }
         renderDestination();
+    }
+
+    @Override public boolean onKeyUp(int keyCode, android.view.KeyEvent event) {
+        if (keyCode == android.view.KeyEvent.KEYCODE_ESCAPE && !local && !settings.isShown()
+                && accountScreen != null && accountScreen.closeSearch()) return true;
+        return super.onKeyUp(keyCode, event);
     }
 
     private void renderDestination() {

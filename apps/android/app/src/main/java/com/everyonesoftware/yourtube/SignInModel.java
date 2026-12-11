@@ -61,6 +61,8 @@ public final class SignInModel extends ViewModel {
     int historyStatus;
     boolean historyAppendFailed;
     String historyQuery = "";
+    boolean historySearchOpen;
+    int historyBrowseOffset;
     boolean loading;
     List<YouTubeAuth.HomeShelf> homeShelves = Collections.emptyList();
     String homeNext;
@@ -265,7 +267,7 @@ public final class SignInModel extends ViewModel {
         clearHome();
         clearSubscriptions();
         loading = false;
-        historyQuery = "";
+        resetHistorySearch();
         show(Screen.CHOOSE);
     }
 
@@ -641,11 +643,17 @@ public final class SignInModel extends ViewModel {
         clearHistory();
         clearHome();
         clearSubscriptions();
-        historyQuery = "";
+        resetHistorySearch();
         hasSelection = false;
         persistSelection = false;
         saved = false;
         loading = false;
+    }
+
+    void resetHistorySearch() {
+        historySearchOpen = false;
+        historyQuery = "";
+        historyBrowseOffset = 0;
     }
 
     Long playbackPosition(String id) {

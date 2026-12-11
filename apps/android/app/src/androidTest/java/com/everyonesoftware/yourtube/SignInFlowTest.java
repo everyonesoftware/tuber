@@ -168,7 +168,7 @@ public final class SignInFlowTest {
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(R.id.root);
                     assertTrue(root.findViewWithTag("tab:Home").isSelected());
-                    assertNull(root.findViewWithTag("historySearch"));
+                    assertFalse(root.findViewWithTag("historySearch").isShown());
                 });
                 assertEquals(0, provider.historyReads.get());
                 var saved = store.load();
@@ -478,16 +478,27 @@ public final class SignInFlowTest {
         });
     }
 
-    @Test public void homeShowsSearchAboveRecommendationsOnlyOnHome() throws Exception {
-        withFixture(new Fake(false), store -> {
+    @Test public void browseSearchIconRevealsAndFocusesTheScopedField() throws Exception {
+        Fake provider = new Fake(false);
+        provider.tallHistory = true;
+        withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 await(scenario, "Recommended");
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(android.R.id.content);
                     View field = root.findViewWithTag("homeSearch");
-                    assertNotNull("Home needs a public search field above its shelves", field);
+                    assertFalse("Home search must start collapsed", field != null && field.isShown());
+                });
+                touchBrowseSearch(scenario);
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    View field = root.findViewWithTag("homeSearch");
+                    View toggle = root.findViewWithTag("browseSearchToggle");
                     assertTrue(field.isShown());
+                    assertTrue(field.hasFocus());
+                    assertSame(activity.findViewById(R.id.app_header), toggle.getParent());
+                    assertTrue(visible(root, "Recommended"));
                     int[] searchPosition = new int[2], feedPosition = new int[2];
                     field.getLocationOnScreen(searchPosition);
                     activity.findViewById(R.id.account_scroll).getLocationOnScreen(feedPosition);
@@ -495,10 +506,98 @@ public final class SignInFlowTest {
                 });
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
-                scenario.onActivity(activity -> assertFalse(activity.findViewById(android.R.id.content)
-                        .findViewWithTag("homeSearch").isShown()));
+                int[] historyOffset = {0};
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    assertFalse(root.findViewWithTag("homeSearch").isShown());
+                    View field = root.findViewWithTag("historySearch");
+                    assertFalse(field != null && field.isShown());
+                    View scroll = activity.findViewById(R.id.account_scroll);
+                    scroll.scrollTo(0, 180);
+                    historyOffset[0] = scroll.getScrollY();
+                    assertTrue(historyOffset[0] > 0);
+                });
+                touchBrowseSearch(scenario);
+                scenario.onActivity(activity -> {
+                    EditText field = activity.findViewById(R.id.root).findViewWithTag("historySearch");
+                    assertTrue(field.hasFocus());
+                    field.setText("Another video");
+                });
+                await(scenario, "Another video");
+                var instrumentation = InstrumentationRegistry.getInstrumentation();
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_TAB);
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ESCAPE);
+                await(scenario, "Brand history");
+                waitFor(scenario, activity -> activity.findViewById(R.id.account_scroll).getScrollY() == historyOffset[0],
+                        "History scroll restored on Escape");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(R.id.root);
+                    EditText field = root.findViewWithTag("historySearch");
+                    assertFalse(field.isShown());
+                    assertEquals(0, field.length());
+                    assertTrue(root.findViewWithTag("browseSearchToggle").hasFocus());
+                });
+                tap(scenario, "browseSearchToggle");
+                scenario.onActivity(activity -> activity.getOnBackPressedDispatcher().onBackPressed());
+                scenario.onActivity(activity -> {
+                    assertTrue(activity.findViewById(R.id.root).findViewWithTag("tab:History").isSelected());
+                    assertFalse(activity.findViewById(R.id.root).findViewWithTag("historySearch").isShown());
+                });
+                tap(scenario, "tab:Subscriptions");
+                scenario.onActivity(activity -> assertFalse(activity.findViewById(R.id.root)
+                        .findViewWithTag("browseSearchToggle").isShown()));
             }
         });
+    }
+
+    @Test public void emptyLoadedHistoryKeepsItsSearchIconAfterClosing() throws Exception {
+        Fake provider = new Fake(false) {
+            @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) {
+                historyReads.incrementAndGet();
+                return new HistoryPage(List.of(), null, null);
+            }
+        };
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:History");
+                await(scenario, "YouTube hasn’t returned any History videos yet.");
+                scenario.onActivity(activity -> assertTrue("Loaded History provides search even without cards",
+                        activity.findViewById(R.id.root).findViewWithTag("browseSearchToggle").isShown()));
+                touchBrowseSearch(scenario);
+                search(scenario, "studio");
+                await(scenario, "No matches in loaded History.");
+                touchBrowseSearch(scenario);
+                await(scenario, "YouTube hasn’t returned any History videos yet.");
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(R.id.root);
+                    assertTrue(root.findViewWithTag("browseSearchToggle").isShown());
+                    assertFalse(root.findViewWithTag("historySearch").isShown());
+                    assertEquals(0, ((EditText) root.findViewWithTag("historySearch")).length());
+                });
+                assertEquals(1, provider.historyReads.get());
+            }
+        });
+    }
+
+    private static void touchBrowseSearch(ActivityScenario<MainActivity> scenario) {
+        int[] position = new int[2];
+        waitFor(scenario, activity -> {
+            View toggle = activity.findViewById(R.id.root).findViewWithTag("browseSearchToggle");
+            if (!toggle.isShown() || toggle.getWidth() == 0) return false;
+            toggle.getLocationOnScreen(position);
+            position[0] += toggle.getWidth() / 2;
+            position[1] += toggle.getHeight() / 2;
+            return true;
+        }, "laid-out search icon");
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        long time = SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            var event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, position[0], position[1], 0);
+            event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            try { instrumentation.sendPointerSync(event); } finally { event.recycle(); }
+        }
+        instrumentation.waitForIdleSync();
     }
 
     @Test public void publicHomeSearchKeepsResultsThroughPlaybackAndRestoresTheShelves() throws Exception {
@@ -523,19 +622,28 @@ public final class SignInFlowTest {
         }).build();
         try {
             Fake provider = new Fake(false);
+            provider.pageHome = true;
             withFixture(provider, store -> {
                 store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
                 try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                     await(scenario, "Recommended");
                     assertEquals(0, requests.get());
                     var shelf = new AtomicReference<View>();
+                    var rail = new AtomicReference<android.widget.HorizontalScrollView>();
+                    int[] browsePosition = new int[2];
                     scenario.onActivity(activity -> {
                         shelf.set(activity.findViewById(android.R.id.content).findViewWithTag("homeVideo:ZYXWVUTSRQP"));
                         assertNotNull(shelf.get());
-                        EditText field = activity.findViewById(android.R.id.content).findViewWithTag("homeSearch");
-                        field.requestFocus();
-                        field.setText("  Apollo 11  ");
+                        rail.set((android.widget.HorizontalScrollView) ((View) shelf.get().getParent()).getParent());
+                        rail.get().scrollTo(72, 0);
+                        browsePosition[0] = rail.get().getScrollX();
+                        View feed = activity.findViewById(R.id.account_scroll);
+                        feed.scrollTo(0, 120);
+                        browsePosition[1] = feed.getScrollY();
+                        assertTrue(browsePosition[0] > 0 && browsePosition[1] > 0);
                     });
+                    setHomeSearch(scenario, "  Apollo 11  ");
+                    scenario.onActivity(activity -> assertTrue(shelf.get().isShown()));
                     assertEquals(0, requests.get());
                     tap(scenario, "homeSearchSubmit");
                     await(scenario, "Apollo mission");
@@ -553,10 +661,14 @@ public final class SignInFlowTest {
                     awaitOnlinePlayback(scenario);
                     tap(scenario, "closePlayer");
                     await(scenario, "Apollo mission");
-                    tap(scenario, "homeSearchBack");
+                    tap(scenario, "browseSearchToggle");
                     await(scenario, "Recommended");
-                    scenario.onActivity(activity -> assertSame(shelf.get(), activity.findViewById(android.R.id.content)
-                            .findViewWithTag("homeVideo:ZYXWVUTSRQP")));
+                    waitFor(scenario, activity -> activity.findViewById(R.id.account_scroll).getScrollY() == browsePosition[1],
+                            "Home scroll restored on search close");
+                    scenario.onActivity(activity -> {
+                        assertSame(shelf.get(), activity.findViewById(android.R.id.content).findViewWithTag("homeVideo:ZYXWVUTSRQP"));
+                        assertEquals(browsePosition[0], rail.get().getScrollX());
+                    });
                     assertEquals(1, requests.get());
                 }
             });
@@ -684,11 +796,7 @@ public final class SignInFlowTest {
     }
 
     private static void setHomeSearch(ActivityScenario<MainActivity> scenario, String query) {
-        scenario.onActivity(activity -> {
-            EditText field = activity.findViewById(android.R.id.content).findViewWithTag("homeSearch");
-            assertNotNull(field);
-            field.setText(query);
-        });
+        enterBrowseQuery(scenario, "homeSearch", query);
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
@@ -2018,6 +2126,7 @@ public final class SignInFlowTest {
                 });
                 tap(scenario, "tab:History");
                 var search = new AtomicReference<EditText>();
+                tap(scenario, "browseSearchToggle");
                 scenario.onActivity(activity -> {
                     EditText field = activity.findViewById(android.R.id.content).findViewWithTag("historySearch");
                     field.requestFocus();
@@ -2470,9 +2579,7 @@ public final class SignInFlowTest {
                 var previousRow = new AtomicReference<View>();
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(android.R.id.content);
-                    EditText field = root.findViewWithTag("historySearch");
                     View row = root.findViewWithTag("historyVideo:01234567890");
-                    assertNotNull(field.getCompoundDrawablesRelative()[0]);
                     assertNull(root.findViewWithTag("historyRefresh"));
                     assertEquals(android.widget.LinearLayout.HORIZONTAL, ((android.widget.LinearLayout) row).getOrientation());
                     previousRow.set(row);
@@ -2483,12 +2590,15 @@ public final class SignInFlowTest {
                 tap(scenario, "tab:History");
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(android.R.id.content);
-                    assertFalse(visible(root, "Brand history"));
+                    assertTrue(visible(root, "Brand history"));
                     assertTrue(visible(root, "Another video"));
+                    assertFalse(root.findViewWithTag("historySearch").isShown());
                     assertNotNull(previousRow.get());
                     previousRow.get().performClick();
                 });
                 assertNull(opened.get());
+                search(scenario, "  STUDIO  ");
+                scenario.onActivity(activity -> assertFalse(visible(activity.findViewById(R.id.root), "Brand history")));
                 tap(scenario, "historyVideo:abcdefghijk");
                 awaitOnlinePlayback(scenario);
                 assertNull(opened.get());
@@ -2654,11 +2764,22 @@ public final class SignInFlowTest {
     }
 
     private static void search(ActivityScenario<MainActivity> scenario, String query) {
-        scenario.onActivity(activity -> {
-            EditText field = activity.findViewById(android.R.id.content).findViewWithTag("historySearch");
-            assertNotNull("History search field", field);
+        enterBrowseQuery(scenario, "historySearch", query);
+    }
+
+    private static void enterBrowseQuery(ActivityScenario<MainActivity> scenario, String tag, String query) {
+        waitFor(scenario, activity -> {
+            View root = activity.findViewById(R.id.root);
+            EditText field = root.findViewWithTag(tag);
+            if (!field.isShown()) {
+                View toggle = root.findViewWithTag("browseSearchToggle");
+                if (!toggle.isShown()) return false;
+                toggle.performClick();
+                if (!field.isShown()) return false;
+            }
             field.setText(query);
-        });
+            return true;
+        }, tag);
     }
 
     @Test public void nativePlaybackReportsStartAndFlushesWatchedRangeOnCloseForSelectedBrand() throws Exception {
