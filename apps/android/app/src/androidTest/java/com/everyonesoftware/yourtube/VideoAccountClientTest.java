@@ -32,6 +32,91 @@ public final class VideoAccountClientTest {
     private static final YouTubeAuth.Session SESSION = new YouTubeAuth.Session("fixture-access", "fixture-refresh", Long.MAX_VALUE);
     private static final YouTubeAuth.Identity OWNER = new YouTubeAuth.Identity("Owner", null, null);
     private static final YouTubeAuth.Identity BRAND = new YouTubeAuth.Identity("Brand", null, "fixture-brand");
+    static final String CHANNEL = "UC0123456789abcdefghijkl";
+    private static final String OTHER_CHANNEL = "UC0123456789ABCDEFGHIJKL";
+
+    static String subscriptionNext(String video, boolean member) {
+        return next(video, video, "\"owner\":{\"videoOwnerRenderer\":{\"title\":{\"simpleText\":\"Verified Studio\"},"
+                + "\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"" + CHANNEL + "\"}},\"subscribed\":" + member + "}}", "{}");
+    }
+
+    @Test public void subscriptionRequiresBoundUnambiguousOwnerAndMembership() throws Exception {
+        String valid = subscriptionNext(VIDEO, true);
+        var f = new Fixture(valid, subscriptionNext(FOREIGN, true), valid.replace("\"subscribed\":true", "\"subscribed\":true,\"subscribed\":true"),
+                valid.replace("\"subscribed\":true", "\"subscribed\":\"true\""), valid.replace(CHANNEL, "bad-id"),
+                valid.replace("\"subscribed\":true", "\"subscribed\":true,\"subscribeButton\":{\"subscribeButtonRenderer\":{\"channelId\":\"" + OTHER_CHANNEL + "\"}}"),
+                valid.replace("\"subscribed\":true", "\"subscribed\":true,\"subscriptionButton\":{\"subscribed\":false}"),
+                "{\"loggedOut\":true," + valid.substring(1), next(VIDEO, VIDEO, "\"shortBylineText\":{\"simpleText\":\"Verified Studio\"}", "{}"));
+        var channel = f.client.readSubscription(SESSION, BRAND, VIDEO, () -> false);
+        assertEquals(CHANNEL, channel.id());
+        assertEquals("Verified Studio", channel.name());
+        assertTrue(channel.subscribed());
+        for (int n = 0; n < 8; n++) assertNull(f.client.readSubscription(SESSION, BRAND, VIDEO, () -> false));
+        assertEquals(9, f.paths().size());
+        assertTrue(f.paths().stream().allMatch("next"::equals));
+    }
+
+    @Test public void subscriptionMembershipRequiresALocalTypedTargetAndChecksAuthenticatedUnsubscribe() throws Exception {
+        String owner = "\"owner\":{\"videoOwnerRenderer\":{\"title\":{\"simpleText\":\"Verified Studio\"},"
+                + "\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"" + CHANNEL + "\"}}}}";
+        String service = "{\"authDeterminedCommand\":{\"authenticatedCommand\":{\"unsubscribeEndpoint\":{\"channelIds\":[\""
+                + CHANNEL + "\"]}}}}";
+        String modern = "{\"buttons\":[{\"type\":\"TRANSPORT_CONTROLS_BUTTON_TYPE_SUBSCRIBE\",\"button\":{\"subscribeButtonRenderer\":{"
+                + "\"subscribed\":true,\"serviceEndpoints\":[SERVICE]}}}]}";
+        String legacy = "{\"subscribeButton\":{\"toggleButtonRenderer\":{\"isToggled\":true,\"toggledServiceEndpoint\":SERVICE}}}";
+        String foreign = service.replace(CHANNEL, OTHER_CHANNEL);
+        String missing = "{\"authDeterminedCommand\":{\"authenticatedCommand\":{\"unsubscribeEndpoint\":{}}}}";
+        var f = new Fixture(next(VIDEO, VIDEO, owner, modern.replace("SERVICE", "")),
+                next(VIDEO, VIDEO, owner, legacy.replace(",\"toggledServiceEndpoint\":SERVICE", "")),
+                next(VIDEO, VIDEO, owner, modern.replace("SERVICE", foreign)),
+                next(VIDEO, VIDEO, owner, legacy.replace("SERVICE", foreign)),
+                next(VIDEO, VIDEO, owner, modern.replace("SERVICE", missing)),
+                next(VIDEO, VIDEO, owner, legacy.replace("SERVICE", missing)),
+                next(VIDEO, VIDEO, owner, modern.replace("SERVICE", service)),
+                next(VIDEO, VIDEO, owner, legacy.replace("SERVICE", service)));
+        for (int n = 0; n < 6; n++) assertNull("Unbound, foreign or malformed membership " + n,
+                f.client.readSubscription(SESSION, BRAND, VIDEO, () -> false));
+        for (int n = 0; n < 2; n++) assertTrue(f.client.readSubscription(SESSION, BRAND, VIDEO, () -> false).subscribed());
+        assertEquals(8, f.paths().size());
+        assertTrue(f.paths().stream().allMatch("next"::equals));
+    }
+
+    @Test public void subscriptionPreflightsAndReconcilesAmbiguousWritesWithoutReplay() throws Exception {
+        String on = subscriptionNext(VIDEO, true), off = subscriptionNext(VIDEO, false);
+        var expected = new VideoAccountClient.ChannelSubscription(CHANNEL, "Verified Studio", true);
+        var f = new Fixture(on, new IOException("fixture"), off, off, ACK, off, on.replace(CHANNEL, OTHER_CHANNEL));
+        var result = f.client.changeSubscription(SESSION, BRAND, VIDEO, expected, false, () -> false);
+        assertNotNull(result);
+        assertFalse(result.subscribed());
+        assertNull(f.client.changeSubscription(SESSION, OWNER, VIDEO, expected, true, () -> false));
+        assertNull(f.client.changeSubscription(SESSION, OWNER, VIDEO, expected, false, () -> false));
+        assertEquals(List.of("next", "subscription/unsubscribe", "next", "next", "subscription/subscribe", "next", "next"), f.paths());
+        var payload = request(f, 1, BRAND, false);
+        assertEquals(1, payload.getJSONArray("channelIds").length());
+        assertEquals(CHANNEL, payload.getJSONArray("channelIds").getString(0));
+        assertEquals("", payload.getString("params"));
+        assertEquals(CHANNEL, request(f, 4, OWNER, false).getJSONArray("channelIds").getString(0));
+    }
+
+    @Test public void channelWriteCannotOutliveRetiredPreflight() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var retired = new AtomicBoolean();
+        var f = new Fixture(new Held(entered, release, subscriptionNext(VIDEO, true)));
+        var expected = new VideoAccountClient.ChannelSubscription(CHANNEL, "Verified Studio", true);
+        var work = new FutureTask<>(() -> {
+            assertThrows(InterruptedException.class, () -> f.client.changeSubscription(SESSION, BRAND, VIDEO, expected, false, retired::get));
+            return true;
+        });
+        new Thread(work).start();
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            retired.set(true);
+            release.countDown();
+            assertTrue(work.get(5, TimeUnit.SECONDS));
+            assertEquals(List.of("next"), f.paths());
+        } finally { release.countDown(); }
+    }
 
     @Test public void readsOnlyCurrentVideoAndExactBrandScope() throws Exception {
         var f = new Fixture(next(VIDEO, VIDEO, "\"likeStatus\":\"LIKE\"", "{}"));

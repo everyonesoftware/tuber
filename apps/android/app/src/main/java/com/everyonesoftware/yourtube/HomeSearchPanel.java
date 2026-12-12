@@ -32,6 +32,7 @@ final class HomeSearchPanel {
     private final PublicVideoSearch search = new PublicVideoSearch();
     private final VideoPublicationDates dates;
     private final Consumer<YouTubeAuth.Video> playVideo;
+    private final java.util.function.BiConsumer<View, YouTubeAuth.Video> openChannelActions;
     private final Runnable browseChanged;
     private YouTubeAuth.Identity owner;
     private Call pending;
@@ -40,11 +41,12 @@ final class HomeSearchPanel {
     private int browseOffset;
 
     HomeSearchPanel(Activity activity, PhoneTheme theme, VideoPublicationDates dates, Consumer<YouTubeAuth.Video> playVideo,
-                    View launcher, Runnable browseChanged) {
+                    View launcher, Runnable browseChanged, java.util.function.BiConsumer<View, YouTubeAuth.Video> openChannelActions) {
         this.activity = activity;
         this.theme = theme;
         this.dates = dates;
         this.playVideo = playVideo;
+        this.openChannelActions = openChannelActions;
         this.launcher = launcher;
         this.browseChanged = browseChanged;
         feed = activity.findViewById(R.id.account_refresh);
@@ -173,6 +175,9 @@ final class HomeSearchPanel {
             var video = result.video();
             var card = new BrowseVideoCard(activity, theme, thumbnails, dates, video, true);
             card.setTag("homeSearchVideo:" + video.videoId());
+            card.addSubscriptionOverflow(theme, video, anchor -> {
+                if (available() && active && card.getParent() == content) openChannelActions.accept(anchor, video);
+            });
             card.setOnClickListener(v -> {
                 if (!available() || !active || card.getParent() != content || !card.isShown()) return;
                 playedCard = card;

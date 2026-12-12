@@ -11,6 +11,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -18,6 +19,7 @@ import android.widget.TextView;
 
 /** One native, focusable action for the artwork, metadata and optional watch progress. */
 final class BrowseVideoCard extends LinearLayout {
+    private final LinearLayout details;
     @android.annotation.SuppressLint("RtlHardcoded") // The badge stays in the physical bottom-right corner.
     BrowseVideoCard(Context context, PhoneTheme theme, VideoThumbnails thumbnails, VideoPublicationDates dates,
             YouTubeAuth.Video video, boolean compact) {
@@ -95,7 +97,13 @@ final class BrowseVideoCard extends LinearLayout {
         metadata.setOrientation(VERTICAL);
         metadata.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         metadata.setPaddingRelative(dp(compact ? 12 : 2), dp(compact ? 0 : 8), dp(2), dp(compact ? 0 : 4));
-        addView(metadata, compact ? new LayoutParams(0, -2, 1) : new LayoutParams(-1, -2));
+        if (compact) details = this;
+        else {
+            details = new LinearLayout(context);
+            details.setGravity(Gravity.CENTER_VERTICAL);
+            addView(details, new LayoutParams(-1, -2));
+        }
+        details.addView(metadata, new LayoutParams(0, -2, 1));
         var title = new TextView(context);
         title.setText(video.title());
         title.setTextSize(compact ? 15 : 17);
@@ -146,6 +154,25 @@ final class BrowseVideoCard extends LinearLayout {
         };
         showAge.accept(null);
         dates.bind(this, video, showAge);
+    }
+
+    void addSubscriptionOverflow(PhoneTheme theme, YouTubeAuth.Video video, OnClickListener open) {
+        var more = new ImageButton(getContext());
+        more.setImageResource(R.drawable.player_account_more);
+        more.setContentDescription(getContext().getString(R.string.card_subscription_more_for, video.title()));
+        more.setTooltipText(getContext().getText(R.string.card_subscription_more));
+        more.setTag("subscriptionMore:" + video.videoId());
+        more.setFocusable(true);
+        more.setOnClickListener(open);
+        theme.bind(more, p -> {
+            more.setImageTintList(ColorStateList.valueOf(p.text));
+            var focus = new StateListDrawable();
+            focus.addState(new int[]{android.R.attr.state_focused}, PhoneTheme.shape(more, p.surface, p.accent, 2));
+            focus.addState(new int[0], PhoneTheme.shape(more, Color.TRANSPARENT, Color.TRANSPARENT, 0));
+            more.setBackground(new RippleDrawable(ColorStateList.valueOf(p.selected), focus,
+                    PhoneTheme.shape(more, Color.WHITE, Color.WHITE, 0)));
+        });
+        details.addView(more, new LayoutParams(dp(48), dp(48)));
     }
 
     @Override public CharSequence getAccessibilityClassName() { return Button.class.getName(); }

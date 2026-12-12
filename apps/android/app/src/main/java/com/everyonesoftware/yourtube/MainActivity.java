@@ -57,6 +57,7 @@ import net.everyonesoftware.android.updates.GitHubApkClient;
 public final class MainActivity extends ComponentActivity {
     static YouTubeAuth authForTest;
     static PlaybackAccountActions.Backend videoActionsForTest;
+    static VideoAccountClient channelActionsForTest;
     static Consumer<URI> browserForTest;
     static PublicVideoSource.Resolver resolverForTest;
     static GitHubApkClient updateClientForTest;
@@ -67,6 +68,7 @@ public final class MainActivity extends ComponentActivity {
     private PlayerOverlay overlay;
     private PlayerCaptions captions;
     private PlaybackAccountActions accountActions;
+    private ChannelSubscriptionActions channelActions;
     private boolean accountPlaybackReady;
     private PlayerChapterPanel chapterPanel;
     private List<VideoChapters.Chapter> chapters = Collections.emptyList();
@@ -246,8 +248,11 @@ public final class MainActivity extends ComponentActivity {
         });
         signIn = new ViewModelProvider(this).get(SignInModel.class);
         publicationDates = new VideoPublicationDates(root);
+        channelActions = new ChannelSubscriptionActions(this, signIn, theme,
+                authForTest == null ? new VideoAccountClient() : channelActionsForTest,
+                findViewById(R.id.watch_subscription), this::renderOnlineByline);
         accountScreen = new SignInScreen(this, signIn, this::openBrowser, this::openOnline, () -> setLocal(true), theme,
-                publicationDates);
+                publicationDates, this::openCardChannelActions);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (fullscreen) { setFullscreen(false); return; }
@@ -300,6 +305,8 @@ public final class MainActivity extends ComponentActivity {
         if (open) {
             dismissPlayerPanels();
             accountActions.clear();
+            channelActions.clearCard();
+            channelActions.clearWatch();
             chaptersOpen = false;
             renderAccountSettings();
         }
@@ -580,6 +587,7 @@ public final class MainActivity extends ComponentActivity {
 
     private void selectPage(PhoneTabs.Page next) {
         if (page == next) return;
+        channelActions.clearCard();
         page = next;
         View focus = destinations.findFocus();
         if (focus != null) {
@@ -596,6 +604,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void renderDestination() {
+        channelActions.retireOldCard();
         if (onlineVideo != null && (onlineOwner != signIn.selected || !isBrowsing())) {
             cancelWatchHistory();
             closePlayer();
@@ -693,13 +702,16 @@ public final class MainActivity extends ComponentActivity {
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
         super.onConfigurationChanged(configuration);
         dismissPlayerPanels();
+        if (channelActions != null) channelActions.presenterChanged();
         renderChrome();
     }
 
     private void renderOnlineByline() {
         TextView label = findViewById(R.id.online_channel);
         String age = onlineVideo == null ? null : VideoPublication.age(this, onlineVideo, onlinePublicationDate);
-        String byline = onlineVideo == null ? null : VideoPublication.byline(this, onlineVideo, age);
+        String verified = channelActions == null ? null : channelActions.watchChannelName();
+        String byline = onlineVideo == null ? null : verified == null ? VideoPublication.byline(this, onlineVideo, age)
+                : age == null ? verified : getString(R.string.video_byline, verified, age);
         label.setVisibility(byline == null ? View.GONE : View.VISIBLE);
         label.setText(byline);
         label.setTooltipText(onlineVideo == null ? null : VideoPublication.tooltip(this, onlineVideo, age, onlinePublicationDate));
@@ -712,6 +724,12 @@ public final class MainActivity extends ComponentActivity {
                 onlineOwner == signIn.selected ? onlineOwner : null, canUseVideoAccountActions(),
                 !overlay.usesDock() || player == null, inline, signIn);
         overlay.placePortraitAccountActions(inline);
+        if (channelActions != null) channelActions.renderWatch(onlineVideo, canUseVideoAccountActions() ? onlineOwner : null);
+    }
+
+    private void openCardChannelActions(View anchor, YouTubeAuth.Video video) {
+        if (started && !local && !settings.isShown() && !isFinishing() && signIn.screen == SignInModel.Screen.HISTORY)
+            channelActions.openCard(anchor, video);
     }
 
     private void togglePlayback() {
@@ -758,6 +776,7 @@ public final class MainActivity extends ComponentActivity {
     private void openOnline(YouTubeAuth.Video video) {
         if (!started || local || settings.isShown() || signIn.selected == null
                 || !HistoryResults.isVideoId(video.videoId())) return;
+        channelActions.clearCard();
         cancelWatchHistory();
         clearOnline();
         onlineVideo = video;
@@ -840,6 +859,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void clearOnline() {
+        if (channelActions != null) channelActions.clearWatch();
         accountPlaybackReady = false;
         if (accountActions != null) accountActions.clear();
         retireOnlineAttempt();
@@ -891,6 +911,10 @@ public final class MainActivity extends ComponentActivity {
     @Override public void finish() {
         if (finishingAfterWatch) return;
         if (accountActions != null) accountActions.clear();
+        if (channelActions != null) {
+            channelActions.clearCard();
+            channelActions.clearWatch();
+        }
         if (captions != null) captions.reset();
         if (sponsorPlayback != null) sponsorPlayback.clear();
         var reporting = watchHistory == null ? closingWatchHistory : watchHistory;
@@ -918,6 +942,7 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onDestroy() {
         cancelWatchHistory();
         dismissPlayerPanels();
+        if (channelActions != null) channelActions.clearCard();
         if (accountScreen != null) accountScreen.dispose();
         clearOnline();
         onlineWorker.shutdownNow();
@@ -966,6 +991,10 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onStop() {
         rememberOnlinePosition();
         started = false;
+        if (channelActions != null) {
+            channelActions.clearCard();
+            channelActions.clearWatch();
+        }
         accountPlaybackReady = false;
         if (accountActions != null) accountActions.clear();
         if (publicationDates != null) publicationDates.setActive(false);

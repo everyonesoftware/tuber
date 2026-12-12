@@ -799,6 +799,262 @@ public final class SignInFlowTest {
         enterBrowseQuery(scenario, "homeSearch", query);
     }
 
+    @Test public void signedInHomeCardHasIndependentSubscriptionOverflow() throws Exception {
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                waitFor(scenario, a -> a.findViewById(android.R.id.content).findViewWithTag("homeVideo:ZYXWVUTSRQP") != null,
+                        "Home fixture card loaded");
+                scenario.onActivity(a -> {
+                    View root = a.findViewById(android.R.id.content);
+                    View more = root.findViewWithTag("subscriptionMore:ZYXWVUTSRQP");
+                    assertNotNull("Home video must have an independent channel subscription overflow", more);
+                    assertTrue(more.isShown() && more.performClick());
+                    assertFalse(a.findViewById(R.id.player).isShown());
+                });
+            }
+        });
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void channelActionsReadOnOpenAndRefreshSubscriptionsAfterConfirmedRemoval() throws Exception {
+        String home = "ZYXWVUTSRQP", history = "01234567890", upload = "CHANNEL0001";
+        var member = new java.util.concurrent.atomic.AtomicBoolean();
+        var reads = new AtomicInteger();
+        var writes = new AtomicInteger();
+        var aggregateReads = new AtomicInteger();
+        var selectedReads = new AtomicInteger();
+        var provider = new Fake(false) {
+            @Override public SubscriptionsPage subscriptionsPage(Session session, Identity identity, String cursor, String target) {
+                if (cursor == null) {
+                    aggregateReads.incrementAndGet();
+                    return new SubscriptionsPage(member.get() ? List.of(new SubscriptionChannel("Verified Studio", "studio-route")) : List.of(),
+                            List.of(new Video("AGGREGATE01", "Aggregate upload", "Other studio", null)), null, null);
+                }
+                assertEquals("studio-route", cursor);
+                selectedReads.incrementAndGet();
+                return new SubscriptionsPage(List.of(), List.of(new Video(upload, "Selected upload", "Unverified byline", null)), null, null);
+            }
+        };
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.channelActionsForTest = new VideoAccountClient(new OkHttpClient.Builder().addInterceptor(chain -> {
+                var request = chain.request();
+                assertEquals("brand-page", request.header("X-Goog-PageId"));
+                var buffer = new okio.Buffer();
+                request.body().writeTo(buffer);
+                String body;
+                try {
+                    var json = new org.json.JSONObject(buffer.readUtf8());
+                    switch (request.url().encodedPath()) {
+                        case "/youtubei/v1/next" -> {
+                            String video = json.getString("videoId");
+                            assertTrue(List.of(home, history, upload).contains(video));
+                            reads.incrementAndGet();
+                            body = VideoAccountClientTest.subscriptionNext(video, member.get());
+                        }
+                        case "/youtubei/v1/subscription/subscribe", "/youtubei/v1/subscription/unsubscribe" -> {
+                            assertEquals(VideoAccountClientTest.CHANNEL, json.getJSONArray("channelIds").getString(0));
+                            member.set(request.url().encodedPath().endsWith("/subscribe"));
+                            writes.incrementAndGet();
+                            body = "{}";
+                        }
+                        default -> throw new AssertionError("Unexpected account-action endpoint");
+                    }
+                } catch (org.json.JSONException invalid) { throw new AssertionError("Invalid fixture payload"); }
+                return new okhttp3.Response.Builder().protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("Fixture")
+                        .request(request).body(okhttp3.ResponseBody.create(body, null)).build();
+            }).build());
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "A recommendation");
+                assertEquals(0, reads.get());
+                openChannelMenu(scenario, home, "Subscribe");
+                assertEquals(1, reads.get());
+                assertEquals(0, writes.get());
+                scenario.onActivity(a -> assertTrue(dialogTag("cardSubscriptionAction").performClick()));
+                waitFor(scenario, a -> reads.get() == 3 && member.get(), "explicit Home subscribe readback");
+                scenario.onActivity(a -> assertFalse(a.findViewById(R.id.player).isShown()));
+
+                tap(scenario, "homeVideo:" + home);
+                waitFor(scenario, a -> buttonText(a.findViewById(R.id.watch_subscription), "Subscribed"), "watch subscription state");
+                var instrumentation = InstrumentationRegistry.getInstrumentation();
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_TAB);
+                scenario.onActivity(a -> {
+                    assertTrue(((TextView) a.findViewById(R.id.online_channel)).getText().toString().contains("Verified Studio"));
+                    assertTrue(a.findViewById(R.id.watch_subscription).performClick());
+                });
+                waitFor(scenario, a -> {
+                    View cancel = dialogTag("cancelChannelUnsubscribe");
+                    return cancel != null && cancel.hasFocus() && visible(cancel.getRootView(), "Unsubscribe from Verified Studio?");
+                }, "native watch confirmation with Cancel focused");
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ESCAPE);
+                waitFor(scenario, a -> dialogTag("cancelChannelUnsubscribe") == null, "dismissed watch confirmation");
+                assertEquals(1, writes.get());
+                tap(scenario, "closePlayer");
+
+                tap(scenario, "tab:History");
+                openChannelMenu(scenario, history, "Unsubscribe");
+                scenario.onActivity(a -> assertTrue(dialogTag("cardSubscriptionAction").performClick()));
+                waitFor(scenario, a -> dialogTag("cancelChannelUnsubscribe") != null, "History unsubscribe confirmation");
+                scenario.onActivity(a -> assertTrue(dialogTag("cancelChannelUnsubscribe").performClick()));
+                waitFor(scenario, a -> dialogTag("cancelChannelUnsubscribe") == null, "canceled History confirmation");
+                assertEquals(1, writes.get());
+                int historyReads = provider.historyReads.get();
+
+                tap(scenario, "tab:Subscriptions");
+                await(scenario, "Aggregate upload");
+                tap(scenario, "subscriptionChannel:0");
+                await(scenario, "Selected upload");
+                openChannelMenu(scenario, upload, "Unsubscribe");
+                scenario.onActivity(a -> assertTrue(dialogTag("cardSubscriptionAction").performClick()));
+                waitFor(scenario, a -> dialogTag("confirmChannelUnsubscribe") != null, "Subscriptions unsubscribe confirmation");
+                scenario.onActivity(a -> assertTrue(dialogTag("confirmChannelUnsubscribe").performClick()));
+                await(scenario, "Aggregate upload");
+                scenario.onActivity(a -> {
+                    var root = a.findViewById(R.id.root);
+                    assertTrue(root.findViewWithTag("subscriptionChannel:all").isSelected());
+                    assertNull(root.findViewWithTag("subscriptionVideo:" + upload));
+                    assertFalse(a.findViewById(R.id.player).isShown());
+                });
+                assertFalse(member.get());
+                assertEquals(2, writes.get());
+                assertEquals(2, aggregateReads.get());
+                assertEquals(1, selectedReads.get());
+                assertEquals(historyReads, provider.historyReads.get());
+            }
+        });
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void admittedChannelWriteReconcilesAfterItsCardDetaches() throws Exception {
+        heldChannelRemovalAfterFilterChange(false, false);
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void possiblyCommittedChannelWriteRefreshesAfterDetachWithoutReplay() throws Exception {
+        heldChannelRemovalAfterFilterChange(true, false);
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void queuedChannelWriteIsRejectedWhenItsCardDetachesBeforeAdmission() throws Exception {
+        heldChannelRemovalAfterFilterChange(false, true);
+    }
+
+    private static void heldChannelRemovalAfterFilterChange(boolean ambiguous, boolean holdBeforeAdmission) throws Exception {
+        String upload = "CHANNEL0001";
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var admissionRejected = new CountDownLatch(1);
+        var writes = new AtomicInteger();
+        var statusReads = new AtomicInteger();
+        var aggregateReads = new AtomicInteger();
+        var committed = new java.util.concurrent.atomic.AtomicBoolean();
+        var provider = new Fake(false) {
+            @Override public SubscriptionsPage subscriptionsPage(Session session, Identity identity, String cursor, String target) {
+                assertEquals("brand-page", identity.pageId());
+                if (cursor != null) return new SubscriptionsPage(List.of(),
+                        List.of(new Video(upload, "Selected upload", "Studio", null)), null, null);
+                aggregateReads.incrementAndGet();
+                return new SubscriptionsPage(committed.get() ? List.of() : List.of(new SubscriptionChannel("Studio", "studio-route")),
+                        List.of(new Video("AGGREGATE01", committed.get() ? "Fresh aggregate" : "Old aggregate", "Other studio", null)), null, null);
+            }
+        };
+        withFixture(provider, store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            var admission = VideoAccountClient.transport().networkInterceptors().get(0);
+            MainActivity.channelActionsForTest = new VideoAccountClient(new OkHttpClient.Builder().addInterceptor(chain -> {
+                        if (!holdBeforeAdmission || !chain.request().url().encodedPath().endsWith("/unsubscribe"))
+                            return admission.intercept(chain);
+                        entered.countDown();
+                        awaitChannelFixtureRelease(release);
+                        try { return admission.intercept(chain); }
+                        catch (java.io.IOException rejected) { admissionRejected.countDown(); throw rejected; }
+                    })
+                    .addInterceptor(chain -> {
+                        var request = chain.request();
+                        assertEquals("brand-page", request.header("X-Goog-PageId"));
+                        String body;
+                        switch (request.url().encodedPath()) {
+                            case "/youtubei/v1/next" -> {
+                                statusReads.incrementAndGet();
+                                body = VideoAccountClientTest.subscriptionNext(upload, ambiguous || !committed.get());
+                            }
+                            case "/youtubei/v1/subscription/unsubscribe" -> {
+                                writes.incrementAndGet();
+                                entered.countDown();
+                                awaitChannelFixtureRelease(release);
+                                committed.set(true);
+                                if (ambiguous) throw new java.io.IOException("fixture lost write response");
+                                body = "{}";
+                            }
+                            default -> throw new AssertionError("Unexpected subscription endpoint");
+                        }
+                        return new okhttp3.Response.Builder().protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("Fixture")
+                                .request(request).body(okhttp3.ResponseBody.create(body, null)).build();
+                    }).build());
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "tab:Subscriptions");
+                await(scenario, "Old aggregate");
+                tap(scenario, "subscriptionChannel:0");
+                await(scenario, "Selected upload");
+                openChannelMenu(scenario, upload, "Unsubscribe");
+                scenario.onActivity(a -> assertTrue(dialogTag("cardSubscriptionAction").performClick()));
+                waitFor(scenario, a -> dialogTag("confirmChannelUnsubscribe") != null, "unsubscribe confirmation");
+                scenario.onActivity(a -> assertTrue(dialogTag("confirmChannelUnsubscribe").performClick()));
+                assertTrue("Write reached its held transport stage", entered.await(5, TimeUnit.SECONDS));
+                tap(scenario, "subscriptionChannel:all");
+                await(scenario, "Old aggregate");
+                scenario.onActivity(a -> assertNull(a.findViewById(R.id.root).findViewWithTag("subscriptionVideo:" + upload)));
+                assertEquals(2, aggregateReads.get());
+                release.countDown();
+                if (holdBeforeAdmission) {
+                    assertTrue("Retired launcher was rejected by network admission", admissionRejected.await(5, TimeUnit.SECONDS));
+                    assertEquals(0, writes.get());
+                    assertEquals(2, statusReads.get());
+                    assertEquals(2, aggregateReads.get());
+                    return;
+                }
+                await(scenario, "Fresh aggregate");
+                assertEquals(1, writes.get());
+                assertEquals(3, statusReads.get());
+                assertEquals(3, aggregateReads.get());
+            } finally { release.countDown(); }
+        });
+    }
+
+    private static void awaitChannelFixtureRelease(CountDownLatch release) throws java.io.IOException {
+        try {
+            if (!release.await(10, TimeUnit.SECONDS)) throw new java.io.IOException("fixture hold expired");
+        } catch (InterruptedException e) { throw new java.io.IOException("fixture interrupted"); }
+    }
+
+    private static void openChannelMenu(ActivityScenario<MainActivity> scenario, String id, String action) {
+        var target = new android.graphics.Rect();
+        waitFor(scenario, a -> {
+            View overflow = a.findViewById(R.id.root).findViewWithTag("subscriptionMore:" + id);
+            if (overflow == null || !overflow.isShown() || overflow.getWidth() == 0) return false;
+            overflow.requestRectangleOnScreen(new android.graphics.Rect(0, 0, overflow.getWidth(), overflow.getHeight()), true);
+            if (!overflow.getGlobalVisibleRect(target) || target.width() < PhoneTheme.dp(overflow, 48)
+                    || target.height() < PhoneTheme.dp(overflow, 48)) return false;
+            int[] position = new int[2];
+            overflow.getLocationOnScreen(position);
+            target.offsetTo(position[0], position[1]);
+            return true;
+        }, "visible 48dp overflow target");
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        long down = SystemClock.uptimeMillis();
+        for (int kind : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            var event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), kind, target.centerX(), target.centerY(), 0);
+            event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            try { instrumentation.sendPointerSync(event); } finally { event.recycle(); }
+        }
+        waitFor(scenario, a -> buttonText(dialogTag("cardSubscriptionAction"), action), "channel menu: " + action);
+    }
+
+    private static boolean buttonText(View view, String text) {
+        return view instanceof TextView label && view.isShown() && text.contentEquals(label.getText());
+    }
+
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
     @Test public void signedInPortraitKeepsAccountActionsInTheTrailingMenu() throws Exception {
         withFixture(new Fake(false), store -> {
@@ -2940,6 +3196,7 @@ public final class SignInFlowTest {
             fake.release.countDown();
             MainActivity.authForTest = null;
             MainActivity.videoActionsForTest = null;
+            MainActivity.channelActionsForTest = null;
             MainActivity.browserForTest = null;
             VideoThumbnails.httpForTest = null;
             VideoPublicationDates.httpForTest = null;

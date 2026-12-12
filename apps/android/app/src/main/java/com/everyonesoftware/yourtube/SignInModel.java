@@ -79,6 +79,8 @@ public final class SignInModel extends ViewModel {
     private boolean subscriptionsAppend;
     private boolean subscriptionsVisible;
     private long subscriptionsRoute;
+    private long subscriptionActionRevision;
+    private boolean subscriptionCatalogDirty;
 
     void connect(YouTubeAuth provider, YouTubeLoginStore loginStore, Runnable redraw, Runnable redrawHome) {
         observer = redraw;
@@ -404,6 +406,22 @@ public final class SignInModel extends ViewModel {
         });
     }
 
+    void runChannelSubscriptionWrite(YouTubeAuth.Identity identity, VideoAccountClient.SubscriptionWrite write,
+                                     VideoWork<VideoAccountClient.ChannelSubscription> work,
+                                     Consumer<VideoAccountClient.ChannelSubscription> done) {
+        long owner = watchAccountEpoch;
+        runVideoAction(identity, write::launcherCancelled, true, work, result -> {
+            done.accept(result); // Only the still-current card or player may display confirmation.
+            if (owner == watchAccountEpoch && selected == identity && (write.wasAdmitted() || result != null)) {
+                // Refresh from the provider even when an admitted request's outcome is unknown.
+                // The active rail is reconciled independently of the launching view and its filter.
+                subscriptionActionRevision++;
+                subscriptionCatalogDirty = true;
+                if (subscriptionsVisible) refreshSubscriptions();
+            }
+        });
+    }
+
     private <T> void renewForVideoAction(YouTubeAuth.Identity identity, BooleanSupplier retired,
                                          YouTubeAuth.Session snapshot, VideoWork<T> work, Consumer<T> done) {
         // Do not take over an existing credential/feed operation. Keep feed dispatch and identity
@@ -502,7 +520,7 @@ public final class SignInModel extends ViewModel {
     }
 
     void ensureSubscriptions() {
-        if (subscriptions.videos() == null && !subscriptionsFailed) loadSubscriptions(false);
+        if (!subscriptionsFailed && (subscriptionCatalogDirty || subscriptions.videos() == null)) loadSubscriptions(false);
     }
 
     void selectSubscription(YouTubeAuth.SubscriptionChannel channel) {
@@ -522,10 +540,13 @@ public final class SignInModel extends ViewModel {
     private void loadSubscriptions(boolean append) {
         if (!subscriptionsVisible || selected == null || session == null || loading || homeLoading || subscriptionsLoading
                 || !(screen == Screen.HISTORY || screen == Screen.ERROR && retry == Retry.HISTORY && !persistSelection)) return;
+        if (append && subscriptionCatalogDirty) return;
         String reload = subscriptionChannel == null ? null : subscriptionChannel.reload();
         String cursor = append ? subscriptions.next() : reload;
         String target = append ? subscriptions.target() : null;
         long route = subscriptionsRoute;
+        long revision = subscriptionActionRevision;
+        boolean reconcile = !append && subscriptionCatalogDirty;
         var identity = selected;
         subscriptionsLoading = true;
         subscriptionsFailed = false;
@@ -536,9 +557,27 @@ public final class SignInModel extends ViewModel {
                 redrawHome();
                 return;
             }
-            run(Retry.SUBSCRIPTIONS, owner -> api.subscriptionsPage(active, identity, cursor, target), result -> {
-                if (!append && reload == null) subscriptionChannels = result.channels();
-                String next = Objects.equals(reload, result.next()) ? null : result.next();
+            run(Retry.SUBSCRIPTIONS, owner -> {
+                if (!reconcile) return new SubscriptionView(api.subscriptionsPage(active, identity, cursor, target), null, null);
+                var aggregate = api.subscriptionsPage(active, identity, null, null);
+                YouTubeAuth.SubscriptionChannel retained = null;
+                if (reload != null) for (var channel : aggregate.channels()) {
+                    if (!reload.equals(channel.reload())) continue;
+                    if (retained != null) { retained = null; break; } // An ambiguous filter cannot be retained.
+                    retained = channel;
+                }
+                current(owner);
+                var page = retained == null ? aggregate : api.subscriptionsPage(active, identity, retained.reload(), null);
+                return new SubscriptionView(page, aggregate.channels(), retained);
+            }, view -> {
+                var result = view.page();
+                if (reconcile) {
+                    subscriptionChannels = view.channels();
+                    subscriptionChannel = view.filter();
+                    if (subscriptionActionRevision == revision) subscriptionCatalogDirty = false;
+                } else if (!append && reload == null) subscriptionChannels = result.channels();
+                String updatedReload = subscriptionChannel == null ? null : subscriptionChannel.reload();
+                String next = Objects.equals(updatedReload, result.next()) ? null : result.next();
                 subscriptions.accept(append ? cursor : null, new YouTubeAuth.HistoryPage(result.videos(), next, result.target()));
                 subscriptionsLoading = subscriptionsAppendFailed = false;
                 redrawHome();
@@ -551,8 +590,12 @@ public final class SignInModel extends ViewModel {
         subscriptions.clear();
         subscriptionChannels = Collections.emptyList();
         subscriptionChannel = null;
+        subscriptionCatalogDirty = false;
         subscriptionsFailed = subscriptionsAppendFailed = false;
     }
+
+    private record SubscriptionView(YouTubeAuth.SubscriptionsPage page, List<YouTubeAuth.SubscriptionChannel> channels,
+                                    YouTubeAuth.SubscriptionChannel filter) { }
 
     private void readHistory(YouTubeAuth.Session active, YouTubeAuth.Identity identity, String cursor) {
         String target = cursor == null ? null : history.target();

@@ -156,4 +156,19 @@
     <string name="auth_response_error">YouTube returned an unsupported response.</string>
     <string name="auth_no_accounts">YouTube did not return any available identities.</string>
     <string name="auth_storage_error">Couldn’t access saved sign-in on this phone.</string>
+    <string name="card_subscription_more">More video actions</string>
+    <string name="card_subscription_more_for">More actions for %1$s</string>
+    <string name="channel_subscribe">Subscribe</string>
+    <string name="channel_subscribed">Subscribed</string>
+    <string name="channel_unsubscribe">Unsubscribe</string>
+    <string name="channel_subscribe_to">Subscribe to %1$s</string>
+    <string name="channel_subscribed_to">Subscribed to %1$s</string>
+    <string name="channel_unsubscribe_from">Unsubscribe from %1$s</string>
+    <string name="channel_subscription_confirm">Unsubscribe from %1$s?</string>
+    <string name="channel_subscription_impact">This channel’s new videos will no longer appear in Subscriptions. Your watch history won’t change.</string>
+    <string name="channel_subscription_cancel">Cancel</string>
+    <string name="channel_subscription_loading">Checking subscription…</string>
+    <string name="channel_subscription_unavailable">Subscription unavailable</string>
+    <string name="channel_subscription_unconfirmed">Couldn’t confirm the subscription change. Open the menu to check again.</string>
+    <string name="channel_subscription_recheck">Check subscription</string>
 </resources>

@@ -39,10 +39,27 @@ final class VideoAccountClient {
     }
     // Null rows mean the picker readback failed, not that the picker was empty.
     record PlaylistChange(List<Playlist> rows, boolean confirmed) { }
+    record ChannelSubscription(String id, String name, boolean subscribed) {
+        @Override public String toString() { return "ChannelSubscription[redacted]"; }
+    }
+
+    /** The launcher can revoke permission only until the exact write passes the network gate. */
+    static final class SubscriptionWrite {
+        private boolean retired, admitted;
+        synchronized void retireLauncher() { retired = true; }
+        synchronized boolean launcherCancelled() { return retired && !admitted; }
+        synchronized boolean wasAdmitted() { return admitted; }
+        synchronized boolean admit() {
+            if (retired || admitted) return false;
+            admitted = true;
+            return true;
+        }
+    }
 
     private enum Endpoint {
         NEXT("next", false), PICKER("playlist/get_add_to_playlist", false),
-        LIKE("like/like", true), UNLIKE("like/removelike", true), EDIT("browse/edit_playlist", true), CREATE("playlist/create", true);
+        LIKE("like/like", true), UNLIKE("like/removelike", true), EDIT("browse/edit_playlist", true), CREATE("playlist/create", true),
+        SUBSCRIBE("subscription/subscribe", true), UNSUBSCRIBE("subscription/unsubscribe", true);
         final String path;
         final boolean write;
         Endpoint(String path, boolean write) { this.path = "/youtubei/v1/" + path; this.write = write; }
@@ -56,11 +73,13 @@ final class VideoAccountClient {
     private static final String ADD = "ACTION_ADD_VIDEO", REMOVE = "ACTION_REMOVE_VIDEO_BY_VIDEO_ID";
     private static final String LIKE_BUTTON = "TRANSPORT_CONTROLS_BUTTON_TYPE_LIKE_BUTTON";
     private static final Pattern VIDEO = Pattern.compile("[A-Za-z0-9_-]{11}");
+    private static final Pattern CHANNEL = Pattern.compile("UC[A-Za-z0-9_-]{22}");
     private static final Pattern PAGE = Pattern.compile("[A-Za-z0-9_-]{1,128}");
     private static final Pattern CUSTOM = Pattern.compile("PL[A-Za-z0-9_-]{32}");
     private static final Pattern FAVORITE = Pattern.compile("FL[A-Za-z0-9_-]{22}");
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     private static final int MAX_BODY = 4 * 1024 * 1024, MAX_TITLE = 500;
+    private static final java.util.concurrent.locks.ReentrantLock SUBSCRIPTION_WRITE = new java.util.concurrent.locks.ReentrantLock();
     private final Call.Factory http;
 
     VideoAccountClient() { this(transport()); }
@@ -104,6 +123,168 @@ final class VideoAccountClient {
         try { after = readLike(s, i, video, cancelled); }
         catch (Failure ignored) { checkCancelled(cancelled); return null; }
         return Boolean.valueOf(wanted).equals(after) ? after : null;
+    }
+
+    ChannelSubscription readSubscription(Session s, Identity i, String video, BooleanSupplier cancelled)
+            throws Failure, InterruptedException {
+        validate(s, i, video, cancelled);
+        var root = post(Endpoint.NEXT, s, i, object("videoId", video), cancelled);
+        var result = new SubscriptionEvidence().parse(root, video);
+        checkCancelled(cancelled);
+        return result;
+    }
+
+    ChannelSubscription changeSubscription(Session s, Identity i, String video, ChannelSubscription expected,
+                                           boolean wanted, BooleanSupplier cancelled) throws Failure, InterruptedException {
+        return changeSubscription(s, i, video, expected, wanted, cancelled, new SubscriptionWrite());
+    }
+
+    ChannelSubscription changeSubscription(Session s, Identity i, String video, ChannelSubscription expected,
+                                           boolean wanted, BooleanSupplier cancelled, SubscriptionWrite write)
+            throws Failure, InterruptedException {
+        checkCancelled(cancelled);
+        if (expected == null || !matches(CHANNEL, expected.id())) throw invalid();
+        // An Activity can retire while the admitted provider request is still unwinding.
+        while (!SUBSCRIPTION_WRITE.tryLock(50, TimeUnit.MILLISECONDS)) checkCancelled(cancelled);
+        try {
+            var before = readSubscription(s, i, video, cancelled);
+            if (before == null || !expected.id().equals(before.id())) return null;
+            if (before.subscribed() == wanted) return before;
+            attemptWrite(wanted ? Endpoint.SUBSCRIBE : Endpoint.UNSUBSCRIBE, s, i,
+                    object("channelIds", new JSONArray().put(before.id()), "params", ""), cancelled, write);
+            ChannelSubscription after;
+            try { after = readSubscription(s, i, video, cancelled); }
+            catch (Failure ignored) { checkCancelled(cancelled); return null; }
+            return after != null && expected.id().equals(after.id()) && after.subscribed() == wanted ? after : null;
+        } finally { SUBSCRIPTION_WRITE.unlock(); }
+    }
+
+    /** Only the current video's primary metadata and its typed TV transport controls are evidence. */
+    private static final class SubscriptionEvidence extends Evidence {
+        private String id, primary, primaryTitle, replayName, transport;
+
+        ChannelSubscription parse(Object root, String video) {
+            Object loggedOut = at(root, "loggedOut");
+            if (loggedOut != null && !Boolean.FALSE.equals(loggedOut) || at(root, "tvSignInRenderer") != null
+                    || at(root, "contents", "tvSignInRenderer") != null) return null;
+            Object next = at(root, "contents", "singleColumnWatchNextResults");
+            Object section = first(at(next, "results", "results", "contents"));
+            Object entry = first(at(section, "itemSectionRenderer", "contents"));
+            Object metadata = at(entry, "videoMetadataRenderer");
+            Object replay = at(next, "autoplay", "autoplay", "replayVideoRenderer", "pivotVideoRenderer");
+            Object replayId = at(replay, "videoId");
+            if (!video.equals(at(metadata, "videoId")) || replayId != null && !video.equals(replayId)) return null;
+            owner(at(metadata, "owner", "videoOwnerRenderer"), true);
+            Object controls = at(root, "transportControls", "transportControlsRenderer");
+            owner(at(controls, "channelButton", "videoOwnerRenderer"), false);
+            toggle(at(controls, "subscribeButton", "toggleButtonRenderer"), false);
+            for (Object item : items(at(controls, "buttons"))) {
+                Object type = at(item, "type");
+                if ("TRANSPORT_CONTROLS_BUTTON_TYPE_CHANNEL_BUTTON".equals(type)) owner(at(item, "button", "videoOwnerRenderer"), false);
+                if ("TRANSPORT_CONTROLS_BUTTON_TYPE_SUBSCRIBE".equals(type)) {
+                    Object button = at(item, "button", "subscribeButtonRenderer");
+                    membership(at(button, "subscribed"), buttonTarget(button).id);
+                }
+            }
+            if (video.equals(replayId)) {
+                for (Object run : items(at(replay, "shortBylineText", "runs"))) {
+                    Object target = at(run, "navigationEndpoint", "browseEndpoint", "browseId");
+                    if (target == null) continue; // Text alone cannot identify the channel.
+                    channel(target);
+                    String name = text(at(run, "text"));
+                    if (validTitle(name)) replayName = agree(replayName, name.trim());
+                }
+            }
+            String name = primary != null ? primary : replayName != null ? replayName : transport;
+            if (name != null && primaryTitle != null) agree(name, primaryTitle);
+            if (primary != null) {
+                if (replayName != null) agree(primary, replayName);
+                else if (transport != null) agree(primary, transport);
+            }
+            return !invalid && id != null && name != null && state != null ? new ChannelSubscription(id, name, state) : null;
+        }
+
+        private String agree(String old, String value) {
+            if (old != null && !old.equals(value)) invalid = true;
+            return old == null ? value : old;
+        }
+
+        private void owner(Object owner, boolean isPrimary) {
+            Object navigation = at(owner, "navigationEndpoint");
+            Object button = at(owner, "subscribeButton", "subscribeButtonRenderer");
+            Target bound = buttonTarget(button);
+            bound.add(at(navigation, "browseEndpoint", "browseId"));
+            membership(at(owner, "subscribed"), bound.id);
+            membership(at(owner, "subscriptionButton", "subscribed"), bound.id);
+            membership(at(button, "subscribed"), bound.id);
+            Object overlayItems = at(navigation, "openPopupAction", "popup", "overlaySectionRenderer", "overlay",
+                    "overlayTwoPanelRenderer", "actionPanel", "overlayPanelRenderer", "content", "overlayPanelItemListRenderer", "items");
+            for (Object item : items(overlayItems)) {
+                toggle(at(item, "toggleButtonRenderer"), true);
+                Object overlayButton = at(item, "subscribeButtonRenderer");
+                var target = buttonTarget(overlayButton);
+                membership(at(overlayButton, "subscribed"), target.id != null ? target.id : bound.id);
+            }
+            // Share the bounded text parser, but propagate duplicate or malformed title evidence.
+            String title = readTitle(owner, this);
+            if (title == null) return;
+            title = title.trim();
+            if (isPrimary) primaryTitle = title;
+            if (bound.id != null) {
+                if (isPrimary) primary = agree(primary, title);
+                else transport = agree(transport, title);
+            }
+        }
+
+        private Target buttonTarget(Object button) {
+            var target = new Target();
+            target.add(at(button, "channelId"));
+            for (Object command : items(at(button, "serviceEndpoints"))) targets(command, target);
+            return target;
+        }
+
+        private void toggle(Object toggle, boolean inOverlay) {
+            var target = new Target();
+            targets(at(toggle, "defaultServiceEndpoint"), target);
+            targets(at(toggle, "toggledServiceEndpoint"), target);
+            // The channel overlay may contain unrelated toggles. Only a typed action identifies these rows.
+            if (!inOverlay || target.id != null) membership(at(toggle, "isToggled"), target.id);
+        }
+
+        private void targets(Object command, Target target) {
+            readTarget(at(command, "subscribeEndpoint"), target);
+            readTarget(at(command, "unsubscribeEndpoint"), target);
+            Object authenticated = at(command, "authDeterminedCommand", "authenticatedCommand");
+            readTarget(at(authenticated, "subscribeEndpoint"), target);
+            readTarget(at(authenticated, "unsubscribeEndpoint"), target);
+        }
+
+        private void readTarget(Object endpoint, Target target) {
+            if (endpoint == null) return;
+            var targets = items(at(endpoint, "channelIds"));
+            if (targets.size() != 1) invalid = true;
+            else target.add(targets.get(0));
+        }
+
+        private final class Target {
+            private String id;
+
+            void add(Object value) {
+                channel(value);
+                if (value instanceof String typed && matches(CHANNEL, typed)) id = agree(id, typed);
+            }
+        }
+
+        private void channel(Object value) {
+            if (value == null) return;
+            String target = text(value);
+            if (!matches(CHANNEL, target)) invalid = true;
+            else id = agree(id, target);
+        }
+
+        private void membership(Object value, String boundChannel) {
+            if (value != null) accept(boundChannel != null && value instanceof Boolean member ? member : null);
+        }
     }
 
     List<Playlist> readPlaylists(Session s, Identity i, String video, BooleanSupplier cancelled) throws Failure, InterruptedException {
@@ -156,7 +337,12 @@ final class VideoAccountClient {
 
     private Object attemptWrite(Endpoint endpoint, Session s, Identity i, JSONObject body, BooleanSupplier cancelled)
             throws InterruptedException {
-        try { return post(endpoint, s, i, body, cancelled); }
+        return attemptWrite(endpoint, s, i, body, cancelled, null);
+    }
+
+    private Object attemptWrite(Endpoint endpoint, Session s, Identity i, JSONObject body, BooleanSupplier cancelled,
+                                SubscriptionWrite write) throws InterruptedException {
+        try { return post(endpoint, s, i, body, cancelled, write); }
         catch (Failure ignored) { checkCancelled(cancelled); return null; } // Possible commit; read only, never repeat the write.
     }
 
@@ -232,7 +418,10 @@ final class VideoAccountClient {
     }
 
     private static String readTitle(Object option) {
-        var fields = new Evidence();
+        return readTitle(option, new Evidence());
+    }
+
+    private static String readTitle(Object option, Evidence fields) {
         var title = fields.at(option, "title");
         var simple = fields.at(title, "simpleText");
         var runs = fields.at(title, "runs");
@@ -323,7 +512,7 @@ final class VideoAccountClient {
         return object("client", client, "user", user);
     }
 
-    private record Admission(Endpoint endpoint, BooleanSupplier cancelled, AtomicBoolean sent) { }
+    private record Admission(Endpoint endpoint, BooleanSupplier cancelled, AtomicBoolean sent, SubscriptionWrite subscription) { }
 
     static OkHttpClient transport() {
         return new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
@@ -333,7 +522,8 @@ final class VideoAccountClient {
                     var gate = request.tag(Admission.class);
                     if (gate == null || gate.cancelled().getAsBoolean() || !"POST".equals(request.method())
                             || !(ORIGIN + gate.endpoint().path).equals(request.url().toString()) || request.header("Cookie") != null
-                            || (gate.endpoint().write && !gate.sent().compareAndSet(false, true))) throw new IOException();
+                            || (gate.endpoint().write && !gate.sent().compareAndSet(false, true))
+                            || (gate.subscription() != null && !gate.subscription().admit())) throw new IOException();
                     var response = chain.proceed(request);
                     // OkHttp can follow a 503 with Retry-After: 0 despite disabled connection retries.
                     return response.code() == 503 ? response.newBuilder().removeHeader("Retry-After").build() : response;
@@ -344,6 +534,11 @@ final class VideoAccountClient {
 
     private Object post(Endpoint endpoint, Session s, Identity i, JSONObject payload, BooleanSupplier cancelled)
             throws Failure, InterruptedException {
+        return post(endpoint, s, i, payload, cancelled, null);
+    }
+
+    private Object post(Endpoint endpoint, Session s, Identity i, JSONObject payload, BooleanSupplier cancelled,
+                        SubscriptionWrite subscription) throws Failure, InterruptedException {
         checkCancelled(cancelled);
         if (s.expiresAtMs() <= System.currentTimeMillis()) throw new Failure(Problem.AUTH_REQUIRED);
         boolean web = endpoint == Endpoint.CREATE;
@@ -354,7 +549,7 @@ final class VideoAccountClient {
                     .header("Authorization", "Bearer " + s.accessToken()).header("Origin", ORIGIN)
                     .header("Referer", ORIGIN + (web ? "/" : "/tv")).header("User-Agent", web ? WEB_AGENT : TV_AGENT)
                     .header("X-Youtube-Client-Name", web ? "1" : "7").header("X-Youtube-Client-Version", web ? WEB_VERSION : TV_VERSION)
-                    .tag(Admission.class, new Admission(endpoint, cancelled, new AtomicBoolean())).post(RequestBody.create(payload.toString(), JSON));
+                    .tag(Admission.class, new Admission(endpoint, cancelled, new AtomicBoolean(), subscription)).post(RequestBody.create(payload.toString(), JSON));
             if (i.pageId() != null) request.header("X-Goog-PageId", i.pageId());
             call = http.newCall(request.build());
         } catch (JSONException | IllegalArgumentException ignored) { throw invalid(); }
@@ -414,7 +609,7 @@ final class VideoAccountClient {
         return Collections.emptyList();
     }
 
-    private static final class Evidence {
+    private static class Evidence {
         boolean invalid;
         Boolean state;
         Object at(Object node, String... keys) {
