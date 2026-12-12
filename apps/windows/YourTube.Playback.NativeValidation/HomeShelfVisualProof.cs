@@ -58,8 +58,8 @@ internal static class HomeShelfVisualProof
 
         async Task<double> RowTop(double height, double itemHeight, double captionHeight)
         {
-            await Until(() => Math.Abs(feed.ActualHeight - height) < 1 && cards.TryGetElement(0) is Button button &&
-                Math.Abs(button.ActualHeight - itemHeight) < 1 && ((Grid)button.Content).RowDefinitions[1].Height.Value == captionHeight &&
+            await Until(() => Math.Abs(feed.ActualHeight - height) < 1 && cards.TryGetElement(0) is Grid card &&
+                Math.Abs(card.ActualHeight - itemHeight) < 1 && ((Grid)((Button)card.Children[0]).Content).RowDefinitions[1].Height.Value == captionHeight &&
                 rows.TryGetElement(1) is Grid { ActualHeight: > 0 }, null, timeout.Token);
             return rows.TryGetElement(1).TransformToVisual(page).TransformPoint(default).Y;
         }
@@ -67,7 +67,7 @@ internal static class HomeShelfVisualProof
         stage("home-shelf-compact-and-virtualized");
         var compact = await RowTop(198, 185, 44);
         Require(rows.TryGetElement(shelves.Length - 1) is null && cards.TryGetElement(shortVideos.Length - 1) is null);
-        var firstCard = (Button)cards.TryGetElement(0);
+        var firstCard = (Grid)cards.TryGetElement(0);
         stage("home-shelf-live-text-size");
         binding.ApplyTextScale(1.5);
         var enlarged = await RowTop(250, 237, 96);
@@ -86,9 +86,9 @@ internal static class HomeShelfVisualProof
 
         stage("home-shelf-focus-and-activate-offscreen-card");
         Require(binding.RestoreFocus(shortVideos[20]));
-        await Until(() => cards.TryGetElement(20) is Button { FocusState: not FocusState.Unfocused } && feed.HorizontalOffset > 0,
+        await Until(() => cards.TryGetElement(20) is Grid element && element.Children[0] is Button { FocusState: not FocusState.Unfocused } && feed.HorizontalOffset > 0,
             null, timeout.Token);
-        var target = (Button)cards.TryGetElement(20);
+        var target = (Button)((Grid)cards.TryGetElement(20)).Children[0];
         var peer = FrameworkElementAutomationPeer.FromElement(target) ?? FrameworkElementAutomationPeer.CreatePeerForElement(target);
         (peer as IInvokeProvider ?? throw new InvalidOperationException("The Home card has no Invoke automation pattern.")).Invoke();
         await Until(() => activation is not null, null, timeout.Token);

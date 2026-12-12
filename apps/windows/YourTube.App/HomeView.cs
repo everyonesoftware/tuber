@@ -29,7 +29,7 @@ internal sealed partial class MainWindow
             if (row.Tag is not HomeShelfRow binding)
                 row.Tag = binding = new HomeShelfRow(row, host,
                     (feed, button, card, video, caption) => BindLibraryCard(feed, button, card, video, caption),
-                    CancelLibraryImage, OpenHomeVideoAsync);
+                    CancelLibraryImage, OpenHomeVideoAsync, (button, video) => BindBrowseSubscriptionAction(button, video, fromSearch: false));
             realizedHomeRows.Add(binding);
             binding.Bind(homeShelves[args.Index], libraryTextSettings.TextScaleFactor);
         };

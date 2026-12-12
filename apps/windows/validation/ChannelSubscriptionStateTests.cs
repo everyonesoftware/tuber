@@ -91,6 +91,39 @@ internal static class ChannelSubscriptionStateTests
         lateAggregate.SetResult(freshAggregate);
         Verify(await superseded is null && controller.SelectedSubscriptionChannel is null,
             "a superseded reconciliation cannot report a committed snapshot or restore focus into the new scope");
+
+        await controller.SelectSubscriptionChannelAsync(row);
+        // This feed card's confirmation was opened while subscribed, but the channel was
+        // removed elsewhere before confirmation. Do not send another write or keep its stale tab.
+        api.VideoSubscription = (_, _, _) => Task.FromResult<VideoChannelSubscription?>(new(ChannelId, "Fixture channel", false));
+        api.Subscriptions = (_, _) => Task.FromResult(new SubscriptionsPage([], [], null, null));
+        var writesBeforeAlreadyRemoved = writes;
+        var alreadyRemoved = await controller.ChangeVideoSubscriptionAsync(TestApi.B, VideoId, added.Channel!, false, default);
+        var refreshed = await controller.RefreshChangedSubscriptionsAsync();
+        Verify(alreadyRemoved is { Confirmed: true, Channel.IsSubscribed: false } && writes == writesBeforeAlreadyRemoved &&
+            refreshed is not null && controller.SelectedSubscriptionChannel is null && controller.Channels.Count == 0,
+            "an already-removed subscription is reconciled to All Subscriptions without repeating the write");
+
+        var heldPreflight = new TaskCompletionSource<VideoChannelSubscription?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.VideoSubscription = (_, _, _) => heldPreflight.Task;
+        bool ownsCard = true;
+        var retiredCard = controller.ChangeVideoSubscriptionAsync(TestApi.B, VideoId, added.Channel!, false, default, () => ownsCard);
+        ownsCard = false;
+        heldPreflight.SetResult(added.Channel);
+        Verify(await retiredCard is not { Confirmed: true } && writes == writesBeforeAlreadyRemoved,
+            "recycling the exact card before admission prevents dispatch even if session and route still match");
+
+        var heldWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool writeDispatched = false;
+        api.WriteSubscription = (_, _, _, _) => { writeDispatched = true; return heldWrite.Task; };
+        api.VideoSubscription = (_, _, _) => Task.FromResult<VideoChannelSubscription?>(new(ChannelId, "Fixture channel", writeDispatched));
+        ownsCard = true;
+        var afterDispatch = controller.ChangeVideoSubscriptionAsync(TestApi.B, VideoId, new(ChannelId, "Fixture channel", false), true, default, () => ownsCard);
+        Verify(writeDispatched && !afterDispatch.IsCompleted, "the subscription write remains held while its launcher is recycled");
+        ownsCard = false;
+        heldWrite.SetResult();
+        Verify(await afterDispatch is { Confirmed: true, Channel.IsSubscribed: true } && await controller.RefreshChangedSubscriptionsAsync() is not null,
+            "a dispatched write reads back and reconciles the same visit after the launcher disappears");
         Console.WriteLine("PASS: channel membership is read back, scoped to the selected identity, and refreshes Subscriptions after Theater.");
     }
 }

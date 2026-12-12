@@ -14,7 +14,7 @@ internal sealed partial class SessionController
         RunChannelSubscriptionAsync(account, videoId, (fresh, _, ct) => api.GetVideoChannelSubscriptionAsync(fresh, account, videoId, ct), token);
 
     public Task<ChannelSubscriptionOutcome?> ChangeVideoSubscriptionAsync(YouTubeAccount account, string videoId,
-        VideoChannelSubscription expected, bool subscribe, CancellationToken token) =>
+        VideoChannelSubscription expected, bool subscribe, CancellationToken token, Func<bool>? canDispatch = null) =>
         RunChannelSubscriptionAsync<ChannelSubscriptionOutcome>(account, videoId, async (fresh, generation, ct) =>
         {
             await subscriptionWriteGate.WaitAsync(ct);
@@ -24,8 +24,18 @@ internal sealed partial class SessionController
                 // Re-check after admission and confirmation: the state or owner may have changed since the button rendered.
                 var channel = await api.GetVideoChannelSubscriptionAsync(fresh, account, videoId, ct);
                 ct.ThrowIfCancellationRequested();
-                if (channel is null || channel.ChannelId != expected.ChannelId) return new(null, false);
-                if (channel.IsSubscribed == subscribe) return new(channel, true);
+                if (channel is null || channel.ChannelId != expected.ChannelId || canDispatch?.Invoke() == false) return new(null, false);
+                if (channel.IsSubscribed == subscribe)
+                {
+                    // The provider can already match the request while the visible rail still reflects the old state.
+                    if (expected.IsSubscribed != subscribe)
+                        epoch.Commit(generation, () =>
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            if (ReferenceEquals(account, SelectedAccount)) dirtySubscriptions = account;
+                        });
+                    return new(channel, true);
+                }
 
                 Task? write = null;
                 try
@@ -33,7 +43,7 @@ internal sealed partial class SessionController
                     if (!epoch.Commit(generation, () =>
                     {
                         ct.ThrowIfCancellationRequested();
-                        if (!ReferenceEquals(account, SelectedAccount)) return;
+                        if (!ReferenceEquals(account, SelectedAccount) || canDispatch?.Invoke() == false) return;
                         dirtySubscriptions = account;
                         write = api.SetChannelSubscriptionAsync(fresh, account, channel, subscribe, ct);
                     }) || write is null) return new(null, false);

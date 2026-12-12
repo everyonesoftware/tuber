@@ -262,6 +262,8 @@ internal sealed partial class MainWindow
         CancelLibraryImage(container);
         AutomationProperties.SetName(container, "");
         if (container.ContentTemplateRoot is not Grid host) return;
+        foreach (var child in host.Children.OfType<Button>())
+            if (child.Tag is Action detach) detach();
         host.Children.Clear();
         host.RowDefinitions.Clear();
         if (closed || args.InRecycleQueue || args.Item is not HistoryVideo video) return;
@@ -325,6 +327,16 @@ internal sealed partial class MainWindow
         host.Children.Add(cover);
         Grid.SetRow(labels, 1);
         host.Children.Add(labels);
+        if (container is GridViewItem && controller?.View is BrowseView.Home or BrowseView.History or BrowseView.Subscriptions)
+        {
+            var actions = new Button { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+            labels.Margin = new Thickness(3, 6, 35, 0);
+            Grid.SetRow(actions, 1);
+            host.Children.Add(actions);
+            BindBrowseSubscriptionAction(actions, video, ReferenceEquals(feed, C<GridView>("SearchResultsList")));
+        }
+        else if (container is Button && controller?.View == BrowseView.Home)
+            labels.Margin = new Thickness(3, 6, 35, 0);
         var identity = controller?.SelectedAccount;
         var age = video.PublishedAge ?? FormatPublicationAge(video.PublishedDate);
         SetPublication(age, video.PublishedDate);

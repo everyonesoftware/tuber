@@ -146,6 +146,22 @@ internal static class WiringTests
             names.TryGetValue("ChannelSubscriptionButton", out var channelSubscription) && channelSubscription == "Button" &&
             names.TryGetValue("PlayerChannelButton", out var playerChannel) && playerChannel == "Button",
             "native video and channel details both expose subscription actions, with a channel link below the player");
+        var channelView = File.ReadAllText(Path.Combine(app, "ChannelSubscriptionView.cs"));
+        var browseChannelView = File.ReadAllText(Path.Combine(app, "BrowseChannelSubscription.cs"));
+        var cardView = File.ReadAllText(Path.Combine(app, "LibraryView.cs"));
+        var homeTemplate = xml.Descendants().Single(element => (string?)element.Attribute(x + "Key") == "HomeShelfTemplate");
+        var cardHost = homeTemplate.Descendants().SingleOrDefault(element => (string?)element.Attribute(x + "Name") == "HomeCardActions")?.Parent;
+        StateTests.Verify(cardHost?.Elements().Count(element => element.Name.LocalName == "Button") == 2 &&
+            cardView.Contains("BindBrowseSubscriptionAction(") && browseChannelView.Contains("ReadVideoSubscriptionAsync(") &&
+            browseChannelView.Contains("QueueSubscriptionFeedRefresh(video") && browseChannelView.Contains("ConfirmUnsubscribeAsync(") &&
+            channelView.Contains("DefaultButton = ContentDialogButton.Close"),
+            "Home uses sibling Play and More actions; the shared feed card opens a read-first channel action with confirmation and reconciliation");
+        StateTests.Verify(browseChannelView.Contains("changing ? OwnsVisit() : OwnsCard()") &&
+            browseChannelView.Contains("bool OwnsSearch() => search.Active == fromSearch && search.Query == query;") &&
+            browseChannelView.Contains("bool OwnsCard() => OwnsRoute() && OwnsSearch()") &&
+            channelView.Contains("await current.RefreshChangedSubscriptionsAsync(() => OwnsFeed() && ReferenceEquals(current.SelectedSubscriptionChannel, route))") &&
+            channelView.Contains("bool OwnsRefresh() => OwnsFeed() && search.Query == query"),
+            "clearing search after dispatch preserves rail reconciliation but cannot restore focus into the superseded search");
         var windowClose = Regex.Match(code, @"private void OnWindowClosing\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;
         StateTests.Verify(Regex.IsMatch(windowClose, @"playerFlyoutsClosing = true;\s*RetireSubscriptionContext\(\);[\s\S]*?FinishWindowCloseAsync"),
             "window closing retires channel actions before any deferred close drain");

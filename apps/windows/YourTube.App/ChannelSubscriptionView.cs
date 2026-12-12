@@ -17,26 +17,46 @@ internal sealed partial class MainWindow
     private bool subscriptionBusy;
     private ContentDialog? subscriptionDialog;
 
-    private void QueueSubscriptionFeedRefresh(HistoryVideo? origin)
+    private void QueueSubscriptionFeedRefresh(HistoryVideo? origin, bool restoreFocus = true)
     {
         if (controller is not { View: BrowseView.Subscriptions, SelectedAccount: { } account } current) return;
-        var route = current.SelectedSubscriptionChannel;
+        var originalRoute = current.SelectedSubscriptionChannel;
         string query = search.Query;
         bool OwnsFeed() => !closed && !playerFlyoutsClosing && !settingsVisible && !downloadsVisible &&
             playback.Selected is null && ReferenceEquals(controller, current) && ReferenceEquals(current.SelectedAccount, account) &&
-            current.View == BrowseView.Subscriptions && search.Query == query;
+            current.View == BrowseView.Subscriptions;
         // Back already queued ordinary focus restoration; do not wait for the network to restore focus.
         DispatcherQueue.TryEnqueue(async () =>
         {
-            if (!OwnsFeed() || !ReferenceEquals(current.SelectedSubscriptionChannel, route)) return;
+            if (!OwnsFeed()) return;
+            var route = current.SelectedSubscriptionChannel;
             var focused = root.XamlRoot is { } before ? FocusManager.GetFocusedElement(before) : null;
             var snapshot = await current.RefreshChangedSubscriptionsAsync(() => OwnsFeed() && ReferenceEquals(current.SelectedSubscriptionChannel, route));
-            if (snapshot is null || !OwnsFeed() || !current.OwnsSubscriptionRefresh(snapshot)) return;
+            if (!restoreFocus || !ReferenceEquals(route, originalRoute) || snapshot is null) return;
+            bool OwnsRefresh() => OwnsFeed() && search.Query == query && current.OwnsSubscriptionRefresh(snapshot);
+            if (!OwnsRefresh()) return;
             var after = root.XamlRoot is { } live ? FocusManager.GetFocusedElement(live) : null;
             if (after is not null && !ReferenceEquals(focused, after) && focused is FrameworkElement { IsLoaded: true }) return;
             var refreshedRoute = snapshot.Channel;
             bool sameRoute = route is null ? refreshedRoute is null : refreshedRoute is not null && route.MatchesRoute(refreshedRoute);
-            RestoreLibraryFocus(sameRoute ? origin : null, matchVideoId: true, ownsRefresh: () => OwnsFeed() && current.OwnsSubscriptionRefresh(snapshot));
+
+            if (route is not null && refreshedRoute is null)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!OwnsRefresh()) return;
+                    if (root.XamlRoot is { } xamlRoot && FocusManager.GetFocusedElement(xamlRoot) is { } latestFocus &&
+                        !ReferenceEquals(after, latestFocus)) return;
+                    var list = C<ListView>("ChannelsList");
+                    if (!ReferenceEquals(list.SelectedItem, AllSubscriptions)) return;
+                    list.ScrollIntoView(AllSubscriptions);
+                    list.UpdateLayout();
+                    if (list.ContainerFromItem(AllSubscriptions) is Control item && item.Focus(FocusState.Programmatic)) return;
+                    RestoreLibraryFocus(null, ownsRefresh: OwnsRefresh);
+                });
+                return;
+            }
+            RestoreLibraryFocus(sameRoute ? origin : null, matchVideoId: true, ownsRefresh: OwnsRefresh);
         });
     }
 
@@ -91,8 +111,9 @@ internal sealed partial class MainWindow
     {
         var previous = subscriptionContext;
         subscriptionContext = null;
-        previous?.Lifetime.Cancel();
-        previous?.Lifetime.Dispose();
+        if (previous is null) return;
+        previous.Lifetime.Cancel();
+        previous.Lifetime.Dispose();
         subscriptionDialog?.Hide();
         subscriptionDialog = null;
         videoSubscription = null;
@@ -164,24 +185,9 @@ internal sealed partial class MainWindow
         bool subscribe = !channel.IsSubscribed;
         if (!subscribe)
         {
-            if (root.XamlRoot is not { } xamlRoot) return;
-            var dialog = new ContentDialog
-            {
-                XamlRoot = xamlRoot,
-                RequestedTheme = root.ActualTheme,
-                Title = $"Unsubscribe from {channel.Name}?",
-                Content = new TextBlock { Text = $"Videos from {channel.Name} will no longer appear in Subscriptions. You can subscribe again anytime.", TextWrapping = TextWrapping.Wrap },
-                PrimaryButtonText = "Unsubscribe",
-                CloseButtonText = "Cancel",
-                DefaultButton = ContentDialogButton.Close
-            };
-            subscriptionDialog = dialog;
-            ContentDialogResult response;
-            try { response = await dialog.ShowAsync(); }
-            catch (InvalidOperationException) { return; }
-            finally { if (ReferenceEquals(subscriptionDialog, dialog)) subscriptionDialog = null; }
+            var confirmed = await ConfirmUnsubscribeAsync(channel);
             if (!OwnsSubscription(context) || !ReferenceEquals(videoSubscription, channel)) return;
-            if (response != ContentDialogResult.Primary)
+            if (!confirmed)
             {
                 trigger.Focus(FocusState.Programmatic);
                 return;
@@ -194,11 +200,30 @@ internal sealed partial class MainWindow
         var result = await context.Controller.ChangeVideoSubscriptionAsync(context.Account, context.Video.VideoId, channel, subscribe, context.Lifetime.Token);
         if (!OwnsSubscription(context)) return;
         subscriptionBusy = false;
-        videoSubscription = result?.Channel;
-        subscriptionNotice = result is { Confirmed: true, Channel: { } confirmed }
-            ? subscribe ? $"Subscribed to {confirmed.Name}." : $"Unsubscribed from {confirmed.Name}."
+        videoSubscription = result is { Confirmed: true } ? result.Channel : null;
+        subscriptionNotice = result is { Confirmed: true }
+            ? null
             : "YouTube didn’t confirm the change. Check subscription status before trying again.";
         RenderSubscriptionActions();
         if (trigger.Visibility == Visibility.Visible) trigger.Focus(FocusState.Programmatic);
+    }
+
+    private async Task<bool> ConfirmUnsubscribeAsync(VideoChannelSubscription channel)
+    {
+        if (subscriptionDialog is not null || root.XamlRoot is not { } xamlRoot) return false;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = xamlRoot,
+            RequestedTheme = root.ActualTheme,
+            Title = $"Unsubscribe from {channel.Name}?",
+            Content = new TextBlock { Text = "Their videos will no longer appear in Subscriptions. This won’t remove anything from History.", TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = "Unsubscribe",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close
+        };
+        subscriptionDialog = dialog;
+        try { return await dialog.ShowAsync() == ContentDialogResult.Primary; }
+        catch (InvalidOperationException) { return false; }
+        finally { if (ReferenceEquals(subscriptionDialog, dialog)) subscriptionDialog = null; }
     }
 }

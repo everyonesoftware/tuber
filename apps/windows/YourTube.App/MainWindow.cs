@@ -659,6 +659,7 @@ internal sealed partial class MainWindow : Window
     private void RenderPlayback()
     {
         if (closed) return;
+        CheckBrowseSubscriptionOwner();
         var selected = playback.Selected;
         var theater = C<ScrollViewer>("TheaterPanel");
         if (!ReferenceEquals(selected, watchSelection))
@@ -1558,6 +1559,7 @@ internal sealed partial class MainWindow : Window
         playerFlyoutsClosing = true;
         RetireSubscriptionContext();
         HidePlayerFlyouts();
+        CheckBrowseSubscriptionOwner();
         RetireVideoAccountContext();
         identityManagerDialog?.Hide();
         C<Button>("PlayerSpeedButton").IsEnabled = false;
