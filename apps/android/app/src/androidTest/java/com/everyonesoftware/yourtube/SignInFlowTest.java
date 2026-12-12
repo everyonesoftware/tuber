@@ -2984,6 +2984,13 @@ public final class SignInFlowTest {
                         assertTrue("Three lines fit above the compact dock, sponsor=" + sponsor + ", pass=" + repeat,
                                 captions.getHeight() >= captions.getCompoundPaddingTop() + captions.getCompoundPaddingBottom()
                                         + captions.getLayout().getHeight());
+                        View transport = (View) overlay.findViewWithTag("playerPlay").getParent();
+                        if (transport.getVisibility() == View.VISIBLE) {
+                            assertFalse("Visible center controls and captions do not overlap, sponsor=" + sponsor,
+                                    android.graphics.Rect.intersects(
+                                            new android.graphics.Rect(transport.getLeft(), transport.getTop(), transport.getRight(), transport.getBottom()),
+                                            new android.graphics.Rect(captions.getLeft(), captions.getTop(), captions.getRight(), captions.getBottom())));
+                        }
                         stage.performClick();
                     }
                 }

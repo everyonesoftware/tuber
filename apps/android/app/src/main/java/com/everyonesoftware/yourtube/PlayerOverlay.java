@@ -65,7 +65,7 @@ public final class PlayerOverlay extends FrameLayout {
     private FrameLayout accountActionsFallback;
     private final HorizontalScrollView overflow;
     private final LinearLayout overflowRow;
-    private final ImageButton play, rewind, forward, progress, close, fullscreen, volume;
+    private final ImageButton play, dockPlay, rewind, forward, progress, close, fullscreen, volume;
     private final ImageButton[] actionButtons = new ImageButton[ACTIONS.length];
     private final RollingAccountGlyph likeGlyph, saveGlyph;
     private final ChapterTimeBar seek;
@@ -106,6 +106,10 @@ public final class PlayerOverlay extends FrameLayout {
         rewind = button(R.drawable.player_rewind, R.string.player_rewind, "playerRewind", true);
         play = button(PLAY, R.string.nav_play, "playerPlay", true);
         forward = button(R.drawable.player_forward, R.string.player_forward, "playerForward", true);
+        dockPlay = button(PLAY, R.string.nav_play, "playerDockPlay", false);
+        place(center, rewind, target, target, 0);
+        place(center, play, dp(60), dp(60), 0);
+        place(center, forward, target, target, 0);
         dock = layout(true, Gravity.END);
         seek = new ChapterTimeBar(context);
         seek.setId(androidx.media3.ui.R.id.exo_progress);
@@ -202,8 +206,8 @@ public final class PlayerOverlay extends FrameLayout {
         this.chapterChanged = chapterChanged;
         // XML inflation appends the video; move the existing chrome above it once.
         bringChildToFront(captionText);
-        bringChildToFront(dock);
         bringChildToFront(center);
+        bringChildToFront(dock);
         bringChildToFront(portraitTransport);
         bringChildToFront(corner);
         bringChildToFront(findViewById(R.id.loading_video));
@@ -212,7 +216,7 @@ public final class PlayerOverlay extends FrameLayout {
             if (active && playable) {
                 setControls(true);
                 togglePlay.run();
-                flashWindowTransport();
+                flashCenterTransport();
             }
         });
         theme.bind(this, p -> paintPalette());
@@ -224,7 +228,9 @@ public final class PlayerOverlay extends FrameLayout {
             openProgress.onClick(v);
         });
         close.setOnClickListener(v -> closePlayer.run());
-        play.setOnClickListener(v -> { togglePlay.run(); flashWindowTransport(); armHide(); });
+        View.OnClickListener playPause = v -> { togglePlay.run(); flashCenterTransport(); armHide(); };
+        play.setOnClickListener(playPause);
+        dockPlay.setOnClickListener(playPause);
         volume.setOnClickListener(v -> { removeCallbacks(hide); openVolume.run(); });
         rewind.setOnClickListener(v -> { if (player != null) player.seekBack(); armHide(); });
         forward.setOnClickListener(v -> { if (player != null) player.seekForward(); armHide(); });
@@ -301,12 +307,7 @@ public final class PlayerOverlay extends FrameLayout {
         seek.palette(p.accent, docked ? 0xff807781 : p.border);
         time.setTextColor(Color.WHITE);
         PhoneTheme.styleAction(chapter, p, false);
-        play.setImageTintList(ColorStateList.valueOf(Color.WHITE));
-        play.setBackground(ripple(!docked));
-        for (ImageButton button : new ImageButton[]{rewind, forward, progress, close, fullscreen}) {
-            button.setImageTintList(ColorStateList.valueOf(Color.WHITE));
-            button.setBackground(ripple(!docked || button == progress || button == close));
-        }
+        fullscreen.setBackground(ripple(!docked));
         for (Action action : WINDOWED_ACTIONS) {
             actionButtons[action.ordinal()].setImageTintList(ColorStateList.valueOf(docked ? Color.WHITE : p.text));
         }
@@ -544,7 +545,6 @@ public final class PlayerOverlay extends FrameLayout {
         overflowRow.removeAllViews();
         portraitTransport.removeAllViews();
         for (Action action : WINDOWED_ACTIONS) portraitActions.removeView(actionButtons[action.ordinal()]);
-        center.removeAllViews();
         corner.removeAllViews();
         first.removeAllViews();
         second.removeAllViews();
@@ -556,7 +556,7 @@ public final class PlayerOverlay extends FrameLayout {
         row.addView(primary, new LinearLayout.LayoutParams(0, target, 1));
         if (docked) {
             time.setMaxWidth(Integer.MAX_VALUE);
-            place(primary, play, target, target, 0);
+            place(primary, dockPlay, target, target, 0);
             place(primary, volume, target, target, 0);
             place(primary, time, 0, -2, 1);
             place(corner, progress, target, target, 0);
@@ -568,9 +568,6 @@ public final class PlayerOverlay extends FrameLayout {
             place(row, fullscreen, target, target, 0);
             place(corner, progress, target, target, 0);
             place(corner, close, target, target, 0);
-            place(center, rewind, target, target, 0);
-            place(center, play, dp(60), dp(60), 0);
-            place(center, forward, target, target, 0);
             portraitTransport.addView(chapterSlot);
             portraitTransport.addView(portraitActionScroll);
             for (Action action : WINDOWED_ACTIONS) place(portraitActions, actionButtons[action.ordinal()], target, target, 0);
@@ -581,8 +578,7 @@ public final class PlayerOverlay extends FrameLayout {
         }
     }
 
-    private void flashWindowTransport() {
-        if (usesDock()) return;
+    private void flashCenterTransport() {
         removeCallbacks(endFeedback);
         feedback = true;
         paintVisibility();
@@ -617,8 +613,10 @@ public final class PlayerOverlay extends FrameLayout {
                     || (before && player.getPlaybackState() == Player.STATE_BUFFERING));
         if (before != playable) requestLayout();
         boolean pause = player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
-        play.setImageResource(pause ? PAUSE : PLAY);
-        describe(play, pause ? R.string.nav_pause : R.string.nav_play);
+        for (ImageButton button : new ImageButton[]{play, dockPlay}) {
+            button.setImageResource(pause ? PAUSE : PLAY);
+            describe(button, pause ? R.string.nav_pause : R.string.nav_play);
+        }
         rewind.setEnabled(player != null && player.isCommandAvailable(Player.COMMAND_SEEK_BACK));
         forward.setEnabled(player != null && player.isCommandAvailable(Player.COMMAND_SEEK_FORWARD));
         seek.setEnabled(player != null && player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM));
@@ -667,7 +665,8 @@ public final class PlayerOverlay extends FrameLayout {
 
     private void paintVisibility() {
         boolean portrait = inPortraitPlayer();
-        boolean quiet = portrait && player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
+        boolean playing = player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
+        boolean quiet = portrait && playing;
         if (shown || !active || !portrait) resetPortraitFade();
         boolean inlineSponsor = active && portrait && playable && !quiet;
         if (sponsorBesideFullscreen != inlineSponsor) {
@@ -678,7 +677,8 @@ public final class PlayerOverlay extends FrameLayout {
             stage.setClickable(active && playable);
             stage.setContentDescription(active && playable ? play.getContentDescription() : null);
         }
-        center.setVisibility(portrait && active && playable && (!quiet || feedback || center.hasFocus()) ? VISIBLE : INVISIBLE);
+        center.setVisibility(active && playable && (portrait || shown) && (!playing || feedback || center.hasFocus())
+                ? VISIBLE : INVISIBLE);
         dock.setVisibility(active && (portrait || playable && shown) ? VISIBLE : INVISIBLE);
         boolean chromeVisible = !portrait || portraitChromeVisible();
         corner.setVisibility(!active ? GONE : chromeVisible ? VISIBLE : INVISIBLE);
@@ -918,6 +918,39 @@ public final class PlayerOverlay extends FrameLayout {
         }
         layoutSponsorAction();
         layoutCaptionText();
+        if (usesDock()) layoutDockedCenter();
+    }
+
+    private boolean crossesCenter(View view) {
+        return view.getVisibility() == VISIBLE && view.getLeft() < center.getRight()
+                && view.getRight() > center.getLeft();
+    }
+
+    private void layoutDockedCenter() {
+        int top = crossesCenter(corner) ? corner.getBottom() : stage.getTop();
+        int bottom = dock.getTop();
+        if (sponsorAction != null && crossesCenter(sponsorAction)) {
+            // SponsorBlock uses the larger band beside the corner or above the dock.
+            int above = sponsorAction.getTop() - top;
+            int below = bottom - sponsorAction.getBottom();
+            if (above > 0 && above >= below) bottom = Math.min(bottom, sponsorAction.getTop());
+            else if (below > 0) top = Math.max(top, sponsorAction.getBottom());
+        }
+        int height = center.getHeight();
+        int y = positionCenter(top, bottom, height);
+        if (crossesCenter(captionText) && y < captionText.getBottom() && y + height > captionText.getTop()) {
+            int above = captionText.getTop() - top;
+            int below = bottom - captionText.getBottom();
+            if (above >= below && above > 0) y = positionCenter(top, captionText.getTop(), height);
+            else if (below > 0) y = positionCenter(captionText.getBottom(), bottom, height);
+        }
+        center.layout(center.getLeft(), y, center.getRight(), y + height);
+    }
+
+    private int positionCenter(int top, int bottom, int height) {
+        // If the lane is shorter than the buttons, keep their tap centers in the unobstructed band.
+        return bottom - top >= height ? Math.max(top, Math.min(center.getTop(), bottom - height))
+                : Math.max(0, (top + bottom - height) / 2);
     }
 
     private void layoutCaptionText() {

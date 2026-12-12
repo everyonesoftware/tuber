@@ -236,7 +236,7 @@ public final class PlaybackTest {
                         (float) picture.width() / picture.height(), .02f);
                 verifyActionRow(activity);
                 Rect play = new Rect(), volume = new Rect();
-                assertTrue(control(root, "playerPlay").getGlobalVisibleRect(play));
+                assertTrue(control(root, "playerDockPlay").getGlobalVisibleRect(play));
                 assertTrue(control(root, "playerVolume").getGlobalVisibleRect(volume));
                 assertTrue(play.left < volume.left && play.top == volume.top && seek.bottom <= play.top);
                 assertSame(player[0], stage(activity).getPlayer());
@@ -314,7 +314,7 @@ public final class PlaybackTest {
                 View root = activity.findViewById(R.id.root);
                 verifyActionRow(activity);
                 Rect playback = new Rect(), menu = new Rect(), volume = new Rect();
-                assertTrue(control(root, "playerPlay").getGlobalVisibleRect(playback));
+                assertTrue(control(root, "playerDockPlay").getGlobalVisibleRect(playback));
                 assertTrue(control(root, "playerVolume").getGlobalVisibleRect(volume));
                 assertTrue(control(root, "playbackProgress").getGlobalVisibleRect(menu));
                 assertFalse("Fullscreen must not offer Close video", control(root, "closePlayer").isShown());
@@ -357,7 +357,7 @@ public final class PlaybackTest {
                 control(root, "playerAction:fullscreen").performClick();
             });
             awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
-            scenario.onActivity(activity -> control(activity.findViewById(R.id.root), "playerPlay").performClick());
+            scenario.onActivity(activity -> control(activity.findViewById(R.id.root), "playerDockPlay").performClick());
             await(scenario, player -> player == attached[0] && player.isPlaying() && player.getCurrentPosition() > 8300,
                     "dock play resumes same fullscreen player");
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
@@ -392,16 +392,62 @@ public final class PlaybackTest {
                 else activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
             });
             awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
-            tapView(scenario, PlaybackTest::stage, .5f, .4f);
+            tapView(scenario, PlaybackTest::stage, .5f, .22f);
             await(scenario, p -> p == attached[0] && p.isPlaying() && p.getCurrentPosition() > 300,
                     "tap on paused docked picture resumes playback");
-            tapView(scenario, PlaybackTest::stage, .5f, .4f);
+            tapView(scenario, PlaybackTest::stage, .5f, .22f);
             await(scenario, p -> p == attached[0] && !p.getPlayWhenReady(), "tap on playing docked picture pauses playback");
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
-                assertTrue("Pausing reveals the dock", control(root, "playerPlay").isShown());
+                Rect picture = new Rect(), back = new Rect(), play = new Rect(), forward = new Rect();
+                assertTrue(stage(activity).getGlobalVisibleRect(picture));
+                View centerPlay = control(root, "playerPlay");
+                assertTrue("Pausing reveals Back 5 seconds", control(root, "playerRewind").getGlobalVisibleRect(back));
+                assertTrue("Pausing reveals Forward 15 seconds", control(root, "playerForward").getGlobalVisibleRect(forward));
+                assertTrue(centerPlay.getGlobalVisibleRect(play));
+                assertEquals(activity.getText(R.string.nav_play), centerPlay.getContentDescription());
+                assertEquals(picture.centerX(), play.centerX(), 1);
+                assertTrue(back.right <= play.left && play.right <= forward.left);
+                assertEquals(play.centerY(), back.centerY(), 1);
+                assertEquals(play.centerY(), forward.centerY(), 1);
+                assertTrue("Pausing reveals the dock", control(root, "playerDockPlay").isShown());
                 assertEquals(!fullscreen, control(root, "closePlayer").isShown());
+                attached[0].seekTo(7000);
             });
+            await(scenario, p -> p.getPlaybackState() == Player.STATE_READY
+                    && Math.abs(p.getCurrentPosition() - 7000) < 250, "paused before skip controls");
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerRewind"), .5f, .5f);
+            await(scenario, p -> p == attached[0] && !p.getPlayWhenReady()
+                    && Math.abs(p.getCurrentPosition() - 2000) < 250, "Back 5 seconds keeps playback paused");
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerForward"), .5f, .5f);
+            await(scenario, p -> p == attached[0] && !p.getPlayWhenReady()
+                    && Math.abs(p.getCurrentPosition() - 17000) < 250, "Forward 15 seconds keeps playback paused");
+            scenario.onActivity(activity -> {
+                View host = activity.findViewById(R.id.screen_host);
+                var size = (android.widget.LinearLayout.LayoutParams) host.getLayoutParams();
+                size.width = PhoneTheme.dp(host, 176);
+                size.height = PhoneTheme.dp(host, 140);
+                size.weight = 0;
+                host.setLayoutParams(size);
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(activity -> {
+                View picture = stage(activity);
+                assertEquals(PhoneTheme.dp(picture, 176), picture.getWidth());
+                assertEquals(PhoneTheme.dp(picture, 140), picture.getHeight());
+            });
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerRewind"), .5f, .5f);
+            await(scenario, p -> !p.getPlayWhenReady() && Math.abs(p.getCurrentPosition() - 12000) < 250,
+                    "short landscape keeps Back reachable");
+            scenario.onActivity(activity -> attached[0].seekTo(2000));
+            await(scenario, p -> p.getPlaybackState() == Player.STATE_READY
+                    && Math.abs(p.getCurrentPosition() - 2000) < 250, "short landscape ready for Forward");
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerForward"), .5f, .5f);
+            await(scenario, p -> !p.getPlayWhenReady() && Math.abs(p.getCurrentPosition() - 17000) < 250,
+                    "short landscape keeps Forward reachable");
+            tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerPlay"), .5f, .5f);
+            await(scenario, p -> p == attached[0] && p.isPlaying() && p.getCurrentPosition() > 17200,
+                    "center Play resumes the same video");
         }
     }
 
