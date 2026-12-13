@@ -2251,33 +2251,43 @@ public final class SignInFlowTest {
             };
             var instrumentation = InstrumentationRegistry.getInstrumentation();
             var ui = instrumentation.getUiAutomation();
+            String phase = "progress-open";
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 tap(scenario, "homeVideo:ZYXWVUTSRQP");
                 tap(scenario, "playbackProgress");
                 var starting = PlaybackTest.awaitWindow(ui, "Starting playback");
+                phase = "progress-expand-discovery";
                 PlaybackTest.clickFlyoutChoice(starting, "Find video streams");
                 release.countDown();
+                phase = "progress-incompatible-outcome";
                 PlaybackTest.awaitWindow(ui, "No compatible audio and video found");
                 PlaybackTest.awaitWindow(ui, "Compatible tracks: 0 video · 1 audio");
                 PlaybackTest.awaitWindow(ui, "Includes the YouTube video ID. Review before sharing an unlisted video.");
+                phase = "progress-initial-copy";
                 String initial = copyPlaybackSummary(scenario, ui);
                 assertOnlineReproductionContext(initial, "Initial");
                 assertTrue(initial.contains("\nStartup: No compatible audio and video found\n"));
                 assertFalse(initial.contains("Previous attempt startup:"));
+                phase = "progress-initial-escape";
                 assertProgressEscape(scenario, "Retry playback");
+                phase = "progress-first-retry";
                 tap(scenario, "playbackProgress");
                 PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Retry playback"), "Retry playback");
                 PlaybackTest.awaitWindow(ui, "Retry playback");
+                phase = "progress-first-retry-copy";
                 String firstRetry = copyPlaybackSummary(scenario, ui);
                 assertOnlineReproductionContext(firstRetry, "Retry 1");
                 assertTrue(firstRetry.contains("\nPrevious attempt startup: No compatible audio and video found\n"));
                 assertTrue(firstRetry.contains("\nStartup: Couldn’t start playback\n"));
+                phase = "progress-retry-ready";
                 PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Retry playback"), "Retry playback");
                 awaitOnlinePlayback(scenario);
                 assertEquals(3, calls.get());
+                phase = "progress-retry-collapsed";
                 // Retry opens the new attempt, not the old expanded panel.
                 var progress = PlaybackTest.awaitWindow(ui, "Copy startup summary");
                 assertTrue(progress.findAccessibilityNodeInfosByText("Prepare media source").isEmpty());
+                phase = "progress-retry-copy";
                 String next = copyPlaybackSummary(scenario, ui);
                 assertOnlineReproductionContext(next, "Retry 2");
                 assertTrue(next.contains("\nStartup: Playback started\n"));
@@ -2287,13 +2297,16 @@ public final class SignInFlowTest {
                 assertTrue(next.contains("Compatible tracks: 1 video · 1 audio"));
                 assertFalse(next.contains("No compatible audio and video found"));
                 assertFalse(next.contains("Failed"));
+                phase = "progress-retry-expand";
                 PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Find video streams"), "Find video streams");
                 PlaybackTest.awaitWindow(ui, "Prepare media source");
                 assertFalse(PlaybackTest.awaitWindow(ui, "Copy startup summary")
                         .findAccessibilityNodeInfosByText("Copy startup summary").isEmpty());
+                phase = "progress-retry-escape";
                 assertProgressEscape(scenario, "Copy startup summary");
                 scenario.onActivity(activity -> assertNotNull(
                         ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer()));
+                phase = "progress-reopen";
                 tap(scenario, "closePlayer");
                 tap(scenario, "homeVideo:ZYXWVUTSRQP");
                 awaitOnlinePlayback(scenario);
@@ -2301,6 +2314,8 @@ public final class SignInFlowTest {
                 String reopened = copyPlaybackSummary(scenario, ui);
                 assertOnlineReproductionContext(reopened, "Initial");
                 assertFalse(reopened.contains("Previous attempt startup:"));
+            } catch (AssertionError | RuntimeException failure) {
+                throw new PhoneUiStageFailure(phase, failure);
             } finally {
                 release.countDown();
             }

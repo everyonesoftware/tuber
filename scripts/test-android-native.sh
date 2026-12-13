@@ -90,13 +90,29 @@ awk -v ok="OK ($expected tests)" '
     /^shortMsg=/ {print "Instrumentation runner reported an error"}
 ' "$work/results.log"
 if grep -Eq '^FAILURES|^shortMsg=|^INSTRUMENTATION_STATUS_CODE: -' "$work/results.log"; then
-    # Only accept a unique, bare Java frame in the stack field of the matching
-    # completion bundle. Do not print the stack, exception, file, or helper name.
+    # A stage must be the first line of the matching completion stack and on the
+    # selector's exact allowlist. A bare UI callback frame can corroborate a stage,
+    # but only a bare test-method frame supplies a line number.
     awk -v pkg="$p." '
+        BEGIN {
+            marker="INSTRUMENTATION_STATUS: stack=" pkg "PhoneUiStageFailure: "
+            n=split("fullscreen-fixture-ready fullscreen-enter fullscreen-picture-resume fullscreen-picture-pause fullscreen-paused-controls fullscreen-seek-before-skips fullscreen-rewind fullscreen-forward fullscreen-short-picture fullscreen-short-rewind fullscreen-short-seek fullscreen-short-forward fullscreen-center-play", ids)
+            for (i=1; i<=n; i++) allowed[pkg "PlaybackTest#fullscreenPictureTapsPauseAndResume", marker ids[i]]=ids[i]
+            n=split("chapters-fixture-ready chapters-open chapters-row-viewport chapters-player-scroll chapters-last-row-visible chapters-last-row-click chapters-seek-paused chapters-picture-restored chapters-scroll-before-replace chapters-replacement-ready chapters-replacement-at-picture", ids)
+            for (i=1; i<=n; i++) allowed[pkg "PlaybackTest#chapterRowsRemainReachableInAShortWindow", marker ids[i]]=ids[i]
+            n=split("progress-open progress-expand-discovery progress-incompatible-outcome progress-initial-copy progress-initial-escape progress-first-retry progress-first-retry-copy progress-retry-ready progress-retry-collapsed progress-retry-copy progress-retry-expand progress-retry-escape progress-reopen", ids)
+            for (i=1; i<=n; i++) allowed[pkg "SignInFlowTest#progressCopiesCollapsedDiscoveryAndRetryStartsFresh", marker ids[i]]=ids[i]
+        }
+        {sub(/\r$/, "")}
         /^INSTRUMENTATION_/ {in_stack=0}
         /^INSTRUMENTATION_STATUS: class=/ {c=substr($0, index($0,"=")+1); classes++}
         /^INSTRUMENTATION_STATUS: test=/ {t=substr($0, index($0,"=")+1); methods++}
-        /^INSTRUMENTATION_STATUS: stack=/ {in_stack=1; stacks++; next}
+        /^INSTRUMENTATION_STATUS: stack=/ {
+            in_stack=1; stacks++
+            if (stacks == 1 && (active_class "#" active_test, $0) in allowed)
+                stage=allowed[active_class "#" active_test, $0]
+            next
+        }
         in_stack && prefix != "" && index($0, prefix) == 1 {
             suffix=substr($0, length(prefix)+1)
             if (length(suffix) <= 6 && suffix ~ /^[1-9][0-9]*[)]$/) {
@@ -104,27 +120,35 @@ if grep -Eq '^FAILURES|^shortMsg=|^INSTRUMENTATION_STATUS_CODE: -' "$work/result
                 matches++
             }
         }
+        in_stack && stage != "" && lambda_prefix != "" && index($0, lambda_prefix) == 1 {
+            if (substr($0, length(lambda_prefix)+1) ~ lambda_suffix) lambda_matches++
+        }
         /^INSTRUMENTATION_STATUS_CODE: |^INSTRUMENTATION_RESULT: |^INSTRUMENTATION_CODE: / {
             valid=(classes == 1 && methods == 1 && c ~ /^[A-Za-z0-9_.$]+$/ && t ~ /^[A-Za-z0-9_]+$/)
             if ($0 ~ /^INSTRUMENTATION_STATUS_CODE: -/ && valid) {
                 label="Instrumentation failed: " c "#" t
                 if ($0 ~ /^INSTRUMENTATION_STATUS_CODE: -[12]$/ &&
-                    c == active_class && t == active_test && stacks == 1 && matches == 1)
-                    label=label " (line " line ")"
+                    c == active_class && t == active_test && stacks == 1) {
+                    if (matches == 1) label=label " (line " line ")"
+                    if (stage != "" && (matches == 1 || (matches == 0 && lambda_matches == 1)))
+                        label=label " (stage " stage ")"
+                }
                 print label
             }
-            active_class=active_test=prefix=""
+            active_class=active_test=prefix=lambda_prefix=lambda_suffix=""
             if ($0 == "INSTRUMENTATION_STATUS_CODE: 1" && valid && index(c,pkg) == 1) {
                 simple=substr(c, length(pkg)+1)
                 if (simple ~ /^[A-Za-z_][A-Za-z0-9_]*Test$/) {
                     active_class=c; active_test=t
                     prefix="\tat " c "." t "(" simple ".java:"
+                    lambda_prefix="\tat " c ".lambda$" t "$"
+                    lambda_suffix="^[0-9]+[(]" simple "[.]java:[1-9][0-9]?[0-9]?[0-9]?[0-9]?[)]$"
                 }
             }
-            c=t=line=""
-            classes=methods=stacks=matches=0
+            c=t=line=stage=""
+            classes=methods=stacks=matches=lambda_matches=0
         }
-    ' "$work/results.log"
+    ' "$work/instrumentation.log"
     exit 1
 fi
 grep -Fxq "OK ($expected tests)" "$work/results.log"

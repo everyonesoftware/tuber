@@ -170,7 +170,7 @@ exit "$FIXTURE_SMOKE_STATUS"`);
  assert.deepEqual(readdirSync(target).sort(),['Tuber-0.1.1-unsigned.apk','Tuber-0.1.1-unsigned.apk.sha256','build.json'].sort());
 });
 
-test('phone native gate reports only the active failed test source line', t => {
+function phoneGateFixture(t) {
  const root = mkdtempSync(join(tmpdir(),'tuber-phone-native-'));
  t.after(()=>rmSync(root,{recursive:true,force:true}));
  const sh = (name,body) => writeFileSync(join(root,name),`#!/usr/bin/env bash\nset -eu\n${body}\n`,{mode:0o755});
@@ -213,6 +213,11 @@ esac`);
  const start = (name, method) => block(name,method,1);
  const complete = (name, method) => block(name,method,0);
  const summary = 'INSTRUMENTATION_RESULT: stream=\n\nOK (2 tests)\n\nINSTRUMENTATION_CODE: -1\n';
+ return {run,cls,second,block,stack,frame,start,complete,summary};
+}
+
+test('phone native gate reports only the active failed test source line', t => {
+ const {run,cls,second,block,stack,frame,start,complete,summary} = phoneGateFixture(t);
  const firstStart = start(cls,'first');
  const failure = firstStart + block(cls,'first',-2,stack(
    frame(cls,'helper','SignInFlowTest.java:901') + frame('arbitrary.PrivateClass','first','PrivateClass.java:902') +
@@ -253,6 +258,59 @@ esac`);
  const incomplete = run(firstStart + complete(cls,'first') + summary);
  assert.equal(incomplete.status,1,incomplete.error ?? incomplete.stderr);
  assert.doesNotMatch(incomplete.stdout+incomplete.stderr,/fixture-private/);
+});
+
+test('phone native gate reports only a fixed stage for the matching failed test', t => {
+ const {run,cls,second,block,stack,frame,start,complete,summary} = phoneGateFixture(t);
+ const full = 'fullscreenPictureTapsPauseAndResume', chapters = 'chapterRowsRemainReachableInAShortWindow';
+ const progress = 'progressCopiesCollapsedDiscoveryAndRetryStartsFresh';
+ const marker = stage => `${packageId}.PhoneUiStageFailure: ${stage}`;
+ const stageStack = (stage, frames) => `INSTRUMENTATION_STATUS: stack=${marker(stage)}\n` +
+   'Caused by: java.lang.AssertionError: fixture-private-token https://fixture.invalid/private\n' + frames;
+ const fullFrame = frame(second,full,'PlaybackTest.java:380');
+ const fullStack = stageStack('fullscreen-picture-pause',fullFrame);
+ const fail = (name, method, fields, code=-2) => start(name,method) + block(name,method,code,fields);
+ const assertOutput = (result, lines, status=1) => {
+  assert.equal(result.status,status,result.error ?? result.stderr);
+  assert.deepEqual(result.stdout.split(/\r?\n/).filter(line=>line.startsWith('Instrumentation failed:')),lines);
+  assert.doesNotMatch(result.stdout+result.stderr,/fixture-private|fixture\.invalid|PhoneUiStageFailure|\bat [\w.$]+\(/);
+  assert.equal((result.stdout.match(/\(stage /g) ?? []).length,lines.filter(line=>line.includes('(stage ')).length);
+ };
+ assertOutput(run(
+   fail(second,full,fullStack) +
+   fail(second,chapters,stageStack('chapters-last-row-visible',frame(second,chapters,'PlaybackTest.java:186'))) +
+   fail(cls,progress,stageStack('progress-retry-ready',frame(cls,progress,'SignInFlowTest.java:2276')),-1)),[
+  `Instrumentation failed: ${second}#${full} (line 380) (stage fullscreen-picture-pause)`,
+  `Instrumentation failed: ${second}#${chapters} (line 186) (stage chapters-last-row-visible)`,
+  `Instrumentation failed: ${cls}#${progress} (line 2276) (stage progress-retry-ready)`,
+ ]);
+ const chapterLambda = frame(second,`lambda$${chapters}$23`,'PlaybackTest.java:186');
+ const chapterSelector = `Instrumentation failed: ${second}#${chapters}`;
+ const chapterStage = 'chapters-last-row-visible';
+ assertOutput(run(
+   fail(second,chapters,stageStack(chapterStage,chapterLambda)) +
+   fail(second,chapters,stageStack(chapterStage,chapterLambda + chapterLambda)) +
+   fail(second,chapters,stageStack(chapterStage,frame(second,`lambda$${chapters}$23`,'WrongFile.java:186')))),[
+  `${chapterSelector} (stage ${chapterStage})`, chapterSelector, chapterSelector,
+ ]);
+ const withLine = `Instrumentation failed: ${second}#${full} (line 380)`;
+ const selector = `Instrumentation failed: ${second}#${full}`;
+ assertOutput(run([
+   fail(second,full,stageStack('fullscreen-picture-unknown',fullFrame)),
+   fail(second,full,stageStack('fullscreen-picture-pause fixture-private-suffix',fullFrame)),
+   fail(second,full,stageStack('progress-retry-ready',fullFrame)),
+   fail(second,full,stageStack('chapters-last-row-visible',fullFrame)),
+   fail(second,full,stack(`${marker('fullscreen-picture-pause')}\n${fullFrame}`)),
+   fail(second,full,stack(fullFrame) + `INSTRUMENTATION_STATUS: stream=${marker('fullscreen-picture-pause')}\n`),
+   fail(second,full,fullStack + fullStack),
+   fail(second,full,fullStack + fullFrame),
+   fail(second,full,stageStack('fullscreen-picture-pause',frame(second,chapters,'PlaybackTest.java:186'))),
+   start(second,full) + complete(second,full) + block(second,full,-2,fullStack),
+   fail(second,full,fullStack,-3),
+   start(second,full) + block(second,full,0,fullStack) + block(second,full,-2,stack(fullFrame)),
+ ].join(''),'fixture-private-stderr'), Array(6).fill(withLine).concat(Array(6).fill(selector)));
+ assertOutput(run(start(second,full) + block(second,full,0,fullStack) + start(cls,progress) +
+   complete(cls,progress) + summary),[],0);
 });
 
 test('phone baseline reader verifies historical filenames and the new exact inventory', async t => {

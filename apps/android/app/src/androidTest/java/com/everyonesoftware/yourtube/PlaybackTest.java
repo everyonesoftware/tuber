@@ -161,6 +161,8 @@ public final class PlaybackTest {
     }
 
     @Test public void chapterRowsRemainReachableInAShortWindow() {
+        // Some checkpoints run inside the same UI-thread callback as the assertions.
+        var phase = new java.util.concurrent.atomic.AtomicReference<>("chapters-fixture-ready");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> {
                 View host = activity.findViewById(R.id.screen_host);
@@ -172,31 +174,43 @@ public final class PlaybackTest {
                         new VideoChapters.Chapter(5, "Middle"), new VideoChapters.Chapter(10, "End")));
             });
             await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "short window chapter fixture");
+            phase.set("chapters-open");
             scenario.onActivity(activity -> assertTrue(control(activity.findViewById(R.id.root), "currentChapter").performClick()));
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            phase.set("chapters-row-viewport");
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
                 View scroll = control(root, "chapterScroll");
                 assertTrue("chapter viewport must hold a row", scroll.getHeight() >= PhoneTheme.dp(scroll, 52));
+                phase.set("chapters-player-scroll");
                 View player = activity.findViewById(R.id.local_player);
                 assertTrue("short player can scroll to the chapter list", player.canScrollVertically(1));
                 player.scrollTo(0, 5000);
                 scroll.scrollTo(0, 5000);
+                phase.set("chapters-last-row-visible");
                 View end = control(root, "chapterRow:2");
                 assertTrue(end.getGlobalVisibleRect(new Rect()));
+                phase.set("chapters-last-row-click");
                 assertTrue(end.performClick());
             });
+            phase.set("chapters-seek-paused");
             await(scenario, p -> Math.abs(p.getCurrentPosition() - 10_000) < 250 && !p.getPlayWhenReady(), "short-window seek stays paused");
+            phase.set("chapters-picture-restored");
             scenario.onActivity(activity -> {
                 assertEquals("Dismissing Chapters returns to the picture", 0, activity.findViewById(R.id.local_player).getScrollY());
                 assertTrue(stage(activity).getGlobalVisibleRect(new Rect()));
+                phase.set("chapters-scroll-before-replace");
                 activity.findViewById(R.id.local_player).scrollTo(0, 5000);
                 assertTrue(activity.findViewById(R.id.local_player).getScrollY() > 0);
                 activity.openSource(fixture(), false);
             });
+            phase.set("chapters-replacement-ready");
             await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "replacement in short window");
+            phase.set("chapters-replacement-at-picture");
             scenario.onActivity(activity -> assertEquals("New media starts at the picture", 0,
                     activity.findViewById(R.id.local_player).getScrollY()));
+        } catch (AssertionError | RuntimeException failure) {
+            throw new PhoneUiStageFailure(phase.get(), failure);
         }
     }
 
@@ -385,9 +399,11 @@ public final class PlaybackTest {
     }
 
     private void verifyDockedPictureTaps(boolean fullscreen) {
+        String phase = "fullscreen-fixture-ready";
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> activity.openSource(fixture(), false));
             await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "docked touch fixture ready");
+            phase = "fullscreen-enter";
             Player[] attached = {null};
             scenario.onActivity(activity -> {
                 attached[0] = stage(activity).getPlayer();
@@ -395,11 +411,14 @@ public final class PlaybackTest {
                 else activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
             });
             awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
+            phase = "fullscreen-picture-resume";
             tapView(scenario, PlaybackTest::stage, .5f, .22f);
             await(scenario, p -> p == attached[0] && p.isPlaying() && p.getCurrentPosition() > 300,
                     "tap on paused docked picture resumes playback");
+            phase = "fullscreen-picture-pause";
             tapView(scenario, PlaybackTest::stage, .5f, .22f);
             await(scenario, p -> p == attached[0] && !p.getPlayWhenReady(), "tap on playing docked picture pauses playback");
+            phase = "fullscreen-paused-controls";
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
                 Rect picture = new Rect(), back = new Rect(), play = new Rect(), forward = new Rect();
@@ -417,14 +436,18 @@ public final class PlaybackTest {
                 assertEquals(!fullscreen, control(root, "closePlayer").isShown());
                 attached[0].seekTo(7000);
             });
+            phase = "fullscreen-seek-before-skips";
             await(scenario, p -> p.getPlaybackState() == Player.STATE_READY
                     && Math.abs(p.getCurrentPosition() - 7000) < 250, "paused before skip controls");
+            phase = "fullscreen-rewind";
             tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerRewind"), .5f, .5f);
             await(scenario, p -> p == attached[0] && !p.getPlayWhenReady()
                     && Math.abs(p.getCurrentPosition() - 2000) < 250, "Back 5 seconds keeps playback paused");
+            phase = "fullscreen-forward";
             tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerForward"), .5f, .5f);
             await(scenario, p -> p == attached[0] && !p.getPlayWhenReady()
                     && Math.abs(p.getCurrentPosition() - 17000) < 250, "Forward 15 seconds keeps playback paused");
+            phase = "fullscreen-short-picture";
             scenario.onActivity(activity -> {
                 View host = activity.findViewById(R.id.screen_host);
                 var size = (android.widget.LinearLayout.LayoutParams) host.getLayoutParams();
@@ -439,18 +462,25 @@ public final class PlaybackTest {
                 assertEquals(PhoneTheme.dp(picture, 176), picture.getWidth());
                 assertEquals(PhoneTheme.dp(picture, 140), picture.getHeight());
             });
+            phase = "fullscreen-short-rewind";
             tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerRewind"), .5f, .5f);
             await(scenario, p -> !p.getPlayWhenReady() && Math.abs(p.getCurrentPosition() - 12000) < 250,
                     "short landscape keeps Back reachable");
+            phase = "fullscreen-short-seek";
             scenario.onActivity(activity -> attached[0].seekTo(2000));
             await(scenario, p -> p.getPlaybackState() == Player.STATE_READY
                     && Math.abs(p.getCurrentPosition() - 2000) < 250, "short landscape ready for Forward");
+            phase = "fullscreen-short-forward";
             tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerForward"), .5f, .5f);
             await(scenario, p -> !p.getPlayWhenReady() && Math.abs(p.getCurrentPosition() - 17000) < 250,
                     "short landscape keeps Forward reachable");
+            phase = "fullscreen-center-play";
             tapView(scenario, activity -> control(activity.findViewById(R.id.root), "playerPlay"), .5f, .5f);
             await(scenario, p -> p == attached[0] && p.isPlaying() && p.getCurrentPosition() > 17200,
                     "center Play resumes the same video");
+        } catch (AssertionError | RuntimeException failure) {
+            if (!fullscreen) throw failure;
+            throw new PhoneUiStageFailure(phase, failure);
         }
     }
 
