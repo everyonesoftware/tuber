@@ -984,8 +984,8 @@ internal sealed partial class MainWindow : Window
     private void ResizePlayerTransport(double stageWidth)
     {
         if (stageWidth <= 0) return;
-        // Account actions add two buttons; compact the existing row before crowding the time label.
-        var spacing = stageWidth < 536 ? 4d : 10d;
+        // Compact the row before the added account buttons crowd the time label.
+        var spacing = stageWidth < 574 ? 4d : 10d;
         C<Grid>("PlayerTransportRow").ColumnSpacing = spacing;
         C<Grid>("PlayerLeadingControls").ColumnSpacing = spacing;
         C<StackPanel>("PlayerTrailingControls").Spacing = spacing;
@@ -993,7 +993,7 @@ internal sealed partial class MainWindow : Window
         var row = C<Grid>("PlayerTransportRow");
         var padding = C<StackPanel>("PlayerTransport").Padding;
         row.Width = Math.Max(row.MinWidth, stageWidth - padding.Left - padding.Right);
-        bool compact = stageWidth < 484;
+        bool compact = stageWidth < 516;
         var slotWidth = compact ? 48d : 78d;
         var slot = C<Grid>("PlayerVolumeSlot");
         if (slot.Width == slotWidth) return;
@@ -1371,7 +1371,7 @@ internal sealed partial class MainWindow : Window
         var seekSurface = C<Grid>("PlayerSeekSurface");
         // The seek surface can reappear without the shared row having been collapsed.
         bool seekJustShown = ready && seekSurface.Visibility != Visibility.Visible;
-        bool accountOnly = theaterActive && playback.Error is not null && videoAccountContext is not null;
+        bool accountOnly = theaterActive && playback.Error is not null && (videoAccountContext is not null || subscriptionContext is not null);
         transport.Visibility = ToVisibility(ready || accountOnly);
         if (transport.Visibility == Visibility.Collapsed && playerSaveOpen) HideSavedListFlyout();
         if (seekSurface.Visibility != ToVisibility(ready))
@@ -1382,7 +1382,7 @@ internal sealed partial class MainWindow : Window
                                         "PlayerCaptionsButton", "PlayerShareButton", "PlayerFullscreen" })
                 C<Button>(name).Visibility = ToVisibility(ready);
             // A short account-only row should not require scrolling past empty columns.
-            C<Grid>("PlayerTransportRow").MinWidth = ready ? 402 : 66;
+            C<Grid>("PlayerTransportRow").MinWidth = ready ? 434 : 104;
             ResizePlayerTransport(C<Grid>("PlayerStage").ActualWidth);
         }
         if (!ready)

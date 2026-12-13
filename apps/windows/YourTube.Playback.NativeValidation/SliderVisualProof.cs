@@ -39,6 +39,36 @@ internal static class SliderVisualProof
         stage("slider-realize-templates");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await Until(() => seekThumb.ActualWidth > 0 && volume.ActualWidth > 0, null, timeout.Token);
+        stage("subscription-toolbar-artwork");
+        var subscribe = Named<Button>("PlayerSubscriptionButton");
+        var outlineTile = Named<Grid>("PlayerSubscriptionOutline");
+        var filledTile = Named<Grid>("PlayerSubscriptionFilled");
+        subscribe.Visibility = Visibility.Visible;
+        root.UpdateLayout();
+        Require(subscribe.ActualWidth > 0 && Near(outlineTile.ActualWidth, 18));
+        var outlineCard = (Microsoft.UI.Xaml.Shapes.Path)outlineTile.Children[1];
+        var outlinePlay = (Microsoft.UI.Xaml.Shapes.Path)outlineTile.Children[2];
+        var filledCard = (Microsoft.UI.Xaml.Shapes.Path)filledTile.Children[1];
+        var filledPlay = (Microsoft.UI.Xaml.Shapes.Path)filledTile.Children[2];
+        var likeTemplate = (DataTemplate)root.Resources["PlayerLikeArtworkTemplate"];
+        var saveTemplate = (DataTemplate)root.Resources["PlayerSaveArtworkTemplate"];
+        // Realize both neighboring templates in the same resource scope before comparing their theme brushes.
+        var like = (Grid)likeTemplate.LoadContent();
+        var save = (Grid)saveTemplate.LoadContent();
+        Named<Grid>("PlayerLikeArtwork").Children.Add(like);
+        Named<Grid>("PlayerSaveArtwork").Children.Add(save);
+        Require(outlineCard.Fill is null && outlinePlay.Fill is null && outlinePlay.Stroke is SolidColorBrush);
+        outlineTile.Visibility = Visibility.Collapsed;
+        filledTile.Visibility = Visibility.Visible;
+        root.UpdateLayout();
+        Require(Near(filledTile.ActualWidth, 18));
+        var accent = ((SolidColorBrush)filledCard.Fill).Color;
+        Require(accent.Equals(((SolidColorBrush)((Microsoft.UI.Xaml.Shapes.Path)like.FindName("LikeConfirmed")).Fill).Color) &&
+            accent.Equals(((SolidColorBrush)((Microsoft.UI.Xaml.Shapes.Path)save.FindName("SaveConfirmed")).Fill).Color) &&
+            filledPlay.Fill is null && !accent.Equals(((SolidColorBrush)filledPlay.Stroke).Color));
+        var trailing = Named<StackPanel>("PlayerTrailingControls");
+        Require(Bounds(Named<Button>("PlayerSaveButton"), trailing).Right <= Bounds(subscribe, trailing).Left &&
+            Bounds(subscribe, trailing).Right <= Bounds(Named<Button>("PlayerDownloadButton"), trailing).Left);
         var volumeThumb = Descendants(volume).OfType<Thumb>().Single(t => t.Name == "HorizontalThumb");
         var focusBorder = Descendants(volume).OfType<Border>().Single(b => b.Name == "FocusBorder");
         var expected = Descendants(seekThumb).OfType<Ellipse>().ToArray();

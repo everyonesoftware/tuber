@@ -127,7 +127,11 @@ internal sealed partial class MainWindow
         if (subscriptionContext is { } existing && OwnsSubscription(existing) && ReferenceEquals(existing.Video, selected)) return;
         RetireSubscriptionContext();
         if (closed || closingTheater || playerFlyoutsClosing || selected is null ||
-            controller is not { CanPlayFeed: true, SelectedAccount: { } account } current) return;
+            controller is not { CanPlayFeed: true, SelectedAccount: { } account } current)
+        {
+            RenderSubscriptionActions();
+            return;
+        }
         var context = subscriptionContext = new(current, account, selected, new());
         _ = ReadSubscriptionAsync(context);
     }
@@ -155,18 +159,30 @@ internal sealed partial class MainWindow
         C<TextBlock>("PlayerChannelName").Text = channel?.Name ?? "";
         C<TextBlock>("ChannelDetailsName").Text = channelDetailsName ?? "";
         C<TextBlock>("ChannelOriginVideo").Text = current is null ? "" : $"Video: {current.Video.Title}";
+        var player = C<Button>("PlayerSubscriptionButton");
+        bool subscribed = channel is { IsSubscribed: true };
+        var action = subscriptionBusy ? (channel is null ? "Checking subscription status…" : "Updating subscription…") :
+            channel is null ? "Retry subscription check" : subscribed ? "Unsubscribe" : "Subscribe";
+        C<Grid>("PlayerSubscriptionOutline").Visibility = ToVisibility(!subscribed);
+        C<Grid>("PlayerSubscriptionFilled").Visibility = ToVisibility(subscribed);
+        AutomationProperties.SetName(player, channel is not null && !subscriptionBusy
+            ? subscribed ? $"Unsubscribe from {channel.Name}" : $"Subscribe to {channel.Name}" : action);
+        AutomationProperties.SetItemStatus(player, subscriptionBusy ? "Busy" : channel is null ? "Unknown" : subscribed ? "Subscribed" : "Not subscribed");
+        ToolTipService.SetToolTip(player, action);
+        player.IsEnabled = current is not null && !subscriptionBusy;
+        player.Visibility = ToVisibility(current is not null);
+
+        var button = C<Button>("ChannelSubscriptionButton");
+        var label = channel is null ? (subscriptionBusy ? "Checking…" : "Retry subscription check") : subscribed ? "Subscribed" : "Subscribe";
+        button.Content = subscribed ? "✓  Subscribed" : label;
+        button.Style = channel is { IsSubscribed: false } ? (Style)root.Resources["ChannelSubscribeAction"] : null;
+        AutomationProperties.SetName(button, label);
+        ToolTipService.SetToolTip(button, subscribed ? "Unsubscribe from this channel" : null);
+        button.IsEnabled = current is not null && !subscriptionBusy;
+        button.Visibility = ToVisibility(current is not null && (channel is not null || !subscriptionBusy));
+
         foreach (string prefix in new[] { "Player", "Channel" })
         {
-            var button = C<Button>($"{prefix}SubscriptionButton");
-            var label = channel is null ? (subscriptionBusy ? "Checking…" : "Retry subscription check") :
-                channel.IsSubscribed ? "Subscribed" : "Subscribe";
-            button.Content = channel is { IsSubscribed: true } ? "✓  Subscribed" : label;
-            button.Style = channel is { IsSubscribed: false } ? (Style)root.Resources["ChannelSubscribeAction"] : null;
-            AutomationProperties.SetName(button, label);
-            if (channel is { IsSubscribed: true }) ToolTipService.SetToolTip(button, "Unsubscribe from this channel");
-            else ToolTipService.SetToolTip(button, null);
-            button.IsEnabled = current is not null && !subscriptionBusy;
-            button.Visibility = ToVisibility(current is not null && (channel is not null || !subscriptionBusy));
             C<TextBlock>($"{prefix}SubscriptionStatus").Text = subscriptionNotice ?? "";
             C<Grid>($"{prefix}SubscriptionNotice").Visibility = ToVisibility(subscriptionNotice is not null);
         }

@@ -579,7 +579,7 @@
             </Grid>
             <ScrollViewer x:Name="PlayerTransportScroll" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
                           VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="False">
-            <Grid x:Name="PlayerTransportRow" MinWidth="402" ColumnSpacing="10">
+            <Grid x:Name="PlayerTransportRow" MinWidth="434" ColumnSpacing="10">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <Grid x:Name="PlayerLeadingControls" ColumnSpacing="10">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -607,6 +607,20 @@
                 <Button x:Name="PlayerSaveButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Save" AutomationProperties.Name="Save">
                   <Grid x:Name="PlayerSaveArtwork" Width="18" Height="18" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                   <Button.Flyout><Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterStyle="{StaticResource DownloadFormatsPresenter}"/></Button.Flyout>
+                </Button>
+                <Button x:Name="PlayerSubscriptionButton" IsEnabled="False" Visibility="Collapsed" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Subscribe" AutomationProperties.Name="Subscribe" AutomationProperties.ItemStatus="Unknown">
+                  <Grid Width="18" Height="18" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                    <Grid x:Name="PlayerSubscriptionOutline">
+                      <Path Data="M5,1.5 H13 M3.5,4 H14.5" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                      <Path Data="M2.5,6.5 H15.5 Q16.5,6.5 16.5,7.5 V15.5 Q16.5,16.5 15.5,16.5 H2.5 Q1.5,16.5 1.5,15.5 V7.5 Q1.5,6.5 2.5,6.5 Z" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.25"/>
+                      <Path Data="M7.5,9 L11.5,11.5 L7.5,14 Z" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.25" StrokeLineJoin="Round"/>
+                    </Grid>
+                    <Grid x:Name="PlayerSubscriptionFilled" Visibility="Collapsed">
+                      <Path Data="M5,1.5 H13 M3.5,4 H14.5" Stroke="{ThemeResource PlayerAccountAccentBrush}" StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                      <Path Data="M2.5,6.5 H15.5 Q16.5,6.5 16.5,7.5 V15.5 Q16.5,16.5 15.5,16.5 H2.5 Q1.5,16.5 1.5,15.5 V7.5 Q1.5,6.5 2.5,6.5 Z" Fill="{ThemeResource PlayerAccountAccentBrush}" Stroke="{ThemeResource PlayerAccountAccentBrush}" StrokeThickness="1.25"/>
+                      <Path Data="M7.5,9 L11.5,11.5 L7.5,14 Z" Stroke="{ThemeResource PlayerAccountCheckBrush}" StrokeThickness="1.25" StrokeLineJoin="Round"/>
+                    </Grid>
+                  </Grid>
                 </Button>
                 <Button x:Name="PlayerDownloadButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Download video" AutomationProperties.Name="Download video">
                   <FontIcon Glyph="&#xE896;" FontSize="18"/>
@@ -684,13 +698,11 @@
       </Grid>
       <StackPanel x:Name="TheaterDetails" Grid.Row="1" Padding="28,20,28,28" Spacing="14">
         <TextBlock x:Name="PlayerTitle" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap"/>
-        <Grid ColumnSpacing="10">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid>
           <TextBlock x:Name="PlayerAuthor" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
           <Button x:Name="PlayerChannelButton" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="0,6" Visibility="Collapsed">
             <TextBlock x:Name="PlayerChannelName" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="Wrap" FontWeight="SemiBold"/>
           </Button>
-          <Button x:Name="PlayerSubscriptionButton" Grid.Column="1" Visibility="Collapsed" MinHeight="36"/>
         </Grid>
         <TextBlock x:Name="PlayerPublication" Foreground="{ThemeResource TuberMuted}" Visibility="Collapsed" TextWrapping="Wrap"/>
         <Grid x:Name="PlayerSubscriptionNotice" ColumnSpacing="8" Visibility="Collapsed">

@@ -147,6 +147,20 @@ internal static class WiringTests
             names.TryGetValue("PlayerChannelButton", out var playerChannel) && playerChannel == "Button",
             "native video and channel details both expose subscription actions, with a channel link below the player");
         var channelView = File.ReadAllText(Path.Combine(app, "ChannelSubscriptionView.cs"));
+        var subscribe = xml.Descendants().Single(element => (string?)element.Attribute(x + "Name") == "PlayerSubscriptionButton");
+        var subscriptionOutline = subscribe.Descendants().SingleOrDefault(element => (string?)element.Attribute(x + "Name") == "PlayerSubscriptionOutline");
+        var subscriptionFilled = subscribe.Descendants().SingleOrDefault(element => (string?)element.Attribute(x + "Name") == "PlayerSubscriptionFilled");
+        StateTests.Verify((string?)subscribe.Parent?.Attribute(x + "Name") == "PlayerTrailingControls" &&
+            (string?)subscribe.ElementsBeforeSelf().Last().Attribute(x + "Name") == "PlayerSaveButton" &&
+            (string?)subscribe.ElementsAfterSelf().First().Attribute(x + "Name") == "PlayerDownloadButton" &&
+            subscribe.Attribute("Content") is null && subscriptionOutline?.Elements().Count(e => e.Name.LocalName == "Path") == 3 &&
+            subscriptionFilled?.Elements().Count(e => e.Name.LocalName == "Path") == 3 &&
+            (string?)subscriptionFilled.Elements().ElementAt(1).Attribute("Fill") == "{ThemeResource PlayerAccountAccentBrush}" &&
+            (string?)subscriptionOutline.Elements().Last().Attribute("Data") == (string?)subscriptionFilled.Elements().Last().Attribute("Data") &&
+            channelView.Contains("ToolTipService.SetToolTip(player, action)") &&
+            channelView.Contains("channel is { IsSubscribed: true }") &&
+            !channelView.Contains("player.Content ="),
+            "the icon-only subscription toolbar slot preserves the play outline and fills the tile with the confirmed account accent");
         var browseChannelView = File.ReadAllText(Path.Combine(app, "BrowseChannelSubscription.cs"));
         var cardView = File.ReadAllText(Path.Combine(app, "LibraryView.cs"));
         var homeTemplate = xml.Descendants().Single(element => (string?)element.Attribute(x + "Key") == "HomeShelfTemplate");
@@ -380,7 +394,7 @@ internal static class WiringTests
         Console.WriteLine("PASS: native video share template, transport lifecycle, playback snapshot and explicit clipboard wiring.");
         StateTests.Verify(!names.ContainsKey("PlayerSettingsGear") &&
             playerRow.Elements().Select(e => (string?)e.Attribute(x + "Name")).SequenceEqual(
-                new[] { "PlayerLikeButton", "PlayerSaveButton", "PlayerDownloadButton", "PlayerSpeedButton", "PlayerQualityButton", "PlayerCaptionsButton", (string?)share!.Attribute(x + "Name"), "PlayerFullscreen" }) &&
+                new[] { "PlayerLikeButton", "PlayerSaveButton", "PlayerSubscriptionButton", "PlayerDownloadButton", "PlayerSpeedButton", "PlayerQualityButton", "PlayerCaptionsButton", (string?)share!.Attribute(x + "Name"), "PlayerFullscreen" }) &&
             directMenus.All(entry => playerRow.Elements().Any(button => (string?)button.Attribute(x + "Name") == entry.Item1 &&
                 button.Name.LocalName == "Button" && (string?)button.Attribute("AutomationProperties.Name") == entry.Item2 &&
                 (string?)button.Attribute("ToolTipService.ToolTip") == entry.Item2 && button.Attribute("Content") is null &&
@@ -396,8 +410,8 @@ internal static class WiringTests
         StateTests.Verify((string?)playerRow.Parent!.Attribute(x + "Name") == "PlayerTransportRow" &&
             (string?)leadingControls.Attribute(x + "Name") == "PlayerLeadingControls" &&
             (string?)playerRow.Attribute(x + "Name") == "PlayerTrailingControls" && Regex.IsMatch(code,
-                @"(?s)private void ResizePlayerTransport\(double stageWidth\).*?var spacing = stageWidth < 536 \? 4d : 10d;\s*C<Grid>\(""PlayerTransportRow""\)\.ColumnSpacing = spacing;\s*C<Grid>\(""PlayerLeadingControls""\)\.ColumnSpacing = spacing;\s*C<StackPanel>\(""PlayerTrailingControls""\)\.Spacing = spacing;.*?bool compact = stageWidth < 484;.*?if \(slot.Width == slotWidth\) return;"),
-            "narrow stages keep the original spacing and the row updates even when the reserved volume slot stays the same size");
+                @"(?s)private void ResizePlayerTransport\(double stageWidth\).*?var spacing = stageWidth < 574 \? 4d : 10d;\s*C<Grid>\(""PlayerTransportRow""\)\.ColumnSpacing = spacing;\s*C<Grid>\(""PlayerLeadingControls""\)\.ColumnSpacing = spacing;\s*C<StackPanel>\(""PlayerTrailingControls""\)\.Spacing = spacing;.*?bool compact = stageWidth < 516;.*?if \(slot.Width == slotWidth\) return;"),
+            "narrow stages budget the added subscription slot and update spacing even when the reserved volume slot stays the same size");
         StateTests.Verify(code.Contains("WirePlayerFlyout(PlayerFlyout(\"PlayerCaptionsButton\"), PopulateCaptionFlyout);") &&
             captionCode.Contains("playbackResolver.GetCaptionTracks(catalog)") && captionCode.Contains("Captions unavailable") &&
             captionCode.Contains("AddChoice(\"Off\", null);") && captionCode.Contains("track.IsAutomatic") &&
@@ -588,7 +602,7 @@ internal static class WiringTests
             "startup clock observation must not wait indefinitely for the History seek-completion gate");
         StateTests.Verify(overlayUpdate.Contains("overlay.Visibility = ToVisibility(theaterActive);") &&
             overlayUpdate.Contains("var transport = C<StackPanel>(\"PlayerTransport\");") &&
-            overlayUpdate.Contains("bool accountOnly = theaterActive && playback.Error is not null && videoAccountContext is not null;") &&
+            overlayUpdate.Contains("bool accountOnly = theaterActive && playback.Error is not null && (videoAccountContext is not null || subscriptionContext is not null);") &&
             overlayUpdate.Contains("transport.Visibility = ToVisibility(ready || accountOnly);") &&
             overlayUpdate.Contains("seekSurface.Visibility = ToVisibility(ready);") &&
             overlayUpdate.Contains("C<Grid>(\"PlayerLeadingControls\").Visibility = ToVisibility(ready);") &&
