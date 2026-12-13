@@ -20,10 +20,10 @@ final class RollingAccountGlyph extends Drawable {
     private final Path shape = new Path();
     private final Path check = new Path();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Matrix offset = new Matrix();
+    private final Band band = new Band();
     private final boolean bookmark;
     private final Runnable frame = this::invalidateSelf;
-    private LinearGradient stripe;
+
     private int outline, accent, backdrop;
     private boolean confirmed, pending;
     private long started;
@@ -56,12 +56,6 @@ final class RollingAccountGlyph extends Drawable {
     }
 
     void setState(int outlineColor, int accentColor, int background, boolean selected, boolean working) {
-        if (stripe == null || accent != accentColor) {
-            int clearAccent = accentColor & 0x00ffffff;
-            stripe = new LinearGradient(0, 0, 0, CYCLE,
-                    new int[]{clearAccent, clearAccent, accentColor, accentColor, clearAccent, clearAccent},
-                    new float[]{0, 8/CYCLE, 9/CYCLE, 16/CYCLE, 17/CYCLE, 1}, Shader.TileMode.REPEAT);
-        }
         outline = outlineColor;
         accent = accentColor;
         backdrop = background;
@@ -73,6 +67,30 @@ final class RollingAccountGlyph extends Drawable {
     }
 
     static float offsetAt(long elapsedMs) { return -CYCLE * (elapsedMs % PERIOD_MS) / PERIOD_MS; }
+
+    /** Paints the same loop into any account glyph's front shape, at that glyph's scale. */
+    static final class Band {
+        private final Matrix transform = new Matrix();
+        private LinearGradient stripe;
+        private int color;
+
+        void draw(Canvas canvas, Paint paint, Path shape, int accent, float scale, long elapsed, boolean motion) {
+            if (stripe == null || color != accent) {
+                color = accent;
+                int clear = accent & 0x00ffffff;
+                stripe = new LinearGradient(0, 0, 0, CYCLE,
+                        new int[]{clear, clear, accent, accent, clear, clear},
+                        new float[]{0, 8/CYCLE, 9/CYCLE, 16/CYCLE, 17/CYCLE, 1}, Shader.TileMode.REPEAT);
+            }
+            transform.setScale(scale, scale);
+            transform.postTranslate(0, motion ? scale * offsetAt(elapsed) : 0);
+            stripe.setLocalMatrix(transform);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(stripe);
+            canvas.drawPath(shape, paint);
+            paint.setShader(null);
+        }
+    }
 
     @Override public void draw(Canvas canvas) {
         long now = SystemClock.uptimeMillis();
@@ -92,14 +110,7 @@ final class RollingAccountGlyph extends Drawable {
         canvas.translate(bounds.exactCenterX() - side / 2, bounds.exactCenterY() - side / 2);
         canvas.scale(side / 24, side / 24);
         paint.setStrokeWidth(1.55f);
-        if (pending) {
-            offset.setTranslate(0, motion ? offsetAt(elapsed) : 0);
-            stripe.setLocalMatrix(offset);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setShader(stripe);
-            canvas.drawPath(shape, paint);
-            paint.setShader(null);
-        }
+        if (pending) band.draw(canvas, paint, shape, accent, 1, elapsed, motion);
         paint.setColor(confirmed ? accent : outline);
         paint.setStyle(confirmed ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
         canvas.drawPath(shape, paint);

@@ -77,7 +77,7 @@ final class PlaybackAccountActions {
     private final ImageButton dismissNotice;
     private final PlayerOverlay dock;
     private final Backend backend;
-    private final ImageButton like, save, more;
+    private final ImageButton like, save, more, subscribe;
     private final RollingAccountGlyph likeGlyph, saveGlyph;
     private final Runnable onDismiss;
     private Owner owner;
@@ -113,6 +113,8 @@ final class PlaybackAccountActions {
         more = icon(portrait, R.string.playback_account_more, "portraitAccountMore");
         more.setImageResource(R.drawable.player_account_more);
         more.setOnClickListener(activity::openPortraitAccountMenu);
+        subscribe = icon(portrait, R.string.channel_subscribe, "portraitSubscribe");
+        subscribe.setVisibility(View.GONE);
         likeGlyph = RollingAccountGlyph.attach(like, false);
         saveGlyph = RollingAccountGlyph.attach(save, true);
         like.setOnClickListener(v -> activity.openAccountAction(false, v));
@@ -129,6 +131,7 @@ final class PlaybackAccountActions {
         theme.bind(portrait, p -> paint());
     }
 
+    ImageButton subscriptionButton() { return subscribe; }
     boolean showing() { return picker != null; }
     void dismiss() {
         if (menu != null) menu.dismiss();

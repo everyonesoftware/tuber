@@ -250,7 +250,7 @@ public final class MainActivity extends ComponentActivity {
         publicationDates = new VideoPublicationDates(root);
         channelActions = new ChannelSubscriptionActions(this, signIn, theme,
                 authForTest == null ? new VideoAccountClient() : channelActionsForTest,
-                findViewById(R.id.watch_subscription), this::renderOnlineByline);
+                accountActions.subscriptionButton(), overlay.subscriptionButton(), this::renderOnlineByline, overlay::armHide);
         accountScreen = new SignInScreen(this, signIn, this::openBrowser, this::openOnline, () -> setLocal(true), theme,
                 publicationDates, this::openCardChannelActions);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -413,6 +413,7 @@ public final class MainActivity extends ComponentActivity {
     private void setFullscreen(boolean next) {
         if (fullscreen == next) return;
         dismissPlayerPanels();
+        channelActions.presenterChanged();
         chaptersOpen = false;
         fullscreen = next;
         View root = findViewById(R.id.root);
@@ -542,6 +543,7 @@ public final class MainActivity extends ComponentActivity {
 
         switch (action) {
             case LIKE, SAVE -> openAccountAction(action == PlayerOverlay.Action.SAVE, anchor);
+            case SUBSCRIBE -> channelActions.activateWatch(anchor);
             case DOWNLOAD -> showPlayerOptions(PlayerOptions.message(this, action.label, R.string.player_export_unavailable));
             case SPEED, QUALITY, CAPTIONS -> openPlayerMenu(action, anchor);
             case SHARE -> shareVideo();
@@ -566,10 +568,13 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private boolean canUseVideoAccountActions() {
+        return ownsVideoAccountActions() && (onlineError != 0 || accountPlaybackReady);
+    }
+
+    private boolean ownsVideoAccountActions() {
         return started && local && !finishingAfterWatch && !isFinishing() && !settings.isShown()
                 && onlineVideo != null && onlineOwner != null && signIn.selected == onlineOwner
-                && signIn.screen == SignInModel.Screen.HISTORY
-                && (onlineError != 0 || accountPlaybackReady);
+                && signIn.screen == SignInModel.Screen.HISTORY;
     }
 
     private void shareVideo() {
@@ -719,12 +724,14 @@ public final class MainActivity extends ComponentActivity {
 
     private void renderAccountActions() {
         if (accountActions == null || signIn == null) return;
-        boolean inline = player != null && !overlay.usesDock();
+        boolean docked = overlay.usesDock() && player != null;
+        boolean inline = player != null && !docked;
+        boolean ready = canUseVideoAccountActions();
         accountActions.render(onlineVideo,
-                onlineOwner == signIn.selected ? onlineOwner : null, canUseVideoAccountActions(),
-                !overlay.usesDock() || player == null, inline, signIn);
+                onlineOwner == signIn.selected ? onlineOwner : null, ready, !docked, inline, signIn);
         overlay.placePortraitAccountActions(inline);
-        if (channelActions != null) channelActions.renderWatch(onlineVideo, canUseVideoAccountActions() ? onlineOwner : null);
+        if (channelActions != null) channelActions.renderWatch(onlineVideo,
+                ownsVideoAccountActions() ? onlineOwner : null, ready, docked);
     }
 
     private void openCardChannelActions(View anchor, YouTubeAuth.Video video) {

@@ -2,14 +2,17 @@ package com.everyonesoftware.yourtube;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.graphics.Color;
 import android.graphics.Rect;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.Toast;
-import java.util.function.Consumer;
+import androidx.core.view.ViewCompat;
 
 /** Owns the explicit channel action on a watch visit or a single native card-menu opening. */
 final class ChannelSubscriptionActions {
@@ -17,8 +20,11 @@ final class ChannelSubscriptionActions {
     private final SignInModel model;
     private final PhoneTheme theme;
     private final VideoAccountClient client;
-    private final Button watchButton;
+    private final ImageButton portraitButton, dockButton;
+    private final SubscriptionGlyph portraitGlyph, dockGlyph;
     private final Runnable bylineChanged;
+    private final Runnable onWatchDismiss;
+    private boolean watchVisible, docked;
     private Scope watch, card, writing;
 
     private final class Scope implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
@@ -29,6 +35,7 @@ final class ChannelSubscriptionActions {
         final boolean watching;
         volatile boolean retired;
         boolean loading, uncertain;
+        long workingSince = -1;
         VideoAccountClient.ChannelSubscription channel;
         VideoAccountClient.SubscriptionWrite write;
         ViewTreeObserver cardTree;
@@ -52,30 +59,40 @@ final class ChannelSubscriptionActions {
         }
 
         boolean anchorVisible() {
-            return anchor.isAttachedToWindow() && anchor.isShown() && (watching || anchor.getGlobalVisibleRect(visibleBounds));
+            return anchor.isAttachedToWindow() && anchor.isShown() && anchor.getGlobalVisibleRect(visibleBounds);
         }
     }
 
     ChannelSubscriptionActions(Activity activity, SignInModel model, PhoneTheme theme, VideoAccountClient client,
-                               Button watchButton, Runnable bylineChanged) {
+                               ImageButton portraitButton, ImageButton dockButton, Runnable bylineChanged,
+                               Runnable onWatchDismiss) {
         this.activity = activity;
         this.model = model;
         this.theme = theme;
         this.client = client;
-        this.watchButton = watchButton;
+        this.portraitButton = portraitButton;
+        this.dockButton = dockButton;
         this.bylineChanged = bylineChanged;
-        style(watchButton);
-        watchButton.setOnClickListener(v -> { if (watch != null) activate(watch); });
+        this.onWatchDismiss = onWatchDismiss;
+        portraitGlyph = SubscriptionGlyph.attach(portraitButton);
+        dockGlyph = SubscriptionGlyph.attach(dockButton);
+        portraitButton.setOnClickListener(this::activateWatch);
+        theme.bind(portraitButton, p -> { if (watch != null) paintWatch(watch); });
     }
 
-    void renderWatch(YouTubeAuth.Video video, YouTubeAuth.Identity identity) {
+    void renderWatch(YouTubeAuth.Video video, YouTubeAuth.Identity identity, boolean visible, boolean docked) {
+        watchVisible = visible;
+        this.docked = docked;
         if (watch != null && (watch.video != video || watch.identity != identity)) retire(watch);
-        if (client != null && watch == null && video != null && identity != null) {
-            watch = new Scope(video, identity, watchButton, watchButton, true);
+        if (visible && client != null && watch == null && video != null && identity != null) {
+            watch = new Scope(video, identity, null, null, true);
             read(watch, false);
-        }
+        } else if (watch != null) paintWatch(watch);
     }
 
+    void activateWatch(View source) {
+        if (watch != null) activate(watch, source);
+    }
     String watchChannelName() { return watch == null || watch.channel == null ? null : watch.channel.name(); }
 
     void openCard(View anchor, YouTubeAuth.Video video) {
@@ -91,7 +108,7 @@ final class ChannelSubscriptionActions {
         anchor.addOnAttachStateChangeListener(scope);
         scope.cardTree = anchor.getViewTreeObserver();
         scope.cardTree.addOnPreDrawListener(scope);
-        action.setOnClickListener(v -> activate(scope));
+        action.setOnClickListener(v -> activate(scope, anchor));
         opening.body.addView(action, new LinearLayout.LayoutParams(-1, -2));
         scope.loading = client != null;
         paint(scope);
@@ -107,7 +124,11 @@ final class ChannelSubscriptionActions {
     void retireOldCard() { if (card != null && card.identity != model.selected) retire(card); }
     void presenterChanged() {
         clearCard();
-        if (watch != null && watch.confirmation != null) watch.confirmation.cancel();
+        if (watch != null && watch.confirmation != null) {
+            var closing = watch.confirmation;
+            watch.confirmation = null;
+            closing.cancel();
+        }
     }
 
     private void retire(Scope scope) {
@@ -117,7 +138,10 @@ final class ChannelSubscriptionActions {
         if (writing == scope) writing = null;
         if (scope.watching) {
             if (watch == scope) watch = null;
-            watchButton.setVisibility(View.GONE);
+            scope.workingSince = -1;
+            scope.channel = null;
+            scope.uncertain = false;
+            paintWatch(scope);
             bylineChanged.run();
         } else {
             if (card == scope) card = null;
@@ -132,13 +156,19 @@ final class ChannelSubscriptionActions {
         return !scope.retired && scope.identity == model.selected && (scope.watching ? watch == scope : card == scope);
     }
 
-    private void activate(Scope scope) {
-        if (!owns(scope) || !scope.anchorVisible() || scope.loading || writing != null || scope.confirmation != null) return;
+    private boolean launcherVisible(Scope scope, View launcher) {
+        return scope.watching ? watchVisible && launcher == (docked ? dockButton : portraitButton)
+                && launcher.isAttachedToWindow() && launcher.isShown() : scope.anchorVisible();
+    }
+
+    private void activate(Scope scope, View launcher) {
+        if (!owns(scope) || !launcherVisible(scope, launcher) || scope.loading || writing != null || scope.confirmation != null) return;
         var channel = scope.channel;
         if (channel == null) {
             if (scope.uncertain) read(scope, true);
-        } else if (channel.subscribed()) confirm(scope, channel);
-        else change(scope, channel, true);
+        } else if (channel.subscribed()) confirm(scope, channel, launcher);
+        else change(scope, channel, true, launcher);
+        if (scope.watching && scope.confirmation == null) onWatchDismiss.run();
     }
 
     private void read(Scope scope, boolean explicit) {
@@ -155,15 +185,16 @@ final class ChannelSubscriptionActions {
                 });
     }
 
-    private void confirm(Scope scope, VideoAccountClient.ChannelSubscription channel) {
+    private void confirm(Scope scope, VideoAccountClient.ChannelSubscription channel, View launcher) {
         dismissPopup(scope);
         var dialog = new AlertDialog.Builder(activity)
                 .setTitle(activity.getString(R.string.channel_subscription_confirm, channel.name()))
                 .setMessage(R.string.channel_subscription_impact)
                 .setNegativeButton(R.string.channel_subscription_cancel, null)
                 .setPositiveButton(R.string.channel_unsubscribe, (ignored, which) -> {
-                    if (scope.confirmation != null && owns(scope) && scope.anchorVisible() && scope.channel == channel)
-                        change(scope, channel, false);
+                    if (scope.confirmation == ignored && scope.confirmation.isShowing()
+                            && owns(scope) && launcherVisible(scope, launcher) && scope.channel == channel)
+                        change(scope, channel, false, launcher);
                 }).create();
         scope.confirmation = dialog;
         dialog.setOnKeyListener((ignored, key, event) -> {
@@ -174,28 +205,32 @@ final class ChannelSubscriptionActions {
         dialog.setOnDismissListener(ignored -> {
             if (scope.confirmation == dialog) scope.confirmation = null;
             if (!owns(scope)) return;
-            if (!scope.anchor.isInTouchMode() && scope.anchor.isShown()) scope.anchor.requestFocus();
+            if (!launcher.isInTouchMode() && launcherVisible(scope, launcher)) launcher.requestFocus();
+            if (scope.watching) onWatchDismiss.run();
             if (!scope.watching && writing != scope) retire(scope);
         });
         dialog.show();
         var cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
         cancel.setTag("cancelChannelUnsubscribe");
+        cancel.setFocusableInTouchMode(true);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTag("confirmChannelUnsubscribe");
         cancel.requestFocus();
     }
 
-    private void change(Scope scope, VideoAccountClient.ChannelSubscription expected, boolean want) {
-        if (!owns(scope) || !scope.anchorVisible() || writing != null) return;
+    private void change(Scope scope, VideoAccountClient.ChannelSubscription expected, boolean want, View launcher) {
+        if (!owns(scope) || !launcherVisible(scope, launcher) || writing != null) return;
         dismissPopup(scope);
         var write = new VideoAccountClient.SubscriptionWrite();
         scope.write = write;
         writing = scope;
+        if (scope.watching) scope.workingSince = SystemClock.uptimeMillis();
         paint(scope);
         model.runChannelSubscriptionWrite(scope.identity, write,
                 (session, retired) -> client.changeSubscription(session, scope.identity, scope.video.videoId(), expected, want, retired, write), result -> {
                     if (writing == scope) writing = null;
                     if (!owns(scope)) return;
                     scope.write = null;
+                    scope.workingSince = -1;
                     scope.channel = result;
                     scope.uncertain = result == null;
                     if (scope.watching) paint(scope);
@@ -213,18 +248,42 @@ final class ChannelSubscriptionActions {
     }
 
     private void paint(Scope scope) {
+        if (scope.watching) {
+            paintWatch(scope);
+            bylineChanged.run();
+            return;
+        }
         boolean pending = writing == scope;
         var channel = scope.channel;
         int label = pending ? R.string.playback_action_working : scope.loading ? R.string.channel_subscription_loading
                 : channel == null ? scope.uncertain ? R.string.channel_subscription_recheck : R.string.channel_subscription_unavailable
-                : !channel.subscribed() ? R.string.channel_subscribe : scope.watching ? R.string.channel_subscribed : R.string.channel_unsubscribe;
+                : !channel.subscribed() ? R.string.channel_subscribe : R.string.channel_unsubscribe;
         scope.action.setText(label);
         scope.action.setContentDescription(!pending && channel != null ? activity.getString(!channel.subscribed()
-                ? R.string.channel_subscribe_to : scope.watching ? R.string.channel_subscribed_to : R.string.channel_unsubscribe_from, channel.name()) : null);
+                ? R.string.channel_subscribe_to : R.string.channel_unsubscribe_from, channel.name()) : null);
         scope.action.setEnabled(!scope.loading && !pending && (channel != null || scope.uncertain));
-        if (scope.watching) {
-            scope.action.setVisibility(channel != null || scope.uncertain || pending ? View.VISIBLE : View.GONE);
-            bylineChanged.run();
+    }
+
+    private void paintWatch(Scope scope) {
+        var p = theme.current();
+        var channel = scope.channel;
+        boolean pending = writing == scope;
+        boolean subscribed = channel != null && channel.subscribed();
+        int state = pending ? R.string.playback_action_working : scope.loading ? R.string.channel_subscription_loading
+                : channel == null ? R.string.playback_action_unknown
+                : subscribed ? R.string.channel_subscribed : R.string.channel_not_subscribed;
+        CharSequence label = channel == null ? activity.getText(R.string.channel_subscription_recheck)
+                : activity.getString(subscribed ? R.string.channel_unsubscribe_from : R.string.channel_subscribe_to, channel.name());
+        portraitGlyph.setState(p.text, p.accent, p.background, subscribed, scope.workingSince);
+        dockGlyph.setState(Color.WHITE, p.accent, p.background, subscribed, scope.workingSince);
+        for (ImageButton button : new ImageButton[]{portraitButton, dockButton}) {
+            button.setContentDescription(label);
+            button.setTooltipText(label);
+            ViewCompat.setStateDescription(button, activity.getText(state));
+            // Keep keyboard focus during readback. Activation itself rejects every busy action.
+            button.setEnabled(channel != null || scope.uncertain);
+            button.setVisibility(!scope.retired && watchVisible && button == (docked ? dockButton : portraitButton)
+                    && (channel != null || scope.uncertain || pending) ? View.VISIBLE : View.GONE);
         }
     }
 

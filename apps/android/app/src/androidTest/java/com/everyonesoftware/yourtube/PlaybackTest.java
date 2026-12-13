@@ -802,7 +802,7 @@ public final class PlaybackTest {
         }
     }
 
-    private static void tapView(ActivityScenario<MainActivity> scenario, java.util.function.Function<MainActivity, View> find,
+    static void tapView(ActivityScenario<MainActivity> scenario, java.util.function.Function<MainActivity, View> find,
                                 float horizontal, float vertical) {
         Rect bounds = new Rect();
         scenario.onActivity(activity -> assertTrue(find.apply(activity).getGlobalVisibleRect(bounds)));
@@ -874,7 +874,7 @@ public final class PlaybackTest {
         Rect bounds = new Rect();
         assertTrue(overlay.getGlobalVisibleRect(bounds));
         int lastX = -1, lastY = -1;
-        for (String action : new String[]{"like", "save"})
+        for (String action : new String[]{"like", "save", "subscribe"})
             assertFalse(action + " is not available for local playback",
                     control(root, "playerAction:" + action).getGlobalVisibleRect(new Rect()));
         for (String action : new String[]{"download", "speed", "quality", "captions", "share", "fullscreen"}) {

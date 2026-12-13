@@ -876,12 +876,17 @@ public final class SignInFlowTest {
                 scenario.onActivity(a -> assertFalse(a.findViewById(R.id.player).isShown()));
 
                 tap(scenario, "homeVideo:" + home);
-                waitFor(scenario, a -> buttonText(a.findViewById(R.id.watch_subscription), "Subscribed"), "watch subscription state");
+                awaitOnlinePlayback(scenario);
                 var instrumentation = InstrumentationRegistry.getInstrumentation();
                 instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_TAB);
                 scenario.onActivity(a -> {
                     assertTrue(((TextView) a.findViewById(R.id.online_channel)).getText().toString().contains("Verified Studio"));
-                    assertTrue(a.findViewById(R.id.watch_subscription).performClick());
+                    View subscribe = a.findViewById(R.id.root).findViewWithTag("portraitSubscribe");
+                    assertTrue("Subscribe must be an icon in the portrait action row",
+                            subscribe instanceof android.widget.ImageButton && subscribe.isShown());
+                    int oldId = a.getResources().getIdentifier("watch_subscription", "id", a.getPackageName());
+                    assertTrue("Byline must not have the old text action", oldId == 0 || a.findViewById(oldId) == null);
+                    assertTrue(subscribe.performClick());
                 });
                 waitFor(scenario, a -> {
                     View cancel = dialogTag("cancelChannelUnsubscribe");
@@ -923,6 +928,255 @@ public final class SignInFlowTest {
                 assertEquals(historyReads, provider.historyReads.get());
             }
         });
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void playbackSubscribeKeepsOneAccountScopeAcrossFailureRetryRotationAndFullscreen() throws Exception {
+        String video = "ZYXWVUTSRQP", portrait = "portraitSubscribe", dock = "playerAction:subscribe";
+        var member = new java.util.concurrent.atomic.AtomicBoolean();
+        var hideReadback = new java.util.concurrent.atomic.AtomicBoolean();
+        var reads = new AtomicInteger();
+        var writes = new AtomicInteger();
+        var resolutions = new AtomicInteger();
+        var enteredWrite = new CountDownLatch(1);
+        var releaseWrite = new CountDownLatch(1);
+        var enteredReadback = new CountDownLatch(1);
+        var releaseReadback = new CountDownLatch(1);
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            MainActivity.resolverForTest = (id, attempt) -> resolutions.incrementAndGet() == 1 ? null : OnlineMediaTest.fixture(id, attempt);
+            MainActivity.channelActionsForTest = new VideoAccountClient(new OkHttpClient.Builder().addInterceptor(chain -> {
+                var request = chain.request();
+                assertEquals("brand-page", request.header("X-Goog-PageId"));
+                var buffer = new okio.Buffer();
+                request.body().writeTo(buffer);
+                String body;
+                try {
+                    var json = new org.json.JSONObject(buffer.readUtf8());
+                    switch (request.url().encodedPath()) {
+                        case "/youtubei/v1/next" -> {
+                            assertEquals(video, json.getString("videoId"));
+                            reads.incrementAndGet();
+                            if (hideReadback.get() && enteredReadback.getCount() > 0) {
+                                enteredReadback.countDown();
+                                awaitFixtureRelease(releaseReadback);
+                            }
+                            body = hideReadback.get() ? "{}" : VideoAccountClientTest.subscriptionNext(video, member.get());
+                        }
+                        case "/youtubei/v1/subscription/subscribe", "/youtubei/v1/subscription/unsubscribe" -> {
+                            assertEquals(VideoAccountClientTest.CHANNEL, json.getJSONArray("channelIds").getString(0));
+                            member.set(request.url().encodedPath().endsWith("/subscribe"));
+                            if (writes.incrementAndGet() == 1) {
+                                hideReadback.set(true);
+                                enteredWrite.countDown();
+                                awaitFixtureRelease(releaseWrite);
+                            }
+                            body = "{}";
+                        }
+                        default -> throw new AssertionError("Unexpected subscription fixture request");
+                    }
+                } catch (org.json.JSONException invalid) { throw new AssertionError("Invalid fixture payload"); }
+                return new okhttp3.Response.Builder().protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("Fixture")
+                        .request(request).body(okhttp3.ResponseBody.create(body, null)).build();
+            }).build());
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                tap(scenario, "homeVideo:" + video);
+                waitFor(scenario, a -> hasState(watchControl(a, portrait), "Not subscribed"), "outlined subscription on media failure");
+                scenario.onActivity(a -> {
+                    assertEquals(a.findViewById(R.id.portrait_account_actions), watchControl(a, portrait).getParent());
+                    assertFullyVisible(a.findViewById(R.id.retry_online));
+                });
+                assertEquals(1, reads.get());
+                tap(scenario, "retryOnline");
+                awaitOnlinePlayback(scenario);
+                scenario.onActivity(a -> ((androidx.media3.ui.PlayerView) a.findViewById(R.id.player)).getPlayer().pause());
+                waitFor(scenario, a -> hasState(watchControl(a, portrait), "Not subscribed"), "same subscription in the portrait toolbar");
+                assertEquals("A media retry must not repeat an account read", 1, reads.get());
+                scenario.onActivity(a -> {
+                    assertFalse(watchControl(a, "portraitLike").isShown());
+                    assertFalse(watchControl(a, "portraitSave").isShown());
+                    View more = watchControl(a, "portraitAccountMore");
+                    View action = watchControl(a, portrait);
+                    assertEquals(more.getParent(), action.getParent());
+                    assertFullyVisible(more);
+                    assertSubscriptionPixels(a, action, false, false);
+                });
+                PlaybackTest.tapView(scenario, a -> watchControl(a, portrait), .5f, .5f);
+                assertTrue(enteredWrite.await(5, TimeUnit.SECONDS));
+                assertPendingSubscriptionBand(scenario, portrait);
+                scenario.onActivity(a -> {
+                    View action = watchControl(a, portrait);
+                    assertTrue(hasState(action, "Working"));
+                    assertSubscriptionLoop(a, (SubscriptionGlyph) ((ImageView) action).getDrawable());
+                    action.performClick(); // Bypasses View's disabled touch gate; the scope must also reject it.
+                });
+                releaseWrite.countDown();
+                assertTrue(enteredReadback.await(5, TimeUnit.SECONDS));
+                assertPendingSubscriptionBand(scenario, portrait);
+                scenario.onActivity(a -> a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
+                PlaybackTest.awaitOrientation(scenario, android.content.res.Configuration.ORIENTATION_LANDSCAPE);
+                assertPendingSubscriptionBand(scenario, dock);
+                scenario.onActivity(a -> a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+                PlaybackTest.awaitOrientation(scenario, android.content.res.Configuration.ORIENTATION_PORTRAIT);
+                assertEquals(1, writes.get());
+                releaseReadback.countDown();
+                waitFor(scenario, a -> hasState(watchControl(a, portrait), "Not yet confirmed"), "unknown after missing readback");
+                assertEquals(1, writes.get());
+                scenario.onActivity(a -> assertSubscriptionPixels(a, watchControl(a, portrait), false, false));
+                int beforeRecheck = reads.get();
+                hideReadback.set(false);
+                tap(scenario, portrait);
+                waitFor(scenario, a -> hasState(watchControl(a, portrait), "Subscribed"), "read-only recheck confirms subscription");
+                assertEquals(beforeRecheck + 1, reads.get());
+                assertEquals(1, writes.get());
+                scenario.onActivity(a -> {
+                    assertSubscriptionPixels(a, watchControl(a, portrait), false, true);
+                    a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                });
+                PlaybackTest.awaitOrientation(scenario, android.content.res.Configuration.ORIENTATION_LANDSCAPE);
+                waitFor(scenario, a -> hasState(watchControl(a, dock), "Subscribed"), "filled subscription in windowed landscape");
+                scenario.onActivity(a -> {
+                    assertFalse(watchControl(a, portrait).isShown());
+                    assertSubscriptionPixels(a, watchControl(a, dock), true, true);
+                    assertFullyVisible(watchControl(a, "playerAction:like"));
+                    assertFullyVisible(watchControl(a, "playerAction:save"));
+                });
+                PlaybackTest.tapView(scenario, a -> watchControl(a, "playerAction:fullscreen"), .5f, .5f);
+                waitFor(scenario, a -> !watchControl(a, "closePlayer").isShown() && hasState(watchControl(a, dock), "Subscribed"),
+                        "filled subscription in fullscreen");
+                scenario.onActivity(a -> assertSubscriptionPixels(a, watchControl(a, dock), true, true));
+                assertEquals(beforeRecheck + 1, reads.get());
+                PlaybackTest.tapView(scenario, a -> watchControl(a, dock), .5f, .5f);
+                waitFor(scenario, a -> {
+                    View cancel = dialogTag("cancelChannelUnsubscribe");
+                    return cancel != null && cancel.hasFocus() && visible(cancel.getRootView(), "Unsubscribe from Verified Studio?");
+                }, "named Cancel-first fullscreen confirmation");
+                assertEquals(1, writes.get());
+                scenario.onActivity(a -> assertTrue(dialogTag("cancelChannelUnsubscribe").performClick()));
+                waitFor(scenario, a -> dialogTag("cancelChannelUnsubscribe") == null, "fullscreen confirmation canceled");
+                scenario.onActivity(a -> assertSubscriptionPixels(a, watchControl(a, dock), true, true));
+                assertEquals(1, writes.get());
+                assertEquals(beforeRecheck + 1, reads.get());
+                PlaybackTest.tapView(scenario, a -> watchControl(a, dock), .5f, .5f);
+                waitFor(scenario, a -> dialogTag("confirmChannelUnsubscribe") != null, "fullscreen confirmation reopened");
+                scenario.onActivity(a -> assertTrue(dialogTag("confirmChannelUnsubscribe").performClick()));
+                waitFor(scenario, a -> hasState(watchControl(a, dock), "Not subscribed"), "fullscreen unsubscribe readback");
+                scenario.onActivity(a -> assertSubscriptionPixels(a, watchControl(a, dock), true, false));
+                assertEquals(2, writes.get());
+                assertEquals(beforeRecheck + 3, reads.get());
+            } finally {
+                releaseWrite.countDown();
+                releaseReadback.countDown();
+            }
+        });
+    }
+
+    private static void awaitFixtureRelease(CountDownLatch release) throws java.io.IOException {
+        try {
+            if (!release.await(20, TimeUnit.SECONDS)) throw new AssertionError("Subscription fixture was not released");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new java.io.IOException("Fixture canceled", interrupted);
+        }
+    }
+
+    private static View watchControl(MainActivity a, String tag) {
+        return a.findViewById(R.id.root).findViewWithTag(tag);
+    }
+
+    private static void assertFullyVisible(View view) {
+        var rect = new android.graphics.Rect();
+        assertTrue(view.getGlobalVisibleRect(rect));
+        assertEquals(view.getWidth(), rect.width());
+        assertEquals(view.getHeight(), rect.height());
+        assertTrue(rect.width() >= PhoneTheme.dp(view, 48) && rect.height() >= PhoneTheme.dp(view, 48));
+    }
+
+    private static void assertSubscriptionPixels(MainActivity a, View view, boolean docked, boolean subscribed) {
+        assertFullyVisible(view);
+        var glyph = ((ImageView) view).getDrawable();
+        var bounds = new android.graphics.Rect(glyph.getBounds());
+        var bitmap = Bitmap.createBitmap(180, 180, Bitmap.Config.ARGB_8888);
+        try {
+            glyph.setBounds(0, 0, 180, 180);
+            glyph.draw(new android.graphics.Canvas(bitmap));
+            var palette = subscriptionTestPalette(a);
+            int outline = docked ? android.graphics.Color.WHITE : palette.text;
+            assertEquals("Stack outline", subscribed ? palette.accent : outline, bitmap.getPixel(90, 15));
+            assertEquals("Front tile interior", subscribed ? palette.accent : 0, bitmap.getPixel(40, 110));
+            assertEquals("Triangle outline", subscribed ? palette.background : outline, bitmap.getPixel(75, 115));
+            assertEquals("Triangle has no fill", subscribed ? palette.accent : 0, bitmap.getPixel(90, 115));
+        } finally {
+            glyph.setBounds(bounds);
+            bitmap.recycle();
+        }
+    }
+
+    private static void assertPendingSubscriptionBand(ActivityScenario<MainActivity> scenario, String tag) {
+        long deadline = SystemClock.uptimeMillis() + 1600; // Sample at least one complete loop, even if the stripe is currently clipped out.
+        do {
+            boolean[] found = {false};
+            scenario.onActivity(a -> {
+                View view = watchControl(a, tag);
+                assertTrue(hasState(view, "Working"));
+                found[0] = hasPendingSubscriptionBand(a, view);
+            });
+            if (found[0]) return;
+            SystemClock.sleep(50);
+        } while (SystemClock.uptimeMillis() < deadline);
+        fail("Explicit pending subscription must draw the accent band inside the tile");
+    }
+
+    private static PhoneTheme.Palette subscriptionTestPalette(MainActivity a) {
+        String theme = a.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE).getString("theme", null);
+        return PhoneTheme.Palette.EMBER_YAM.key.equals(theme) ? PhoneTheme.Palette.EMBER_YAM : PhoneTheme.Palette.ROOT_CELLAR;
+    }
+
+    private static void assertSubscriptionLoop(MainActivity a, SubscriptionGlyph glyph) {
+        var bounds = new android.graphics.Rect(glyph.getBounds());
+        var initial = Bitmap.createBitmap(180, 180, Bitmap.Config.ARGB_8888);
+        var next = Bitmap.createBitmap(180, 180, Bitmap.Config.ARGB_8888);
+        try {
+            glyph.setBounds(0, 0, 180, 180);
+            glyph.drawFrame(new android.graphics.Canvas(initial), 0, true);
+            glyph.drawFrame(new android.graphics.Canvas(next), 100, true);
+            int accent = subscriptionTestPalette(a).accent;
+            int start = 0, shifted = 0;
+            for (int y = 70; y < 160; y++) {
+                if (initial.getPixel(40, y) == accent) start = y;
+                if (next.getPixel(40, y) == accent) shifted = y;
+            }
+            assertTrue("A fixed-width band moves up", shifted > 0 && shifted < start);
+            next.eraseColor(0);
+            glyph.drawFrame(new android.graphics.Canvas(next), 800, true);
+            assertTrue("The pending frame repeats at 800 ms", initial.sameAs(next));
+            next.eraseColor(0);
+            glyph.drawFrame(new android.graphics.Canvas(next), 400, false);
+            assertTrue("Reduced motion keeps a visible static band", initial.sameAs(next));
+        } finally {
+            glyph.setBounds(bounds);
+            initial.recycle();
+            next.recycle();
+        }
+    }
+
+    private static boolean hasPendingSubscriptionBand(MainActivity a, View view) {
+        var glyph = ((ImageView) view).getDrawable();
+        var bounds = new android.graphics.Rect(glyph.getBounds());
+        var bitmap = Bitmap.createBitmap(180, 180, Bitmap.Config.ARGB_8888);
+        try {
+            glyph.setBounds(0, 0, 180, 180);
+            glyph.draw(new android.graphics.Canvas(bitmap));
+            int accent = subscriptionTestPalette(a).accent;
+            boolean band = false;
+            for (int y = 72; y < 160; y++) band |= bitmap.getPixel(40, y) == accent;
+            for (int y = 0; y < 180; y++) assertEquals("Band cannot leak outside the tile", 0, bitmap.getPixel(1, y));
+            assertNotEquals("Play triangle stays outlined on top of the pending band", accent, bitmap.getPixel(75, 115));
+            return band;
+        } finally {
+            glyph.setBounds(bounds);
+            bitmap.recycle();
+        }
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)

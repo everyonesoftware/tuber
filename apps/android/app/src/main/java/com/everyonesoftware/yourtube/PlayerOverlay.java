@@ -40,6 +40,7 @@ public final class PlayerOverlay extends FrameLayout {
     enum Action {
         LIKE("like", R.string.player_like, R.drawable.player_like),
         SAVE("save", R.string.player_save, R.drawable.player_save),
+        SUBSCRIBE("subscribe", R.string.channel_subscribe, 0),
         DOWNLOAD("download", R.string.player_download, R.drawable.player_download),
         SPEED("speed", R.string.player_speed, R.drawable.player_speed),
         QUALITY("quality", R.string.player_quality, R.drawable.player_quality),
@@ -169,6 +170,7 @@ public final class PlayerOverlay extends FrameLayout {
                 "playerAction:" + action.key, false);
         likeGlyph = RollingAccountGlyph.attach(actionButtons[Action.LIKE.ordinal()], false);
         saveGlyph = RollingAccountGlyph.attach(actionButtons[Action.SAVE.ordinal()], true);
+        subscriptionButton().setVisibility(GONE);
         setAccountActionsVisible(false);
         fullscreen = actionButtons[Action.FULLSCREEN.ordinal()];
         addView(dock, new LayoutParams(-1, -2, Gravity.BOTTOM));
@@ -265,6 +267,8 @@ public final class PlayerOverlay extends FrameLayout {
         actionButtons[Action.LIKE.ordinal()].setVisibility(visibility);
         actionButtons[Action.SAVE.ordinal()].setVisibility(visibility);
     }
+
+    ImageButton subscriptionButton() { return actionButtons[Action.SUBSCRIBE.ordinal()]; }
 
     void bindPortraitAccountActions(View actions, FrameLayout fallback) {
         portraitAccountActions = actions;
@@ -764,12 +768,17 @@ public final class PlayerOverlay extends FrameLayout {
 
     private enum DockLayout { INLINE, WRAPPED, SCROLLING }
     private int columns;
+    private int dockActionCount;
     private DockLayout dockLayout;
 
     private void fitDock(int width, int height) {
-        int next = width >= ACTIONS.length * target ? ACTIONS.length : 4;
-        boolean inline = width >= ACTIONS.length * target + dp(175);
-        int wrappedRows = next == ACTIONS.length ? 2 : 3;
+        ImageButton subscribe = subscriptionButton();
+        boolean showSubscribe = subscribe.getVisibility() != GONE;
+        // Retain the existing dock breakpoints without Subscribe, including the compact caption band.
+        int count = ACTIONS.length - (showSubscribe ? 0 : 1);
+        int next = width >= count * target ? count : showSubscribe ? Math.max(4, width / target) : 4;
+        boolean inline = width >= count * target + dp(175);
+        int wrappedRows = count <= next ? 2 : 3;
         // Keep a separate band above the dock for corner controls and up to three lines of captions.
         int captionBand = 0;
         if (reservesCaptionSpace()) {
@@ -781,19 +790,23 @@ public final class PlayerOverlay extends FrameLayout {
             }
         }
         int overhead = Math.max(target, captionBand);
-        boolean scrolling = width < 4 * target || !inline && height < dp(24) + wrappedRows * target + overhead;
+        boolean scrolling = width < 4 * target || count > 2 * next
+                || !inline && height < dp(24) + wrappedRows * target + overhead;
         DockLayout layout = inline ? DockLayout.INLINE : scrolling ? DockLayout.SCROLLING : DockLayout.WRAPPED;
-        if (scrolling) next = ACTIONS.length;
-        if (columns == next && dockLayout == layout) return;
+        if (scrolling) next = count;
+        if (columns == next && dockLayout == layout && dockActionCount == count) return;
         View focused = dock.findFocus();
         columns = next;
+        dockActionCount = count;
         dockLayout = layout;
         first.removeAllViews();
         second.removeAllViews();
-        for (int i = 0; i < ACTIONS.length; i++) {
-            (i < columns ? first : second).addView(actionButtons[i], new LinearLayout.LayoutParams(target, target));
+        int slot = 0;
+        for (ImageButton button : actionButtons) {
+            (slot < columns ? first : second).addView(button, new LinearLayout.LayoutParams(target, target));
+            if (button != subscribe || showSubscribe) slot++;
         }
-        second.setVisibility(columns == ACTIONS.length ? GONE : VISIBLE);
+        second.setVisibility(columns == count ? GONE : VISIBLE);
         if (layout == DockLayout.SCROLLING) {
             place(overflowRow, primary, dp(175), target, 0);
             place(overflowRow, buttons, -2, target, 0);
@@ -808,7 +821,13 @@ public final class PlayerOverlay extends FrameLayout {
     }
 
     private void fitPortraitTransport(int width) {
-        int actionWidth = ((playable ? WINDOWED_ACTIONS.length : 0) + (hasInlineAccountActions() ? 1 : 0)) * target;
+        int actionCount = playable ? WINDOWED_ACTIONS.length : 0;
+        if (hasInlineAccountActions() && portraitAccountActions instanceof ViewGroup accounts) {
+            for (int i = 0; i < accounts.getChildCount(); i++) {
+                if (accounts.getChildAt(i).getVisibility() != GONE) actionCount++;
+            }
+        }
+        int actionWidth = actionCount * target;
         int padding = Math.min(dp(12), Math.max(0, (width - actionWidth) / 2));
         boolean split = width < actionWidth + 2 * padding + dp(96);
         if (portraitTransport.getPaddingLeft() != padding) portraitTransport.setPadding(padding, 0, padding, 0);
