@@ -2,6 +2,8 @@
 
 The native **Living Room** development build is a separate Android TV package (`com.everyonesoftware.tuber.tv`). It uses the Root Cellar artwork, a persistent side rail, a prominent D-pad focus outline, and real Back navigation. Home shows empty states for recommendations and subscriptions. Their actions lead to the corresponding destination. Back returns to Home and restores the control that opened the destination.
 
+From **Home** in the side rail, press **Up** to focus your account, then **Right** to focus **Settings**. If signed out, **Up** goes directly to **Settings**. Press **Down** from the Settings button to focus the first action on the current page.
+
 Search, Subscriptions, History, and Settings are native screens. The account slice does not look up videos, show live feeds, or play video. It ships no illustrative mockup data.
 
 ## YouTube accounts

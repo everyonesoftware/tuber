@@ -270,6 +270,10 @@ public final class LivingRoomActivity extends Activity {
             second.setNextFocusDownId(second.getId());
         }
         View settings = rail[Destination.SETTINGS.ordinal()];
+        View headerEntry = currentAccount == null ? settings : accountAvatar;
+        rail[Destination.HOME.ordinal()].setNextFocusUpId(headerEntry.getId());
+        View contentEntry = accountSettings == null ? first : accountSettings;
+        settings.setNextFocusDownId(contentEntry.getId());
         if (currentAccount != null) {
             settings.setNextFocusLeftId(accountAvatar.getId());
             first.setNextFocusUpId(accountAvatar.getId());

@@ -286,6 +286,30 @@ public final class TvAccountsTest {
         }
     }
 
+    @Test public void remoteMovesFromHomeThroughAccountAndSettingsToContent() throws Exception {
+        var test = InstrumentationRegistry.getInstrumentation();
+        var context = test.getTargetContext();
+        var accounts = new TvAccounts(new File(context.getNoBackupFilesDir(), "tv-accounts"),
+                context.getPackageName() + ".youtube-sign-in.v1", new Fixture());
+        assertTrue("Use a clean TV test installation", accounts.load().accounts().isEmpty());
+        var account = accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0).active();
+        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+            String avatar = "Switch accounts. Current YouTube profile: Fixture Brand";
+            awaitNode(avatar, false);
+            awaitNode("Open Search", true);
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
+            awaitNode("Home", true);
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            awaitNode(avatar, true);
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+            awaitNode("Settings", true);
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            awaitNode("Open Search", true);
+        } finally {
+            accounts.signOut(account.id());
+        }
+    }
+
     @Test public void headerAvatarSwitchesWithTheRemoteAndReceivesFocusBack() throws Exception {
         var test = InstrumentationRegistry.getInstrumentation();
         var context = test.getTargetContext();

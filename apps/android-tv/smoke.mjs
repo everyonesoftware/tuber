@@ -53,6 +53,9 @@ try {
   key('BACK'); await screen('Connect YouTube','Appearance');
   key('DPAD_DOWN'); await screen('Back to Home');
   key('BACK'); await screen('Settings','Recommended');
+  key('DPAD_DOWN'); await screen('Open Search');
+  key('DPAD_LEFT'); await screen('Home');
+  key('DPAD_UP'); await screen('Settings');
   key('DPAD_RIGHT'); await screen('Open Search');
   key('DPAD_CENTER'); await screen('Back to Home','Search YouTube');
   key('DPAD_CENTER'); await screen('Open Search','Recommended');
