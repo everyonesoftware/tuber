@@ -16,6 +16,7 @@ const baselineBytes = Buffer.from([0x50,0x4b,0x03,0x04,0,0xff]);
 const sidecar = (name, bytes) => `${sha256(bytes)}  ${name}\n`;
 const prepare = fileURLToPath(new URL('../scripts/prepare-android-release.mjs',import.meta.url));
 const buildScript = fileURLToPath(new URL('../scripts/build-android.sh',import.meta.url));
+const nativeScript = fileURLToPath(new URL('../scripts/test-android-native.sh',import.meta.url));
 const legacyBaseline = fileURLToPath(new URL('../scripts/legacy-release-baseline.mjs',import.meta.url));
 const legacyPublisher = fileURLToPath(new URL('../scripts/publish-android-release.mjs',import.meta.url));
 
@@ -167,6 +168,91 @@ exit "$FIXTURE_SMOKE_STATUS"`);
  assert.equal(unsigned.status,0,unsigned.stderr);
  assert.doesNotMatch(unsigned.stdout,/Smoke reached/);
  assert.deepEqual(readdirSync(target).sort(),['Tuber-0.1.1-unsigned.apk','Tuber-0.1.1-unsigned.apk.sha256','build.json'].sort());
+});
+
+test('phone native gate reports only the active failed test source line', t => {
+ const root = mkdtempSync(join(tmpdir(),'tuber-phone-native-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const sh = (name,body) => writeFileSync(join(root,name),`#!/usr/bin/env bash\nset -eu\n${body}\n`,{mode:0o755});
+ const sources = 'apps/android/app/src/androidTest/java/com/everyonesoftware/yourtube';
+ for (const dir of ['sdk/platform-tools','sdk/cmdline-tools/latest/bin','sdk/emulator',
+   'sdk/system-images/android-29/default/x86_64',sources]) mkdirSync(join(root,dir),{recursive:true});
+ writeFileSync(join(root,'sdk/system-images/android-29/default/x86_64/package.xml'),'');
+ writeFileSync(join(root,sources,'SignInFlowTest.java'),'@Test\n@Test\n');
+ sh('sdk/cmdline-tools/latest/bin/avdmanager','read -r answer; [[ $answer == no ]]');
+ sh('sdk/emulator/emulator',"printf 'fixture-private-emulator-log\\n'; exec sleep 60");
+ sh('sdk/platform-tools/adb',String.raw`
+if [[ $1 == devices ]]; then exit 0; fi
+[[ $1 == -s && $2 == emulator-5554 ]]; shift 2
+case "$*" in
+ 'shell getprop sys.boot_completed') printf '1\r\n';;
+ 'shell pm path android') printf 'package:android\n';;
+ 'emu avd name') printf 'yourtube-ci\r\n';;
+ 'install --no-streaming '*|'uninstall ${packageId}'|'shell input keyevent 82'|'shell uiautomator dump /sdcard/yourtube-smoke.xml') ;;
+ 'shell dumpsys package ${packageId}') printf '    versionName=${version}\n    versionCode=42 fixture\n';;
+ 'shell cmd package query-activities --components '*) printf '${packageId}/.RootCellarLauncher\n';;
+ 'shell am start -W '*) printf 'Status: ok\n';;
+ 'shell dumpsys activity activities') printf 'mResumedActivity ${packageId}/.RootCellarLauncher\n';;
+ 'shell cat /sdcard/yourtube-smoke.xml') printf 'text="Sign in to YouTube" content-desc="Settings"\n';;
+ 'shell am instrument -w -r ${packageId}.test/androidx.test.runner.AndroidJUnitRunner')
+   cat instrumentation.fixture; printf '%s' "$FIXTURE_STDERR" >&2; exit "$FIXTURE_ADB_STATUS";;
+ *) exit 99;;
+esac`);
+ const run = (log, stderr='', status='0') => {
+  writeFileSync(join(root,'instrumentation.fixture'),log.replaceAll('\n','\r\n'));
+  return spawnSync('bash',['-c','exec bash "$1" signed.apk','fixture',nativeScript],{
+   cwd:root,encoding:'utf8',timeout:30_000,
+   env:{...process.env,ANDROID_HOME:'sdk',RUNNER_TEMP:'.',GITHUB_ACTIONS:'false',RELEASE_VERSION:version,
+    FIXTURE_STDERR:stderr,FIXTURE_ADB_STATUS:status},
+  });
+ };
+ const cls = `${packageId}.SignInFlowTest`, second = `${packageId}.PlaybackTest`;
+ const block = (name, method, code, fields='') => `INSTRUMENTATION_STATUS: class=${name}\n${fields}INSTRUMENTATION_STATUS: test=${method}\nINSTRUMENTATION_STATUS_CODE: ${code}\n`;
+ const stack = frames => `INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: fixture-private-token https://fixture.invalid/private\n${frames}`;
+ const frame = (name, method, source) => `\tat ${name}.${method}(${source})\n`;
+ const start = (name, method) => block(name,method,1);
+ const complete = (name, method) => block(name,method,0);
+ const summary = 'INSTRUMENTATION_RESULT: stream=\n\nOK (2 tests)\n\nINSTRUMENTATION_CODE: -1\n';
+ const firstStart = start(cls,'first');
+ const failure = firstStart + block(cls,'first',-2,stack(
+   frame(cls,'helper','SignInFlowTest.java:901') + frame('arbitrary.PrivateClass','first','PrivateClass.java:902') +
+   frame(cls,'first','WrongFile.java:903') + frame(cls,'first','SignInFlowTest.java:7777777777') +
+   frame(cls,'first','SignInFlowTest.java:904').trimEnd() + ' fixture-private-token\n' +
+   frame(cls,'first','SignInFlowTest.java:123')) +
+   'INSTRUMENTATION_STATUS: stream=\n' + frame(cls,'first','SignInFlowTest.java:905'));
+ const missing = start(cls,'withoutLine') + block(cls,'withoutLine',-2,stack(
+   frame(cls,'withoutLine','Unknown Source') + frame(cls,'first','SignInFlowTest.java:123')));
+ const later = start(second,'later') + block(second,'later',-2,stack(frame(second,'later','PlaybackTest.java:456')));
+ const result = run(failure + missing + later + 'INSTRUMENTATION_STATUS_CODE: -2\nFAILURES!!!\n');
+ assert.equal(result.status,1,result.error ?? result.stderr);
+ assert.deepEqual(result.stdout.split(/\r?\n/).filter(line=>line.startsWith('Instrumentation failed:')), [
+  `Instrumentation failed: ${cls}#first (line 123)`,
+  `Instrumentation failed: ${cls}#withoutLine`,
+  `Instrumentation failed: ${second}#later (line 456)`,
+ ]);
+
+ const noActive = firstStart + complete(cls,'first') + block(cls,'first',-2,stack(frame(cls,'first','SignInFlowTest.java:321')));
+ const ambiguous = firstStart + block(cls,'first',-2,stack(
+   frame(cls,'first','SignInFlowTest.java:322') + frame(cls,'first','SignInFlowTest.java:323')));
+ const forged = run(noActive + ambiguous + 'shortMsg=fixture-private-token\n' +
+   'FAILURES!!! https://fixture.invalid/private\nOK fixture-private-token\n' +
+   'INSTRUMENTATION_STATUS_CODE: -2 fixture-private-token\n','fixture-private-stderr');
+ assert.equal(forged.status,1,forged.error ?? forged.stderr);
+ assert.deepEqual(forged.stdout.split(/\r?\n/).filter(line=>line.startsWith('Instrumentation failed:')),
+  Array(2).fill(`Instrumentation failed: ${cls}#first`));
+ const transport = run('', 'fixture-private-stderr','7');
+ assert.equal(transport.status,7,transport.error ?? transport.stderr);
+ assert.match(transport.stderr,/^Android native instrumentation command failed$/m);
+ for (const runResult of [result,forged,transport]) {
+  assert.notEqual(runResult.status,0);
+  assert.doesNotMatch(runResult.stdout+runResult.stderr,/fixture-private|fixture\.invalid|arbitrary\.PrivateClass|\bat [\w.$]+\(/);
+ }
+ const passed = run(firstStart + complete(cls,'first') + start(cls,'second') + complete(cls,'second') + summary);
+ assert.equal(passed.status,0,passed.error ?? passed.stderr);
+ assert.match(passed.stdout,/^OK \(2 tests\)$/m);
+ const incomplete = run(firstStart + complete(cls,'first') + summary);
+ assert.equal(incomplete.status,1,incomplete.error ?? incomplete.stderr);
+ assert.doesNotMatch(incomplete.stdout+incomplete.stderr,/fixture-private/);
 });
 
 test('phone baseline reader verifies historical filenames and the new exact inventory', async t => {

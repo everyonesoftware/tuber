@@ -73,15 +73,58 @@ printf 'Exact signed APK installed and reached Welcome\n'
 timeout 45 "${adb[@]}" uninstall "$p"
 timeout 90 "${adb[@]}" install --no-streaming apps/android/app/build/outputs/apk/debug/app-debug.apk
 timeout 90 "${adb[@]}" install --no-streaming apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-timeout 600 "${adb[@]}" shell am instrument -w -r "$p.test/androidx.test.runner.AndroidJUnitRunner" > "$work/instrumentation.log"
+# From this point, emit only sanitized instrumentation diagnostics.
+trap - ERR
+status=0
+timeout 600 "${adb[@]}" shell am instrument -w -r "$p.test/androidx.test.runner.AndroidJUnitRunner" > "$work/instrumentation.log" 2>/dev/null || status=$?
+if (( status != 0 )); then
+    printf 'Android native instrumentation command failed\n' >&2
+    exit "$status"
+fi
 tr -d '\r' < "$work/instrumentation.log" > "$work/results.log"
 expected=$(grep -hc '@Test' apps/android/app/src/androidTest/java/com/everyonesoftware/yourtube/*Test.java | awk '{sum += $1} END {print sum}')
-grep -E '^OK |^FAILURES|^shortMsg=|^INSTRUMENTATION_STATUS_CODE: -' "$work/results.log" || true
+# Keep the gate predicates below, but never echo an unvalidated runner line.
+awk -v ok="OK ($expected tests)" '
+    $0 == ok || /^INSTRUMENTATION_STATUS_CODE: -[1-9][0-9]?$/ {print; next}
+    /^FAILURES/ {print "FAILURES!!!"}
+    /^shortMsg=/ {print "Instrumentation runner reported an error"}
+' "$work/results.log"
 if grep -Eq '^FAILURES|^shortMsg=|^INSTRUMENTATION_STATUS_CODE: -' "$work/results.log"; then
-    # Emit test identities only, not fixture data, assertion values, or raw diagnostics.
-    awk '/^INSTRUMENTATION_STATUS: class=/ {c=$0; sub(/^[^=]*=/,"",c)}
-         /^INSTRUMENTATION_STATUS: test=/ {t=$0; sub(/^[^=]*=/,"",t)}
-         /^INSTRUMENTATION_STATUS_CODE: -/ && c ~ /^[A-Za-z0-9_.$]+$/ && t ~ /^[A-Za-z0-9_]+$/ {print "Instrumentation failed: " c "#" t}' "$work/results.log"
+    # Only accept a unique, bare Java frame in the stack field of the matching
+    # completion bundle. Do not print the stack, exception, file, or helper name.
+    awk -v pkg="$p." '
+        /^INSTRUMENTATION_/ {in_stack=0}
+        /^INSTRUMENTATION_STATUS: class=/ {c=substr($0, index($0,"=")+1); classes++}
+        /^INSTRUMENTATION_STATUS: test=/ {t=substr($0, index($0,"=")+1); methods++}
+        /^INSTRUMENTATION_STATUS: stack=/ {in_stack=1; stacks++; next}
+        in_stack && prefix != "" && index($0, prefix) == 1 {
+            suffix=substr($0, length(prefix)+1)
+            if (length(suffix) <= 6 && suffix ~ /^[1-9][0-9]*[)]$/) {
+                line=substr(suffix, 1, length(suffix)-1)
+                matches++
+            }
+        }
+        /^INSTRUMENTATION_STATUS_CODE: |^INSTRUMENTATION_RESULT: |^INSTRUMENTATION_CODE: / {
+            valid=(classes == 1 && methods == 1 && c ~ /^[A-Za-z0-9_.$]+$/ && t ~ /^[A-Za-z0-9_]+$/)
+            if ($0 ~ /^INSTRUMENTATION_STATUS_CODE: -/ && valid) {
+                label="Instrumentation failed: " c "#" t
+                if ($0 ~ /^INSTRUMENTATION_STATUS_CODE: -[12]$/ &&
+                    c == active_class && t == active_test && stacks == 1 && matches == 1)
+                    label=label " (line " line ")"
+                print label
+            }
+            active_class=active_test=prefix=""
+            if ($0 == "INSTRUMENTATION_STATUS_CODE: 1" && valid && index(c,pkg) == 1) {
+                simple=substr(c, length(pkg)+1)
+                if (simple ~ /^[A-Za-z_][A-Za-z0-9_]*Test$/) {
+                    active_class=c; active_test=t
+                    prefix="\tat " c "." t "(" simple ".java:"
+                }
+            }
+            c=t=line=""
+            classes=methods=stacks=matches=0
+        }
+    ' "$work/results.log"
     exit 1
 fi
 grep -Fxq "OK ($expected tests)" "$work/results.log"
