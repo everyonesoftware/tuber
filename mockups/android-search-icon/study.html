@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Tuber for Android — Search icon</title>
+<style>
+:root{font:15px/1.45 'Segoe UI',system-ui,sans-serif;color:#f2f1e4;background:#151a14;--base:#22291f;--surface:#2b3528;--text:#f2f1e4;--muted:#c5cbba;--accent:#c8df9f;--line:#465342;--selected:#3b4c33}*{box-sizing:border-box}[hidden]{display:none!important}body,h1,h2,p{margin:0}button,input{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0}button:disabled{cursor:default}button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+main{width:min(100%,884px);margin:auto;padding:24px 18px 30px}.eyebrow{color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}h1{font-size:clamp(29px,5vw,43px);letter-spacing:-.045em;line-height:1.12;margin:5px 0 7px}.intro{color:var(--muted)}.previews{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:18px}.caption{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 7px;font-size:13px}.caption b{font-size:14px}.caption span,footer{color:var(--muted)}footer{margin-top:12px;font-size:12px}
+.phone{font:14px/1.35 Roboto,'Segoe UI',sans-serif;isolation:isolate;background:var(--base);border:1px solid #54624f;border-radius:28px;overflow:hidden;height:clamp(520px,calc(100svh - 190px),750px);display:flex;flex-direction:column;box-shadow:0 14px 36px #0004}.system{display:flex;justify-content:space-between;align-items:center;padding:0 21px;height:29px;flex:none;font-size:12px;font-weight:600}.system svg{width:44px;height:13px}.appbar{display:flex;align-items:center;padding:3px 15px 0;min-height:56px;flex:none;gap:2px}.mark{width:36px;height:36px;object-fit:contain}.brand{flex:1;font-size:26px;font-weight:550;letter-spacing:-.035em;padding-left:6px}.action{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:12px;color:var(--accent)}.action:hover:not(:disabled),.action[aria-expanded=true]{background:var(--selected)}.gear{background:var(--surface);color:var(--text)}
+.searchslot{display:grid;grid-template-rows:0fr;transition:grid-template-rows .18s ease-out;flex:none}.searchslot.open{grid-template-rows:1fr}.searchclip{overflow:hidden;min-height:0}.searchbox{display:flex;align-items:center;margin:5px 16px 5px;border:1px solid var(--line);background:var(--surface);border-radius:12px}.searchbox:focus-within{border-color:var(--accent)}.searchbox input{width:0;flex:1;min-height:48px;padding:0 0 0 12px;border:0;outline:none;background:none;font-size:15px}.searchbox input::placeholder{color:var(--muted);opacity:1}.searchbox .action{height:48px}.searchbox .action:disabled{opacity:.36}.searchbox .action svg{width:21px;height:21px}
+.viewport{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}.feed,.results{padding:8px 18px 12px}.shelf{margin:0 0 17px}.shelf h2,.page-title{font-size:20px;font-weight:620;line-height:1.2;margin:0 0 9px;overflow-wrap:anywhere}.rail{display:flex;overflow:auto;gap:12px;scrollbar-width:none}.card{min-width:0;text-align:left;border-radius:9px;color:var(--text)}.card:hover{background:#ffffff09}.rail .card{flex:0 0 min(228px,74%);align-self:start}.thumb{display:block;position:relative;overflow:hidden;aspect-ratio:16/9;background:#151a14;border-radius:8px}.thumb img{width:100%;height:100%;object-fit:cover;display:block}.duration{position:absolute;bottom:4px;right:4px;background:#10130fea;color:white;border-radius:4px;padding:2px 4px;font-size:11px;line-height:1.2}.thumb .progress{position:absolute;bottom:0;left:0;height:3px;background:var(--accent);width:var(--progress)}.details{display:block;min-width:0}.card strong,.meta{display:block;overflow-wrap:anywhere}.rail .details{margin-top:6px}.meta{font-size:12px;color:var(--muted);margin-top:4px}.list{display:grid;gap:10px}.row{display:grid;width:100%;grid-template-columns:minmax(0,38%) minmax(0,1fr);align-items:start;gap:10px}.row strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.results .list{margin-top:12px}.empty{color:var(--muted);padding:3px 0 12px}.subscriptions .card{display:block;width:100%;margin:0 0 12px}.subscriptions .details{padding-top:5px}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--surface);padding:3px 8px;border-top:1px solid var(--line);flex:none}.tab{min-height:48px;display:grid;align-content:center;justify-items:center;gap:2px;border-radius:9px;color:var(--muted);font-size:11px}.tab:hover{background:#ffffff09}.tab .glyph{display:grid;place-items:center;width:50px;height:27px;border-radius:15px}.tab[aria-current=page]{color:var(--text)}.tab[aria-current=page] .glyph{background:var(--selected);color:var(--accent)}.tab svg{width:20px;height:20px}.gesture{background:var(--surface);height:17px;display:grid;place-items:center;flex:none}.gesture i{width:104px;height:4px;background:#dce1d3;border-radius:4px}
+dialog{width:min(370px,calc(100% - 26px));padding:14px;background:var(--base);color:var(--text);border:1px solid var(--line);border-radius:18px}dialog::backdrop{background:#10150ec9}dialog header{display:flex;justify-content:space-between;align-items:center}dialog h2{font-size:19px;line-height:1.25;margin-top:10px}
+@media(max-width:680px){main{max-width:448px;padding:18px 12px 22px}.previews{grid-template-columns:minmax(0,1fr);gap:18px;margin-top:14px}.phone{height:clamp(515px,77svh,660px)}}@media(prefers-reduced-motion:reduce){.searchslot{transition:none}}
+</style>
+<main>
+  <p class="eyebrow">Tuber · Android mockup</p>
+  <h1>Search when you need it</h1>
+  <p class="intro">Tap the magnifier beside Settings. The field opens below the title bar and takes focus. Tap × to close it and return to browsing.</p>
+  <div class="previews">
+    <section aria-label="Home preview"><p class="caption"><b>Home</b><span>Submit to search YouTube</span></p><div class="phone" data-start="Home"></div></section>
+    <section aria-label="History preview"><p class="caption"><b>History</b><span>Filter loaded videos as you type</span></p><div class="phone" data-start="History"></div></section>
+  </div>
+  <footer>Try “Final Fantasy” in either preview. Sample videos only · No YouTube requests</footer>
+</main>
+<template id="phone-layout">
+  <div class="system" aria-hidden="true">9:41 <svg viewBox="0 0 48 14"><path d="M2 11l8-8v8z" fill="currentColor"/><path d="M14 5q5-4 10 0m-8 2q3-2 6 0m-4 2h2"/><rect x="29" y="3" width="15" height="8" rx="2"/><path d="M46 5v4m-14-3h9v2h-9z"/></svg></div>
+  <header class="appbar"><img class="mark" alt=""><span class="brand">Tuber</span><button class="action toggle" type="button" aria-expanded="false"></button><button type="button" class="action gear" aria-label="Settings (not included in preview)" data-icon="gear" disabled></button></header>
+  <div class="searchslot" inert aria-hidden="true"><div class="searchclip"><form class="searchbox" role="search" autocomplete="off">
+    <input type="text" inputmode="search" enterkeyhint="search" maxlength="120" spellcheck="false">
+    <button type="button" class="action clear" aria-label="Clear query" data-icon="clear" hidden></button>
+    <button type="submit" class="action submit" aria-label="Submit search" data-icon="arrow" disabled></button>
+  </form></div></div>
+  <div class="viewport"><div class="feed home"></div><div class="feed history" hidden></div><div class="feed subscriptions" hidden></div><div class="results" hidden></div></div>
+  <nav class="tabs" aria-label="Tuber destinations">
+    <button class="tab" data-page="Home"><span class="glyph" data-icon="home"></span>Home</button>
+    <button class="tab" data-page="Subscriptions"><span class="glyph" data-icon="subs"></span>Subscriptions</button>
+    <button class="tab" data-page="History"><span class="glyph" data-icon="history"></span>History</button>
+  </nav>
+  <div class="gesture" aria-hidden="true"><i></i></div>
+</template>
+<dialog aria-labelledby="video-title"><header><b>Now playing</b><button class="action" data-icon="close" aria-label="Close video" autofocus></button></header><div id="video-art"></div><h2 id="video-title"></h2><p class="meta" id="video-meta"></p><p class="meta">Playback isn’t part of this preview.</p></dialog>
+<script>
+const fixture = /* FIXTURE */ null;
+const paths = {search:'M20 20l-4.5-4.5 M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0',arrow:'M4 12h15m-7-7 7 7-7 7',close:'m6 6 12 12M18 6 6 18',clear:'m8 8 8 8m0-8-8 8',home:'M3 10 12 3 21 10V21h-6v-6H9v6H3z',subs:'M6 6h12M9 3h6M3 9h18v12H3z M10 12l5 3-5 3z',history:'M3 12a9 9 0 1 1 5 8M3 5v7h7m2-5v5l3 2',gear:'m10 2-.5 2.4-2 .9-2.3-.9-2 3.5 1.8 1.6-.2 2.2L3 13.3l2 3.5 2.3-.8 2 1 .5 2.5h4l.5-2.5 2-1 2.3.8 2-3.5-1.8-1.6.1-2.2 1.7-1.6-2-3.5-2.3.9-2-.9-.5-2.4z M15 11a3 3 0 1 1-6 0 3 3 0 0 1 6 0'};
+const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+const make = (tag, cls, text = '') => Object.assign(document.createElement(tag), {className:cls,textContent:text});
+const dialog = document.querySelector('dialog');
+let playerTrigger;
+function thumb(v, progress) {
+  const art = make('span','thumb'), img = new Image();
+  img.src = v.image; img.alt = '';
+  art.append(img, make('span','duration',v.duration));
+  if (progress) {const bar = make('span','progress'); bar.style.setProperty('--progress',progress); art.append(bar);}
+  return art;
+}
+function card(id, compact, progress) {
+  const v = fixture.videos[id], el = make('button',compact ? 'card row' : 'card'); el.type = 'button';
+  const text = make('span','details');
+  text.append(make('strong','',v.title),make('span','meta',[v.channel,v.age].filter(Boolean).join(' · ')));
+  el.append(thumb(v,progress),text);
+  el.onclick = () => {
+    playerTrigger = el;
+    dialog.querySelector('#video-art').replaceChildren(thumb(v,progress));
+    dialog.querySelector('#video-title').textContent = v.title;
+    dialog.querySelector('#video-meta').textContent = v.channel;
+    dialog.showModal();
+  };
+  return el;
+}
+function mount(phone, index) {
+  phone.append(document.querySelector('#phone-layout').content.cloneNode(true));
+  const $ = s => phone.querySelector(s);
+  const feeds = {Home:$('.home'),History:$('.history'),Subscriptions:$('.subscriptions')};
+  const toggle=$('.toggle'), slot=$('.searchslot'), form=$('form'), field=$('input'), submit=$('.submit'), clear=$('.clear');
+  const viewport=$('.viewport'), results=$('.results'), tabs=[...phone.querySelectorAll('.tab')];
+  const historyList = make('div','list');
+  const offsets = {};
+  let page = phone.dataset.start, expanded = false, filtering = false;
+  const prompt = () => page === 'History' ? 'Search loaded History' : 'Search YouTube';
+  slot.id = `search-${index}`;
+  toggle.setAttribute('aria-controls',slot.id);
+  $('.mark').src = fixture.mark;
+  for (const shelf of fixture.shelves) {
+    const group=make('section','shelf'), rail=make('div','rail');
+    rail.append(...shelf.ids.map(id => card(id,false)));
+    group.append(make('h2','',shelf.title),rail); feeds.Home.append(group);
+  }
+  historyList.append(...fixture.history.map(([id, progress]) => card(id,true,progress)));
+  feeds.History.append(historyList);
+  feeds.Subscriptions.append(make('h2','page-title','Subscriptions'),card(2,false),card(23,false));
+  function draw() {
+    toggle.hidden = page === 'Subscriptions';
+    toggle.setAttribute('aria-expanded',String(expanded));
+    toggle.setAttribute('aria-label',expanded ? 'Close search' : `Open search: ${prompt()}`);
+    toggle.innerHTML = icon(expanded ? 'close' : 'search');
+    slot.classList.toggle('open',expanded); slot.inert = !expanded;
+    slot.setAttribute('aria-hidden',String(!expanded));
+    field.placeholder = prompt(); field.setAttribute('aria-label',prompt());
+    field.enterKeyHint = page === 'Home' ? 'search' : 'done';
+    form.setAttribute('aria-label',prompt());
+    submit.hidden = page !== 'Home'; submit.disabled = !field.value.trim(); clear.hidden = !field.value;
+    for (const [name,feed] of Object.entries(feeds)) feed.hidden = name !== page || (expanded && filtering);
+    results.hidden = !expanded || !filtering;
+    for (const tab of tabs) tab.setAttribute('aria-current',tab.dataset.page === page ? 'page' : 'false');
+  }
+  function reset(focus) {
+    expanded = false; filtering = false; field.value = ''; results.replaceChildren(); draw();
+    if (focus) toggle.focus({preventScroll:true});
+    viewport.scrollTop = offsets[page] ?? 0;
+  }
+  function update(query, submitted) {
+    const words = query.toLowerCase().split(/\s+/);
+    const library = page === 'History' ? fixture.history : fixture.catalog.map(id => [id]);
+    const matches = library.filter(([id]) => {
+      const v = fixture.videos[id];
+      return words.every(word => `${v.title} ${v.channel}`.toLowerCase().includes(word));
+    });
+    filtering = !!query;
+    results.replaceChildren();
+    if (filtering) {
+      const status = make('div',''); status.setAttribute('role','status');
+      if (submitted) {
+        const title = make('h2','page-title',`Results for “${query}”`); title.tabIndex = -1;
+        status.append(title,make('p','meta',`${matches.length} sample ${matches.length === 1 ? 'video' : 'videos'}`));
+      } else {
+        status.append(make('p','meta',`${matches.length} ${matches.length === 1 ? 'match' : 'matches'} in loaded History`));
+      }
+      results.append(status);
+      if (matches.length) {
+        const list = make('div','list'); list.append(...matches.map(([id, progress]) => card(id,true,progress))); results.append(list);
+      } else results.append(make('p','empty',submitted ? 'Try a different title or channel.' : 'No loaded videos match.'));
+    }
+    draw(); viewport.scrollTop = filtering ? 0 : (offsets[page] ?? 0);
+    if (submitted && filtering) results.querySelector('h2').focus({preventScroll:true});
+  }
+  toggle.onclick = () => {
+    if (expanded) {reset(true); return;}
+    offsets[page] = viewport.scrollTop;
+    expanded = true; draw(); field.focus({preventScroll:true});
+  };
+  field.oninput = () => { if (page === 'History') update(field.value.trim(),false); else draw(); };
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (page === 'Home' && field.value.trim()) update(field.value.trim(),true);
+    if (page === 'History') field.blur();
+  };
+  clear.onclick = () => {field.value = ''; update('',false); field.focus({preventScroll:true});};
+  phone.addEventListener('keydown',e => {if (expanded && e.key === 'Escape') {e.preventDefault(); reset(true);}});
+  for (const tab of tabs) tab.onclick = () => {
+    if (page === tab.dataset.page) return;
+    if (!expanded) offsets[page] = viewport.scrollTop;
+    page = tab.dataset.page; reset(false);
+  };
+  draw();
+}
+for (const [index,phone] of [...document.querySelectorAll('.phone')].entries()) mount(phone,index);
+for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
+dialog.querySelector('button').onclick = () => dialog.close();
+dialog.onclose = () => playerTrigger?.focus({preventScroll:true});
+</script>
+</html>

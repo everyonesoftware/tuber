@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tuber · Android Like &amp; Save</title>
+<style>
+:root{color-scheme:dark;font:15px/1.45 'Segoe UI',system-ui,sans-serif;background:#171b17;color:#f2f1e4;--bg:#22291f;--surface:#2b3528;--text:#f2f1e4;--muted:#c5cbba;--accent:#c8df9f;--line:#465342;--selected:#3b4c33;--warn:#ffcfab}
+body[data-theme=ember]{--bg:#251e25;--surface:#332632;--text:#fff1ec;--muted:#d7becd;--accent:#ffc19c;--line:#574354;--selected:#503747}
+*{box-sizing:border-box}body{margin:0}main{max-width:1060px;margin:auto;padding:clamp(10px,3.5vw,34px)}p,h1,h2,h3,h4{margin:0}[hidden]{display:none!important}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button:disabled{opacity:.48;cursor:default}:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}svg{display:block}.glyph{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.kicker,.tag{color:var(--accent);font-size:.69rem;font-weight:750;letter-spacing:.14em;text-transform:uppercase}.intro{padding:3px 0 19px;border-bottom:1px solid #424b40}.intro h1{font-size:clamp(27px,5vw,44px);letter-spacing:-.045em;line-height:1.08;margin:6px 0 9px}.intro p,.caption,.foot{color:#c5cbba}.lab{display:flex;flex-wrap:wrap;align-items:end;gap:8px 16px;padding:13px 0 19px}.lab label{display:grid;gap:4px;font-size:.76rem;color:#c5cbba}.lab select,.lab button{min-height:44px;border-radius:9px;border:1px solid #485245;background:#242c24;padding:0 9px;color:#f2f1e4}.lab button{margin-left:auto}
+.board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}.board[data-layout=landscape]{grid-template-columns:1fr}.concept{min-width:0;background:#1e251e;border:1px solid #384337;border-radius:17px;overflow:hidden}.concept header{padding:13px 14px 12px}.concept h2{font-size:19px;letter-spacing:-.02em;margin:2px 0}.caption{font-size:13px}.demo{padding:12px 8px 15px;background:radial-gradient(ellipse at 50% 22%,#323e30,#192019 78%);display:grid;justify-items:center}.foot{font-size:12px;margin-top:14px}.foot b{color:#f2f1e4}
+.phone{width:min(100%,382px);height:540px;min-width:0;border-radius:23px;border:1px solid var(--line);background:var(--bg);color:var(--text);position:relative;overflow:hidden;isolation:isolate;box-shadow:0 12px 24px #080a0880}.base{height:100%;overflow:auto;scrollbar-width:none}.status{height:28px;padding:0 14px;display:flex;justify-content:space-between;align-items:center;font-size:11px}.appbar{height:47px;display:flex;align-items:center;font-size:15px;font-weight:650}.appbar .tool{justify-content:center}.picture{aspect-ratio:16/9;position:relative;background:#101610;overflow:hidden}.art{width:100%;height:100%;position:absolute;inset:0}.corners{display:flex;position:absolute;top:2px;right:2px;color:#fff}.corners .glyph{border-radius:100%;background:#101510c4;width:32px;height:32px;padding:7px}.corner-back{display:none}.picture .center{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}.center .glyph{width:48px;height:48px;padding:13px;background:#101510dc;border-radius:50%;color:white}.track{position:absolute;inset:auto 11px 6px;height:4px;border-radius:4px;background:linear-gradient(90deg,var(--accent) 24%,#c8d0c08a 24%)}.track::after{content:'';position:absolute;left:24%;top:50%;transform:translate(-50%,-50%);border-radius:50%;background:var(--accent);width:9px;height:9px}.transport{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0 2px;padding:0 6px;border-bottom:1px solid var(--line)}.controls,.account,.land-only{display:flex;align-items:center}.controls{margin-left:auto}.chapter{font-size:11px;color:var(--muted);padding:4px 7px;border-radius:6px;background:var(--surface);margin:0 2px}.land-only{display:none}.tool{position:relative;display:inline-grid;place-items:center;min-width:48px;min-height:48px;border:0;border-radius:8px;padding:0;background:transparent;color:inherit;flex:none}.account .tool:hover,.panel .tool:hover,button.tool[aria-expanded=true]{background:var(--selected)}.account button[data-on=true]{color:var(--accent)}.account button[data-on=true] .glyph{fill:currentColor}.account button[data-unknown=true] .glyph{stroke-dasharray:2.7 2.2}.account button[aria-busy=true] .glyph{color:var(--accent);stroke-dasharray:5 3;animation:work .72s linear infinite}@keyframes work{to{stroke-dashoffset:-16}}
+.metadata{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:13px 13px 0}.metadata-copy{overflow-wrap:anywhere}.metadata h3{font-size:17px;line-height:1.2;letter-spacing:-.02em}.metadata p{font-size:12px;color:var(--muted);margin:5px 0}.metadata b{color:var(--text)}.account.details{gap:2px}.account.dock{display:none}.concept[data-kind=dock] .account.dock,.concept[data-kind=details] .account.details{display:flex}.concept[data-kind=dock] .account.details,.concept[data-kind=details] .account.dock{display:none}.description{margin:11px 13px;padding:9px 10px;font-size:12px;color:var(--muted);background:var(--surface);border-radius:8px}.osbar{height:22px;display:grid;place-items:center;background:var(--bg);position:absolute;inset:auto 0 0;pointer-events:none;z-index:4}.osbar i{width:82px;height:4px;border-radius:4px;background:var(--text);opacity:.75}
+#account-stripe stop{stop-color:var(--accent)}.roll-window{display:none;stroke:none;fill:url(#account-stripe)}.account button[aria-busy=true] .account-glyph{color:inherit;fill:none;stroke-dasharray:none;animation:none}.account button[aria-busy=true] .roll-window,.listrow[aria-busy=true] .roll-window{display:inline}.account button[aria-busy=true] .roll-window rect,.listrow[aria-busy=true] .roll-window rect{animation:account-roll 800ms linear infinite}@keyframes account-roll{from{transform:translateY(0)}to{transform:translateY(-22px)}}
+.modal{position:absolute;inset:0;z-index:3;display:grid;align-items:end}.scrim{position:absolute;inset:0;background:#080c0875}.panel{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:22px 22px 0 0;padding:9px 13px 29px;max-height:calc(100% - 76px);overflow:auto;overscroll-behavior:contain}.modal:not([hidden]) ~ .osbar{background:var(--surface)}.handle{width:30px;height:3px;border-radius:3px;background:var(--muted);opacity:.5;margin:1px auto 2px}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.panel h3{font-size:19px;letter-spacing:-.02em}.who{color:var(--muted);font-size:12px;margin:-5px 0 8px}.list{display:grid;gap:2px}.listrow{display:grid;grid-template-columns:32px minmax(0,1fr) 23px;gap:8px;align-items:center;min-height:49px;width:100%;text-align:left;border:0;border-radius:8px;padding:4px 7px;background:transparent}.listrow:hover{background:var(--selected)}.listrow[aria-checked=true] .box{background:var(--accent);border-color:var(--accent);color:var(--bg)}.listrow[aria-busy=true] .box,.pending-ring{border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .65s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.box,.pending-ring{height:20px;width:20px;display:grid;place-items:center}.box{border:1px solid var(--muted);border-radius:4px}.box .glyph{width:17px;height:17px;stroke-width:2.2}.tile{background:var(--selected);color:var(--accent);width:32px;height:32px;border-radius:5px;display:grid;place-items:center}.tile .glyph{width:17px;height:17px}.listrow:nth-child(2) .tile{background:#425453;color:#dceee7}.listrow:nth-child(3) .tile{background:#554737;color:#f5dfb1}.row-text{min-width:0;overflow-wrap:anywhere}.row-text b{display:block;font-size:13px}.row-text small{display:block;font-size:11px;color:var(--muted)}.rule{border-top:1px solid var(--line);margin-top:5px;padding-top:6px}.action{min-height:48px;padding:0 11px;border:1px solid var(--line);border-radius:10px;background:var(--selected);font-weight:650;font-size:13px}.action.primary{background:var(--accent);border-color:var(--accent);color:var(--bg)}.new{width:100%;background:transparent;display:flex;align-items:center;gap:8px;text-align:left}.new .glyph{width:17px;height:17px}.message{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px;margin:5px 0}.message.warn{color:var(--warn)}.form{display:grid;gap:7px}.form label{display:grid;gap:3px;font-size:12px;color:var(--muted)}.form input,.form select{width:100%;min-height:44px;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)}.form p{font-size:12px;color:var(--muted)}.form-buttons{display:flex;justify-content:flex-end;gap:7px;margin-top:2px}.notice{margin:7px 13px 0;border:1px solid var(--line);border-radius:8px;display:flex;gap:6px;align-items:center;padding-left:9px;font-size:12px;color:var(--warn);background:var(--surface)}.notice .tool{margin-left:auto}
+.phone.land{width:min(100%,720px);height:clamp(295px,49vw,390px);background:#0b0d0b}.land .status,.land .appbar,.land .chapter,.land .metadata,.land .description,.land .account.details,.land .osbar{display:none!important}.land .base{position:relative;overflow:hidden;color:#fff}.land .picture{height:100%;aspect-ratio:auto}.land .corners{z-index:1}.land .corner-back{display:inline-grid}.land .track{bottom:58px}.land .transport{position:absolute;inset:auto 0 0;justify-content:flex-end;border:0;color:white;background:#0b0d0bf2}.land .account.dock,.land .land-only{display:flex!important}.land .land-only{margin-right:auto}.land .time{font-size:11px;white-space:nowrap}.land .controls{margin-left:0}.land .modal{align-items:stretch;justify-items:end}.land .panel{max-height:none;width:min(320px,100%);padding:6px 12px 11px;border-radius:13px;margin:7px}.land .handle{display:none}.land .notice{position:absolute;left:0;bottom:82px;margin:0 10px;z-index:2;color:var(--warn)}
+.base{padding-bottom:22px}.land .base{padding-bottom:0}.land .track{bottom:calc(var(--transport-height,48px) + 10px)}.portrait-fullscreen{position:absolute;right:2px;bottom:13px;color:#fff}.portrait-fullscreen .glyph{border-radius:50%;background:#101510c4;width:32px;height:32px;padding:7px}.land .portrait-fullscreen,.phone:not(.land) .controls [data-cmd=fullscreen]{display:none}.listrow[aria-busy=true] .box{border:0;border-radius:0;background:transparent;color:var(--text);animation:none}.listrow[aria-busy=true] .box .glyph{width:20px;height:20px;stroke-width:1.7}
+@media(max-width:740px){.board{grid-template-columns:1fr}.concept header{padding-inline:12px}}@media(max-width:465px){.demo{padding-inline:5px}.lab button{margin-left:0}.land .time{margin:0 8px 0 0}.land .panel{width:min(320px,calc(100% - 14px))}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<path id="like" d="M7.8 10.2 12 3.5c.4-.7 1.6-.4 1.6.6v5h5.1a2 2 0 0 1 2 2.4l-1.4 7.4a2 2 0 0 1-2 1.6h-6.5l-3-1.1Z M4 10h2.8a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1Z"/>
+<path id="save" d="M5.6 4h12.8v16l-6.4-4.4L5.6 20Z"/>
+<clipPath id="roll-like"><use href="#like"/></clipPath><clipPath id="roll-save"><use href="#save"/></clipPath>
+<!-- Same absolute gradient as RollingAccountIcon.cs: a 22-unit cycle, with 1-unit fades. -->
+<linearGradient id="account-stripe" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="22" spreadMethod="repeat"><stop offset="0" stop-opacity="0"/><stop offset="0.363636364" stop-opacity="0"/><stop offset="0.409090909"/><stop offset="0.727272727"/><stop offset="0.772727273" stop-opacity="0"/><stop offset="1" stop-opacity="0"/></linearGradient>
+<symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol><symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4l7-7M4 12l7 7"/></symbol><symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></symbol><symbol id="menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="speed" viewBox="0 0 24 24"><path d="M3 19a9 9 0 1 1 14 0Zm7-4 4-5"/></symbol><symbol id="quality" viewBox="0 0 24 24"><path d="M3 4h18v13H3zm5 16h8m-9-8h10"/></symbol><symbol id="cc" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M10 9H7v6h3m7-6h-3v6h3"/></symbol><symbol id="share" viewBox="0 0 24 24"><path d="M3 19c.6-7.4 4-10.4 9-10.4V5l8 7-8 6v-3.5c-4 0-6.8 1.3-9 4.5Z"/></symbol><symbol id="full" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol><symbol id="exit" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></symbol><symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></symbol><symbol id="list" viewBox="0 0 24 24"><path d="M4 6h16M4 11h16M4 16h9m3-1 4 3-4 3Z"/></symbol>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#304f5b"/><stop offset="1" stop-color="#b5bca1"/></linearGradient><linearGradient id="water" x2="0" y2="1"><stop stop-color="#54796d"/><stop offset="1" stop-color="#1b3330"/></linearGradient><symbol id="scenery" viewBox="0 0 960 540"><path fill="url(#sky)" d="M0 0h960v335H0z"/><circle cx="710" cy="104" r="38" fill="#ffe3aa" opacity=".87"/><path fill="#5d7475" d="M0 299 142 144l93 96 87-46 85 55 160-154 109 130 125-51 159 108v69H0z"/><path fill="#3c5654" d="m0 246 151 63 107-91 79 63 127-151 102 114 75-39 103 83 108-91 108 73v89H0z"/><path fill="#c6cec0" opacity=".82" d="m410 195 54-65 57 64-37-21-21 14-16-20zM532 129l35-34 52 62-42-32-12 13-13-13z"/><path fill="#324e48" d="m0 284 125 58 146-43 108 33 105-37 143 30 110-22 109 28 114-34v63H0z"/><path fill="url(#water)" d="M0 345q159-16 360-4t310-2 290 1v200H0z"/><path fill="#c8ca99" opacity=".3" d="m667 365 63-3 89 4-111 4zm-31 18 67-3 100 4-81 6zm-27 24 114-5 176 7-184 7z"/><path fill="#709287" opacity=".53" d="m46 385 195-4 121 5-161 4zm64 64 188-7 167 9-199 6zm199 48 179-6 186 8-168 8z"/><path fill="#1a3029" d="m0 433 76 12 81 95H0zm960 1-95 48-45 58h140zM66 438v-53l-12 19 8-1-17 23 17-3-21 24zm837 48v-95l-17 28 12-3-22 32 20-5-27 34z"/></symbol>
+</defs></svg>
+<main>
+<header class="intro"><div class="kicker">Tuber / Android phone study</div><h1>Like &amp; Save from Now playing</h1><p>Two placements, one Windows workflow. Tap Like or Save in either phone to try it.</p></header>
+<div class="lab" aria-label="Mockup controls">
+<label>Layout<select id="layout"><option value="portrait">Portrait</option><option value="landscape">Landscape fullscreen</option></select></label>
+<label>Appearance<select id="theme"><option value="root">Root Cellar</option><option value="ember">Ember Yam</option></select></label>
+<label>Simulated write result<select id="result"><option value="ok">Confirmed</option><option value="unknown">Not confirmed</option></select></label>
+<button id="reset" type="button">Reset demos</button>
+</div>
+<div class="board" data-layout="portrait">
+<section class="concept" data-kind="dock" aria-labelledby="title-dock"><header><div class="tag">A / Closest to Windows</div><h2 id="title-dock">In the player controls</h2><p class="caption">Like and Save sit with the playback icons.</p></header><div class="demo"></div></section>
+<section class="concept" data-kind="details" aria-labelledby="title-details"><header><div class="tag">B / Recommended</div><h2 id="title-details">Beside the video details</h2><p class="caption">Like and Save icons sit to the right of the title and creator.</p></header><div class="demo"></div></section>
+</div>
+<p class="foot"><b>Same in fullscreen:</b> Like and Save sit in the dock in both concepts. Save opens playlists, not a file download. All actions here use sample data and never contact YouTube.</p>
+</main>
+<script>
+const icon = name => `<svg class="glyph" aria-hidden="true"><use href="#${name}"/></svg>`;
+const accountIcon = name => `<svg class="glyph account-glyph" viewBox="0 0 24 24" aria-hidden="true"><g class="roll-window" clip-path="url(#roll-${name})"><rect width="24" height="46"/></g><use href="#${name}"/></svg>`;
+const tool = (command, label, glyph) => `<button class="tool" type="button" data-cmd="${command}" aria-label="${label}">${glyph==='like' || glyph==='save' ? accountIcon(glyph) : icon(glyph)}</button>`;
+const sampleLists = () => [
+  {id:1, title:'Watch Later', visibility:'Private', member:false, glyph:'clock'},
+  {id:2, title:'Weekend watches', visibility:'Private', member:true, glyph:'list'},
+  {id:3, title:'Trail ideas', visibility:'Unlisted', member:false, glyph:'list'}
+];
+const layout = document.querySelector('#layout');
+const result = document.querySelector('#result');
+const feedbackDelay = 530;
+const writeDelay = 2100; // Leave the mock write pending long enough to see the roll repeat.
+const demos = [...document.querySelectorAll('.concept')].map(concept => {
+  const kind = concept.dataset.kind;
+  const slot = where => `<div class="account ${where}" role="group" aria-label="YouTube account actions">${tool('like','Like video','like')}${tool('save','Save to playlist','save')}</div>`;
+  concept.querySelector('.demo').innerHTML = `<div class="phone" aria-label="Simulated Android player">
+  <div class="base"><div class="status" aria-hidden="true"><strong>9:41</strong><span>◢ ▰</span></div>
+  <div class="appbar"><span class="tool" aria-hidden="true">${icon('back')}</span>Now playing</div>
+  <div class="picture"><svg class="art" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Illustration of a still alpine lake at sunrise"><use href="#scenery"/></svg><div class="corners"><span class="tool" aria-hidden="true">${icon('menu')}</span><span class="tool" aria-hidden="true">${icon('close')}</span></div><div class="center" aria-hidden="true">${icon('pause')}</div><div class="track" aria-hidden="true"></div><div class="portrait-fullscreen">${tool('fullscreen','Fullscreen','full')}</div></div>
+  <div class="transport"><span class="chapter">Along the shore</span><div class="land-only" aria-hidden="true"><span class="tool">${icon('pause')}</span><span class="time">2:18 / 9:42</span></div>${slot('dock')}<div class="controls"><span class="tool" title="Playback speed" aria-hidden="true">${icon('speed')}</span><span class="tool" title="Video quality" aria-hidden="true">${icon('quality')}</span><span class="tool" title="Closed captioning" aria-hidden="true">${icon('cc')}</span><span class="tool" title="Share video" aria-hidden="true">${icon('share')}</span>${tool('fullscreen','Fullscreen','full')}</div></div>
+  <div class="metadata"><div class="metadata-copy"><h3>Morning at the alpine lake</h3><p><b>Northline Field Notes</b> · 2 days ago</p></div>${slot('details')}</div>
+  <div class="notice" hidden><span class="like-note"></span><button type="button" class="action" data-cmd="recheck-like">Recheck</button>${tool('dismiss-like','Dismiss Like message','close')}</div>
+  <p class="description">A quiet walk to the water just before sunrise.</p></div>
+  <div class="modal" hidden><div class="scrim" data-cmd="close" aria-hidden="true"></div><section class="panel" role="dialog" aria-modal="true" aria-labelledby="picker-title-${kind}" tabindex="-1"><div class="handle" aria-hidden="true"></div><div class="panel-head"><h3 id="picker-title-${kind}">Save to…</h3>${tool('close','Close Save picker','close')}</div><p class="who">YouTube · Northline</p><div class="panel-body"></div></section></div><div class="osbar" aria-hidden="true"><i></i></div><div class="sr" role="status" aria-atomic="true"></div></div>`;
+  const $ = selector => concept.querySelector(selector);
+  const all = selector => [...concept.querySelectorAll(selector)];
+  const phone = $('.phone'), base = $('.base'), modal = $('.modal'), pane = $('.panel'), body = $('.panel-body');
+  new ResizeObserver(([entry]) => phone.style.setProperty('--transport-height',`${entry.target.offsetHeight}px`)).observe($('.transport'));
+  let state, generation = 0, opening = 0, view, note, restore;
+  const land = () => layout.value === 'landscape';
+  const launcher = name => $(`.account.${land() || kind==='dock' ? 'dock' : 'details'} [data-cmd=${name}]`);
+  const announce = message => { $('.sr').textContent = message; };
+  function paint() {
+    const liked = state.likeKnown && state.liked;
+    for (const btn of all('[data-cmd=like]')) {
+      btn.setAttribute('aria-label', !state.likeKnown ? 'Recheck Like status' : liked ? 'Remove like' : 'Like video');
+      btn.setAttribute('aria-busy', String(state.liking));
+      if (state.likeKnown) btn.setAttribute('aria-pressed', String(liked)); else btn.removeAttribute('aria-pressed');
+      btn.dataset.on = String(liked && !state.liking); btn.dataset.unknown = String(!state.likeKnown);
+    }
+    const saved = state.saveKnown && state.lists.some(row => row.member);
+    for (const btn of all('[data-cmd=save]')) {
+      btn.dataset.on = String(saved && !state.saving); btn.dataset.unknown = String(!state.saveKnown);
+      btn.setAttribute('aria-busy', String(state.saving)); btn.setAttribute('aria-haspopup','dialog');
+      btn.setAttribute('aria-expanded', String(!modal.hidden));
+      btn.setAttribute('aria-label', saved ? 'Saved to playlist; open Save picker' : 'Save to playlist');
+    }
+    $('.notice').hidden = !note;
+    $('.like-note').textContent = note || '';
+    $('[data-cmd=recheck-like]').disabled = state.liking;
+  }
+  function message(text, busy = false, warn = false) {
+    const line = document.createElement('p'); line.className = `message${warn ? ' warn' : ''}`; line.textContent = text;
+    if (busy) { const ring = document.createElement('span'); ring.className = 'pending-ring'; ring.setAttribute('aria-hidden','true'); line.prepend(ring); }
+    body.append(line);
+  }
+  function picker(focusId) {
+    view = 'picker'; body.replaceChildren(); $('.panel h3').textContent = 'Save to…';
+    if (!state.saveKnown) {
+      message(state.createUnconfirmed ? 'The playlist may have been created. Reload and check before creating another.' : 'Change not confirmed. Reload playlists to check what was saved.', false, true);
+      body.insertAdjacentHTML('beforeend','<button class="action" data-cmd="reload" type="button">Reload playlists</button>');
+      if (focusId !== undefined) $('[data-cmd=reload]').focus();
+      return;
+    }
+    const list = document.createElement('div'); list.className = 'list'; list.setAttribute('role','group'); list.setAttribute('aria-label','Editable playlists');
+    for (const item of state.lists) {
+      const row = document.createElement('button'); row.type='button'; row.className='listrow'; row.dataset.cmd='row'; row.dataset.id=String(item.id);
+      row.setAttribute('role','checkbox'); row.setAttribute('aria-checked',String(item.member)); row.setAttribute('aria-busy',String(state.saving && state.row===item.id));
+      row.innerHTML = `<span class="tile">${icon(item.glyph)}</span><span class="row-text"><b></b><small></small></span><span class="box" aria-hidden="true">${state.saving && state.row===item.id ? accountIcon('save') : item.member ? icon('check') : ''}</span>`;
+      row.querySelector('b').textContent = item.title; row.querySelector('small').textContent = item.visibility;
+      list.append(row);
+    }
+    body.append(list);
+    body.insertAdjacentHTML('beforeend',`<div class="rule"><button class="action new" type="button" data-cmd="new" ${state.saving?'disabled':''}>${icon('plus')} New playlist</button></div>`);
+    if (focusId !== undefined) ($(`[data-id="${focusId}"]`) || $('[data-cmd=new]') || pane).focus();
+  }
+  function load() {
+    const epoch = opening;
+    view = 'loading'; $('.panel h3').textContent = 'Save to…'; body.replaceChildren();
+    message('Loading playlists…', true); announce('Loading playlists');
+    setTimeout(() => {
+      if (opening === epoch && view === 'loading' && !state.saving) finishLoad();
+    }, feedbackDelay);
+  }
+  function finishLoad() {
+    state.saveKnown = true; state.createUnconfirmed = false; paint(); picker();
+    announce('Playlists loaded');
+  }
+  function open() {
+    restore = launcher('save'); ++opening;
+    modal.hidden = false; base.inert = true; paint(); $('[data-cmd=close].tool').focus(); load();
+  }
+  function close() {
+    if (modal.hidden) return;
+    ++opening;
+    if (state.saving) {
+      state.saveKnown = false;
+      if (view==='creating') state.createUnconfirmed=true;
+    }
+    modal.hidden=true; base.inert=false; paint();
+    (restore?.getClientRects().length ? restore : launcher('save')).focus();
+  }
+  function editor() {
+    view = 'editor'; $('.panel h3').textContent = 'New playlist';
+    body.innerHTML = `<form class="form"><label>Title<input name="playlist" maxlength="60" placeholder="Choose a title" required></label><label>Visibility<select name="visibility"><option>Private</option><option>Unlisted</option><option>Public</option></select></label><p>Creating a playlist adds this video to it. With Public or Unlisted visibility, other people may see it in the playlist.</p><div class="form-buttons"><button class="action" type="button" data-cmd="cancel">Cancel</button><button class="action primary" type="submit" disabled>Create</button></div></form>`;
+    const input = $('input'); input.addEventListener('input', () => { $('[type=submit]').disabled = !input.value.trim(); }); input.focus();
+  }
+  function saveChange(apply, id, creating = false) {
+    if (state.saving || !state.saveKnown) return;
+    const epoch = opening, gen = generation, uncertain = result.value==='unknown';
+    state.saving=true; state.row=id; paint();
+    if (creating) {
+      view='creating'; body.replaceChildren(); message('Creating playlist…', true); pane.focus();
+    } else picker(id);
+    announce(creating ? 'Creating playlist' : 'Updating playlist');
+    setTimeout(() => {
+      if (gen!==generation) return;
+      apply(); // The simulated provider may apply a write even if confirmation is lost.
+      state.saving=false;
+      if (epoch!==opening) {
+        if (!modal.hidden && view==='loading') finishLoad(); else paint();
+        return;
+      }
+      state.saveKnown=!uncertain; state.createUnconfirmed=creating && uncertain;
+      paint(); picker(id);
+      announce(uncertain ? 'Playlist change not confirmed' : 'Playlist updated');
+    }, writeDelay);
+  }
+  function like(recheck = false) {
+    if (state.liking) return;
+    const gen = generation, readOnly = recheck || !state.likeKnown, uncertain = result.value==='unknown' && !readOnly;
+    state.liking=true; paint(); announce(readOnly ? 'Checking Like status' : 'Updating Like');
+    setTimeout(() => {
+      if (gen!==generation) return;
+      if (!readOnly) state.liked=!state.liked;
+      state.liking=false; state.likeKnown=!uncertain;
+      note=uncertain ? 'Like change not confirmed.' : '';
+      if (document.activeElement === $('[data-cmd=recheck-like]')) launcher('like').focus();
+      paint(); announce(uncertain ? note : state.liked ? 'Liked' : 'Not liked');
+    }, readOnly ? feedbackDelay : writeDelay);
+  }
+  function setLayout() {
+    phone.classList.toggle('land',land());
+    const toggle = $('.controls [data-cmd=fullscreen]');
+    toggle.innerHTML = icon(land()?'exit':'full'); toggle.setAttribute('aria-label',land()?'Exit fullscreen':'Fullscreen');
+  }
+  phone.addEventListener('click', event => {
+    const button = event.target.closest('[data-cmd]'); if (!button) return;
+    switch(button.dataset.cmd) {
+      case 'like': like(); break;
+      case 'recheck-like': like(true); break;
+      case 'dismiss-like': note=''; launcher('like').focus(); paint(); break;
+      case 'save': open(); break;
+      case 'close': close(); break;
+      case 'reload': $('[data-cmd=close].tool').focus(); load(); break;
+      case 'new': editor(); break;
+      case 'cancel': picker('new'); break;
+      case 'row': {
+        const row = state.lists.find(item => item.id===Number(button.dataset.id));
+        if (row) saveChange(() => { row.member=!row.member; }, row.id);
+        break;
+      }
+      case 'fullscreen':
+        layout.value=land()?'portrait':'landscape'; updateLayout();
+        $(land()?'.controls [data-cmd=fullscreen]':'.portrait-fullscreen [data-cmd=fullscreen]').focus(); break;
+    }
+  });
+  phone.addEventListener('submit', event => {
+    event.preventDefault();
+    if (view!=='editor') return;
+    const title=event.target.elements.playlist.value.trim(), visibility=event.target.elements.visibility.value;
+    if (!title) return;
+    const item={id:state.nextId++, title, visibility, member:true, glyph:'list'};
+    saveChange(() => state.lists.push(item), item.id, true);
+  });
+  pane.addEventListener('keydown', event => {
+    if (event.key==='Escape') {
+      event.preventDefault();
+      if (view==='editor') picker('new'); else close();
+    }
+    if (event.key==='Tab') {
+      const choices=[...pane.querySelectorAll('button:not(:disabled),input,select')];
+      if (event.shiftKey && (document.activeElement===choices[0] || document.activeElement===pane)) { event.preventDefault(); choices.at(-1).focus(); }
+      else if (!event.shiftKey && document.activeElement===choices.at(-1)) { event.preventDefault(); choices[0].focus(); }
+    }
+  });
+  function reset() {
+    ++generation; ++opening; modal.hidden=true; base.inert=false; note=''; view='picker';
+    state={liked:false, likeKnown:true, liking:false, saveKnown:true, saving:false, row:null, createUnconfirmed:false, nextId:4, lists:sampleLists()};
+    announce(''); paint(); setLayout();
+  }
+  reset();
+  return {reset,setLayout};
+});
+function updateLayout(){ document.querySelector('.board').dataset.layout=layout.value; demos.forEach(demo=>demo.setLayout()); }
+layout.addEventListener('change',updateLayout);
+document.querySelector('#theme').addEventListener('change',event=>{document.body.dataset.theme=event.target.value;});
+document.querySelector('#reset').addEventListener('click',()=>demos.forEach(demo=>demo.reset()));
+</script>
+</body>
+</html>
