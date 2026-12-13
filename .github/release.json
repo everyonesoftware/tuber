@@ -35,6 +35,17 @@
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/HistoryResults.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/WatchPlayerContext.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/VideoThumbnails.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/PublicVideoSearch.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/PublicVideoSource.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/PublicMediaDataSource.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/PublicCaptions.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/DashIndexAlignment.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/DashSegmentIndex.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/VideoChapters.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/StreamDiscovery.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/PlayerReadyTiming.java",
+        "apps/android/app/src/main/assets/YoutubeExplode-NOTICE.txt",
+        "apps/windows/YourTube.Playback.NativeValidation/Fixtures/video.mp4",
         "apps/android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png"
       ]
     },

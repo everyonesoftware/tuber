@@ -7,6 +7,7 @@
         android:icon="@drawable/tuber_root_cellar" android:banner="@drawable/tv_banner"
         android:theme="@style/TvTheme" android:enableOnBackInvokedCallback="false"
         android:dataExtractionRules="@xml/no_backup">
+        <activity android:name="com.everyonesoftware.yourtube.TvPlaybackActivity" android:exported="false" />
         <activity android:name=".LivingRoomActivity" android:exported="true"
             android:label="@string/app_name" android:banner="@drawable/tv_banner">
             <intent-filter>

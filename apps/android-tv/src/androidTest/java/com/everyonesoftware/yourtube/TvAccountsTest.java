@@ -406,8 +406,9 @@ public final class TvAccountsTest {
         return false;
     }
 
-    private static final class Fixture implements YouTubeAuth {
+    static final class Fixture implements YouTubeAuth {
         boolean second;
+        boolean sameNamedBrands;
         int refreshes;
         int lookups;
         boolean usedFirstGrant;
@@ -439,6 +440,8 @@ public final class TvAccountsTest {
             lookups++;
             if (session.accessToken().equals("fixture-access-2"))
                 return Collections.singletonList(new Identity("Fixture Second", null, null));
+            if (sameNamedBrands) return Arrays.asList(new Identity("Fixture Brand", null, "fixture-brand-one"),
+                    new Identity("Fixture Brand", null, "fixture-brand-two"), new Identity("Fixture Owner", null, null));
             return Arrays.asList(new Identity("Fixture Brand", null, "fixture-brand-route"),
                     new Identity("Fixture Owner", null, null));
         }

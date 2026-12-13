@@ -1,3 +1,4 @@
 <resources>
+    <item name="tv_player" type="id" />
     <item name="image_binding" type="id" />
 </resources>

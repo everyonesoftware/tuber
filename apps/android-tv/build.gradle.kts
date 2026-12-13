@@ -26,11 +26,14 @@ android {
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.zxing:core:3.5.4")
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-exoplayer-dash:1.8.0")
+    implementation("androidx.media3:media3-ui:1.8.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
 }
 
-// Reuse the phone transport and device ID storage without pulling in phone UI or playback.
+// Reuse provider transports and device ID storage without pulling in phone UI.
 abstract class TvAccountSources : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sources: ConfigurableFileCollection
@@ -45,7 +48,9 @@ abstract class TvAccountSources : DefaultTask() {
 
 val tvAccountSources = tasks.register<TvAccountSources>("tvAccountSources") {
     val phone = layout.projectDirectory.dir("../android/app/src/main/java/com/everyonesoftware/yourtube")
-    sources.from(listOf("YouTubeAuth", "TvYouTubeAuth", "YouTubeLoginStore", "HistoryResults", "WatchPlayerContext", "VideoThumbnails")
+    sources.from(listOf("YouTubeAuth", "TvYouTubeAuth", "YouTubeLoginStore", "HistoryResults", "WatchPlayerContext",
+        "VideoThumbnails", "PublicVideoSearch", "PublicVideoSource", "PublicMediaDataSource", "PublicCaptions",
+        "DashIndexAlignment", "DashSegmentIndex", "VideoChapters", "StreamDiscovery", "PlayerReadyTiming")
         .map { phone.file("$it.java") })
     output.set(layout.buildDirectory.dir("generated/tvAccountSources"))
 }
@@ -65,7 +70,31 @@ val tvBrandAssets = tasks.register<TvBrandAssets>("tvBrandAssets") {
     logo.set(layout.projectDirectory.file("../android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png"))
     output.set(layout.buildDirectory.dir("generated/tvBrandAssets"))
 }
+
+abstract class TvSharedAsset : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val asset: RegularFileProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+    @get:Inject abstract val files: FileSystemOperations
+
+    @TaskAction fun copyAsset() = files.sync {
+        from(asset)
+        into(output)
+    }.let { Unit }
+}
+
+val tvPlaybackFixture = tasks.register<TvSharedAsset>("tvPlaybackFixture") {
+    asset.set(layout.projectDirectory.file("../windows/YourTube.Playback.NativeValidation/Fixtures/video.mp4"))
+    output.set(layout.buildDirectory.dir("generated/tvPlaybackFixture"))
+}
+
+val tvPlaybackNotice = tasks.register<TvSharedAsset>("tvPlaybackNotice") {
+    asset.set(layout.projectDirectory.file("../android/app/src/main/assets/YoutubeExplode-NOTICE.txt"))
+    output.set(layout.buildDirectory.dir("generated/tvPlaybackNotice"))
+}
+
 androidComponents.onVariants { variant ->
     variant.sources.res?.addGeneratedSourceDirectory(tvBrandAssets, TvBrandAssets::output)
     variant.sources.java?.addGeneratedSourceDirectory(tvAccountSources, TvAccountSources::output)
+    variant.sources.assets?.addGeneratedSourceDirectory(tvPlaybackNotice, TvSharedAsset::output)
+    variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(tvPlaybackFixture, TvSharedAsset::output)
 }

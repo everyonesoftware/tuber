@@ -17,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import com.everyonesoftware.yourtube.TvAccounts;
+import com.everyonesoftware.yourtube.TvSearchPanel;
 import com.everyonesoftware.yourtube.VideoThumbnails;
 import java.util.Objects;
 
@@ -39,6 +40,8 @@ public final class LivingRoomActivity extends Activity {
     private static final Destination[] RAIL = {Destination.HOME, Destination.SUBSCRIPTIONS, Destination.HISTORY};
     private final View[] destinationActions = new View[Destination.values().length];
     private LinearLayout content;
+    private ScrollView scroll;
+    private TvSearchPanel searchPanel;
 
     private View first, second;
     private TextView accountAvatar, accountSettings, accountStatus;
@@ -47,8 +50,12 @@ public final class LivingRoomActivity extends Activity {
     private VideoThumbnails avatars;
     private TvAccountPanel accountPanel;
     private TvAccounts.Account currentAccount;
+    private TvAccounts.Selection currentSelection;
+    private boolean accountInitialized;
     private String currentPhoto;
     private Destination destination = Destination.HOME;
+    private Destination searchReturn = Destination.HOME;
+    private int searchOrigin = R.string.open_search;
     private int homeFocus = R.string.open_search;
 
     @Override protected void onCreate(Bundle state) {
@@ -56,6 +63,8 @@ public final class LivingRoomActivity extends Activity {
         if (state != null) {
             destination = Destination.values()[state.getInt("destination")];
             homeFocus = state.getInt("homeFocus", R.string.open_search);
+            searchReturn = Destination.values()[state.getInt("searchReturn")];
+            searchOrigin = state.getInt("searchOrigin", R.string.open_search);
         }
 
         LinearLayout root = column();
@@ -138,7 +147,7 @@ public final class LivingRoomActivity extends Activity {
         LinearLayout.LayoutParams ruleSize = new LinearLayout.LayoutParams(dp(1), MATCH);
         ruleSize.leftMargin = dp(16);
         body.addView(divider, ruleSize);
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setFocusable(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setFillViewport(true);
@@ -154,6 +163,7 @@ public final class LivingRoomActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (searchPanel != null) searchPanel.close();
         avatars.bindAvatar(avatarPhoto, null);
         avatars.setActive(false);
         avatars.clearCache();
@@ -166,6 +176,11 @@ public final class LivingRoomActivity extends Activity {
     private void updateAccount(TvAccounts.Directory snapshot) {
         var active = snapshot.active();
         String photo = snapshot.activePhoto();
+        if (accountInitialized && !Objects.equals(currentSelection, snapshot.selection()) && searchPanel != null) {
+            searchPanel.clear();
+        }
+        currentSelection = snapshot.selection();
+        accountInitialized = true;
         boolean changed = !Objects.equals(currentAccount, active) || !Objects.equals(currentPhoto, photo);
         currentAccount = active;
         avatarFrame.setVisibility(active == null ? View.GONE : View.VISIBLE);
@@ -206,6 +221,8 @@ public final class LivingRoomActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putInt("destination", destination.ordinal());
         state.putInt("homeFocus", homeFocus);
+        state.putInt("searchReturn", searchReturn.ordinal());
+        state.putInt("searchOrigin", searchOrigin);
         View focused = getCurrentFocus();
         if (focused != null && focused.getTag() instanceof Integer label) state.putInt("focused", label);
     }
@@ -213,17 +230,33 @@ public final class LivingRoomActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if (destination == Destination.HOME) super.onBackPressed();
+        else if (destination == Destination.SEARCH) closeSearch();
         else select(Destination.HOME, homeFocus);
     }
 
+    private void closeSearch() {
+        destination = searchReturn;
+        render(searchOrigin);
+    }
+
     private void select(Destination next, int origin) {
-        if (destination == Destination.HOME && next != Destination.HOME) homeFocus = origin;
+        if (next == Destination.SEARCH) {
+            if (destination != Destination.SEARCH) {
+                searchReturn = destination;
+                searchOrigin = origin;
+            }
+        } else if (destination == Destination.HOME && next != Destination.HOME) homeFocus = origin;
         destination = next;
         render(next == Destination.HOME ? origin : R.string.back_home);
     }
 
     private void render(int focusLabel) {
+        if (searchPanel != null) {
+            searchPanel.close();
+            searchPanel = null;
+        }
         content.removeAllViews();
+        scroll.scrollTo(0, 0);
         add(content, label(R.string.browse, 13, ACCENT, true), WRAP, 4);
         add(content, heading(destination == Destination.SEARCH ? R.string.search_youtube : destination.label, 35), WRAP, 13);
         second = null;
@@ -236,7 +269,7 @@ public final class LivingRoomActivity extends Activity {
                 panel(R.string.recommended, R.string.no_recommendations, first, 13);
                 panel(R.string.from_subscriptions, R.string.no_subscriptions, second, 0);
             }
-            case SEARCH -> panel(0, R.string.search_unavailable, null, 13);
+            case SEARCH -> searchPanel = new TvSearchPanel(this, content, this::action);
             case SUBSCRIPTIONS -> panel(R.string.latest_uploads, R.string.no_subscriptions, null, 13);
             case HISTORY -> panel(R.string.recently_watched, R.string.no_history, null, 13);
             case SETTINGS -> {
@@ -247,7 +280,10 @@ public final class LivingRoomActivity extends Activity {
                         accountSettings, 13);
             }
         }
-        if (destination != Destination.HOME) {
+        if (destination == Destination.SEARCH) {
+            first = action(searchReturn == Destination.HOME ? R.string.back_home : R.string.back_from_search, this::closeSearch);
+            content.addView(first, new LinearLayout.LayoutParams(WRAP, dp(43)));
+        } else if (destination != Destination.HOME) {
             first = action(R.string.back_home, () -> select(Destination.HOME, homeFocus));
             content.addView(first, new LinearLayout.LayoutParams(WRAP, dp(43)));
         }
@@ -255,7 +291,7 @@ public final class LivingRoomActivity extends Activity {
         View requested = null;
         for (View item : destinationActions) if (item.getTag().equals(focusLabel)) requested = item;
         if (second != null && second.getTag().equals(focusLabel)) requested = second;
-        (requested != null ? requested : first).requestFocus();
+        (requested != null ? requested : searchPanel == null ? first : searchPanel.entry()).requestFocus();
     }
 
     private void wireFocus() {
@@ -265,6 +301,7 @@ public final class LivingRoomActivity extends Activity {
         View search = destinationActions[Destination.SEARCH.ordinal()];
         View settings = destinationActions[Destination.SETTINGS.ordinal()];
         View headerEntry = currentAccount == null ? settings : accountAvatar;
+        View entry = searchPanel == null ? first : searchPanel.entry();
         for (int i = 0; i < RAIL.length; i++) {
             View item = destinationActions[RAIL[i].ordinal()];
             View up = i == 0 ? headerEntry : destinationActions[RAIL[i - 1].ordinal()];
@@ -272,7 +309,7 @@ public final class LivingRoomActivity extends Activity {
             item.setNextFocusUpId(up.getId());
             item.setNextFocusDownId(down.getId());
             item.setNextFocusLeftId(item.getId());
-            item.setNextFocusRightId(first.getId());
+            item.setNextFocusRightId(entry.getId());
         }
         View contentLeft = destinationActions[(destination == Destination.SEARCH ? Destination.HOME : destination).ordinal()];
         for (View item : second == null ? new View[]{first} : new View[]{first, second}) {
@@ -285,16 +322,16 @@ public final class LivingRoomActivity extends Activity {
             second.setNextFocusUpId(first.getId());
             second.setNextFocusDownId(second.getId());
         }
-        View contentEntry = accountSettings == null ? first : accountSettings;
+        View contentEntry = accountSettings == null ? entry : accountSettings;
         search.setNextFocusLeftId(currentAccount == null ? search.getId() : accountAvatar.getId());
         search.setNextFocusRightId(settings.getId());
         search.setNextFocusDownId(contentEntry.getId());
         settings.setNextFocusLeftId(search.getId());
-        settings.setNextFocusRightId(first.getId());
+        settings.setNextFocusRightId(entry.getId());
         settings.setNextFocusUpId(destinationActions[Destination.HISTORY.ordinal()].getId());
         settings.setNextFocusDownId(contentEntry.getId());
         if (currentAccount != null) {
-            accountAvatar.setNextFocusDownId(first.getId());
+            accountAvatar.setNextFocusDownId(entry.getId());
             accountAvatar.setNextFocusRightId(search.getId());
         }
         if (accountSettings != null) {
@@ -303,6 +340,7 @@ public final class LivingRoomActivity extends Activity {
             accountSettings.setNextFocusUpId(currentAccount == null ? settings.getId() : accountAvatar.getId());
             accountSettings.setNextFocusLeftId(settings.getId());
         }
+        if (searchPanel != null) searchPanel.wireFocus(contentLeft.getId(), search.getId(), first);
     }
 
     private TextView panel(int title, int message, View button, int gap) {

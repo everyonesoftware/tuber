@@ -49,7 +49,7 @@ try {
   key('DPAD_LEFT'); await screen('Home');
   key('DPAD_UP'); await screen('Settings');
   key('DPAD_LEFT'); await screen('Search');
-  key('DPAD_CENTER'); await screen('Back to Home','Search YouTube');
+  key('DPAD_CENTER'); await screen('Search videos','Search YouTube');
   key('BACK'); await screen('Search','Recommended');
   key('DPAD_DOWN'); await screen('Open Search');
   key('DPAD_LEFT'); await screen('Home');
@@ -57,6 +57,11 @@ try {
   key('DPAD_CENTER'); await screen('Back to Home','Latest uploads');
   key('BACK'); await screen('Subscriptions','Recommended');
   key('DPAD_DOWN'); key('DPAD_CENTER'); await screen('Back to Home','Recently watched');
+  key('DPAD_UP'); await screen('Settings');
+  key('DPAD_LEFT'); await screen('Search');
+  key('DPAD_CENTER'); await screen('Search videos','Search YouTube');
+  key('BACK'); await screen('Search','Recently watched');
+  key('DPAD_DOWN'); await screen('Back to Home');
   key('BACK'); await screen('History');
   key('DPAD_UP'); key('DPAD_UP'); key('DPAD_UP'); await screen('Settings');
   key('DPAD_CENTER'); await screen('Back to Home','Appearance','Root Cellar');
@@ -69,7 +74,13 @@ try {
   key('DPAD_LEFT'); await screen('Home');
   key('DPAD_UP'); await screen('Settings');
   key('DPAD_RIGHT'); await screen('Open Search');
-  key('DPAD_CENTER'); await screen('Back to Home','Search YouTube');
+  key('DPAD_CENTER'); await screen('Search videos','Search YouTube');
+  run('shell','input','text','fixture');
+  await screen('Search videos','fixture');
+  // The TV input method owns D-pad keys while open. Back dismisses it first.
+  key('BACK'); await screen('Search videos','fixture');
+  key('DPAD_DOWN'); await screen('Submit search');
+  key('DPAD_DOWN'); await screen('Back to Home');
   key('DPAD_CENTER'); await screen('Open Search','Recommended');
   key('DPAD_DOWN'); key('DPAD_CENTER'); await screen('Back to Home','Latest uploads');
   key('BACK'); await screen('View subscriptions','From your subscriptions');

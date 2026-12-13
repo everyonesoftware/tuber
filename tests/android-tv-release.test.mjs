@@ -173,7 +173,7 @@ test('TV signed native gate refuses to boot without both debug fixture APKs', t 
   }
 });
 
-test('TV producer stages signed bytes only after signed smoke and both account fixture classes pass', t => {
+test('TV producer stages signed bytes only after signed smoke and the required native fixtures pass', t => {
   const {cwd,dir,git} = fixture(t);
   const sdk = join(dir,'sdk'), tools = join(sdk,'build-tools/36.0.0');
   const bin = join(dir,'bin'), calls = join(dir,'calls'), results = join(dir,'results');
@@ -274,7 +274,13 @@ esac`);
   const qrClass = `${packageId}.TvAccountQrTest`;
   const qr = result(qrClass), accounts = result('com.everyonesoftware.yourtube.TvAccountsTest');
   const refresh = result('com.everyonesoftware.yourtube.TvRefreshDispatchTest');
-  const full = qr + accounts + refresh + end(3);
+  const searchClass = 'com.everyonesoftware.yourtube.TvSearchTest';
+  const retry = result(searchClass, 'publicSearchRetriesTimeoutAndReturnsToTheLaunchingControl');
+  const cancel = result(searchClass, 'leavingSearchCancelsThePendingRequestAndDoesNotRestoreItsResult');
+  const switchProfile = result(searchClass, 'switchingBetweenSameNamedProfilesRetiresSearch');
+  const play = result(searchClass, 'searchResultPlaysNativeMediaAndBackRestoresTheResult');
+  const search = retry + cancel + switchProfile + play;
+  const full = qr + accounts + refresh + search + end(7);
   const failedSmoke = run(full, 'true', '71');
   assert.equal(failedSmoke.status,71,failedSmoke.stderr);
   assert.deepEqual(commandLog().slice(1),['install signed fixture','smoke']);
@@ -283,14 +289,18 @@ esac`);
     ['assertion',result(qrClass,'fixture',-2) + '\nFAILURES!!!\nprivate-assertion-value\nINSTRUMENTATION_CODE: -1\n'],
     ['crash even with a success summary', 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\n'+full],
     ['successful adb exit but no tests',end(0)],
-    ['missing account class',qr+refresh+end(2)],
-    ['missing refresh class',qr+accounts+end(2)],
-    ['missing successful completion',qr+accounts+end(3)],
+    ['missing account class',qr+refresh+search+end(6)],
+    ['missing refresh class',qr+accounts+search+end(6)],
+    ['missing search class',qr+accounts+refresh+end(3)],
+    ['missing search cancellation',qr+accounts+refresh+retry+switchProfile+play+end(6)],
+    ['missing search profile isolation',qr+accounts+refresh+retry+cancel+play+end(6)],
+    ['missing native playback',qr+accounts+refresh+retry+cancel+switchProfile+end(6)],
+    ['missing successful completion',full.replace('OK (7 tests)','OK (8 tests)')],
     ['missing final runner code',full.replace('INSTRUMENTATION_CODE: -1','')],
   ]) {
     const failed = run(output);
     assert.equal(failed.status,1,`${label}: ${failed.error ?? failed.stderr}`);
-    assert.match(failed.stderr,/Android TV account instrumentation/);
+    assert.match(failed.stderr,/Android TV native instrumentation/);
     assert.doesNotMatch(failed.stdout+failed.stderr,/private-assertion-value/);
     assert.equal(existsSync(target),false);
   }

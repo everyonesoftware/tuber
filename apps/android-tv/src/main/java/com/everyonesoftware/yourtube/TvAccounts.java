@@ -86,9 +86,26 @@ public final class TvAccounts {
         Saved withRefresh(String grant, boolean pending) { return new Saved(account, grant, pageId, pending); }
     }
 
-    public record Directory(List<Account> accounts, String retrySignOut, String activePhoto) {
+    /** In-memory selection identity, separate from labels and with no route accessor. */
+    public static final class Selection {
+        private final String slot;
+        private final String route;
+
+        private Selection(String slot, String route) {
+            this.slot = slot;
+            this.route = route;
+        }
+
+        @Override public boolean equals(Object other) {
+            return other instanceof Selection selection && slot.equals(selection.slot) && Objects.equals(route, selection.route);
+        }
+        @Override public int hashCode() { return Objects.hash(slot, route); }
+        @Override public String toString() { return "Selection[redacted]"; }
+    }
+
+    public record Directory(List<Account> accounts, String retrySignOut, String activePhoto, Selection selection) {
         public Directory { accounts = Collections.unmodifiableList(new ArrayList<>(accounts)); }
-        public Directory(List<Account> accounts) { this(accounts, null, null); }
+        public Directory(List<Account> accounts) { this(accounts, null, null, null); }
         public Account active() { return accounts.isEmpty() ? null : accounts.get(0); }
         public boolean canAdd() { return retrySignOut == null && accounts.size() < MAX_ACCOUNTS; }
         @Override public String toString() { return "Directory[redacted]"; }
@@ -145,7 +162,7 @@ public final class TvAccounts {
             // The failed removal can be retried without trusting or displaying any saved rows.
             String retry = firstUnrecordedSignOut();
             if (retry == null) throw failure;
-            return new Directory(Collections.emptyList(), retry, null);
+            return new Directory(Collections.emptyList(), retry, null, null);
         }
     }
 
@@ -334,14 +351,19 @@ public final class TvAccounts {
 
     private Directory snapshot(List<Saved> rows) {
         var accounts = new ArrayList<Account>();
-        for (var row : rows) if (!isUnrecorded(row.account().id())) accounts.add(row.account());
+        Selection selection = null;
+        for (var row : rows) {
+            if (isUnrecorded(row.account().id())) continue;
+            if (selection == null) selection = new Selection(row.account().id(), row.pageId());
+            accounts.add(row.account());
+        }
         String source = null;
         if (!accounts.isEmpty()) {
             var active = accounts.get(0);
             var photo = OWNER_PHOTOS.get(new SlotKey(directory, active.id()));
             if (photo != null && photo.label().equals(active.accountLabel())) source = photo.source();
         }
-        return new Directory(accounts, firstUnrecordedSignOut(), source);
+        return new Directory(accounts, firstUnrecordedSignOut(), source, selection);
     }
 
     private String firstUnrecordedSignOut() {

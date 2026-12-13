@@ -19,9 +19,12 @@ test('TV keeps its remote-only launcher and grants only Internet access for acco
   assert.deepEqual([...manifest.matchAll(/<uses-permission\s+android:name="([^"]+)"/g)].map(m => m[1]), ['android.permission.INTERNET']);
 });
 
-test('TV release inputs cover the reused Android account implementation', () => {
+test('TV release inputs cover reused Android provider sources', () => {
   const tv = JSON.parse(readFileSync(new URL('../.github/release.json', import.meta.url), 'utf8')).platforms['android-tv'];
-  for (const file of ['YouTubeAuth', 'TvYouTubeAuth', 'YouTubeLoginStore', 'HistoryResults', 'WatchPlayerContext', 'VideoThumbnails']) {
+  const gradle = readFileSync(new URL('../apps/android-tv/build.gradle.kts', import.meta.url), 'utf8');
+  const shared = gradle.match(/sources\.from\(listOf\(([\s\S]+?)\)\s*\.map/)[1];
+  assert.match(shared, /"PublicVideoSearch"/);
+  for (const [, file] of shared.matchAll(/"([A-Za-z]+)"/g)) {
     assert.ok(tv.inputs.includes(`apps/android/app/src/main/java/com/everyonesoftware/yourtube/${file}.java`), file);
   }
 });

@@ -4,7 +4,9 @@ The native **Living Room** development build is a separate Android TV package (`
 
 From **Home** in the side rail, press **Up** to focus your account, then **Right** to reach **Search** and **Settings** in the header. If signed out, **Up** goes directly to **Settings**; press **Left** for **Search**. Press **Down** from either header icon to focus the first action on the current page.
 
-Search, Subscriptions, History, and Settings are native screens. The account slice does not look up videos, show live feeds, or play video. It ships no illustrative mockup data.
+**Search YouTube** accepts keywords with or without signing in. Submit from the TV keyboard, or close the keyboard with Back and move down to **Submit search**. Results show the first page of public videos, with thumbnails and available channel, publication age, and duration. Search does not use account credentials or browser cookies. With the keyboard closed, Back returns to the control that opened Search and clears its query. The app ships no illustrative mockup data.
+
+Select a result to open the native TV player. It uses the phone app’s credential-free resolver for on-demand H.264/AAC playback. Back returns to the selected result. If the video is unavailable, you can retry or explicitly open it in YouTube. This unsupported interface does not work for every video or network. TV playback does not report to YouTube History yet.
 
 ## YouTube accounts
 
@@ -16,11 +18,29 @@ Pictures are kept only in memory. After the app process restarts, the button sho
 
 This uses the same unsupported YouTube TV device authorization as the phone app; see [the account contract](GOOGLE-AUTH.md). Selecting a saved sign-in does not require an account request. Profile lookup and approval use the provider. The TV stores refresh grants, profile routes, labels, and account order together in one encrypted file backed by Android Keystore. Sign-out removes the saved account in one write without a separate key-deletion step. Access tokens and approval codes are not saved. If the app stops during renewal and can't recover the replacement grant, sign out of that account and connect it again. Sign-ins saved by a development build that used the older split-file layout must also be connected again. No live account acceptance is implied by the emulator tests.
 
+## Phone-to-TV parity checklist
+
+This tracks native Android phone features, not the mockups or Windows-only features. TV supports device pairing and profile selection, adds multiple saved Google sign-ins, and now has public search and basic native playback from results. Still to port:
+
+| Phone capability | Android TV work remaining |
+| --- | --- |
+| Home recommendations and Shorts | Render signed-in shelves, refresh, page, restore focus, and show publication-date fallback on visible cards. |
+| Subscriptions | Load uploads and channel filters, refresh and page, retain the selected filter, and expose channel actions. |
+| History | Load and refresh History, page older entries, filter loaded entries locally, and preserve the search field and focus. |
+| Playback and resume | Open the native player from every feed and remember position by video and selected identity across visits. |
+| Playback controls | Add explicit speed, quality, captions and chapter choices, descriptions, sharing and startup diagnostics. The TV player already fills the screen; phone rotation is not a TV control. |
+| SponsorBlock | Port opt-in settings, per-category handling, manual skip and Undo to remote controls. |
+| Account actions | Add Like, playlist membership and creation, and channel subscribe/unsubscribe with readback. |
+| History reporting | Port the opt-out and bounded playback checkpoints independently of the public playback transport. |
+| Settings | Add the alternate theme, installed version and TV-specific update flow. Never install the phone APK from TV. |
+
+Phone **Download** is unavailable, and the phone does not yet have dedicated Likes or Playlists browsing screens. Those are not existing phone features to port. Playback of files from device storage is out of scope on all platforms.
+
 ## Releases
 
 Use the **Android TV** row in the [latest release's Current Downloads](https://github.com/everyonesoftware/tuber/releases/latest). Its download is `Tuber-android-tv-<version>.apk`, not the Android phone APK. Install it on Android TV; this app does not use the phone or Windows in-app updater.
 
-The shared release workflow builds Android TV independently, signs it with Tuber's release key, and checks the exact signed APK on an Android TV emulator. Before staging, it removes the signed app and runs both native account fixture classes on a clean debug install on the same emulator. The debug APKs are never published. The APK version and build code come from the full Git commit count. TV-only releases use a plain `v0.1.N` tag so installed phone clients can still read the latest release index and find their own APK. The release description includes a separate Android TV What's New section when TV ships; unchanged platforms retain their original downloads.
+The shared release workflow builds Android TV independently, signs it with Tuber's release key, and checks the exact signed APK on an Android TV emulator. Before staging, it removes the signed app and runs native account, search, and playback fixtures on a clean debug install on the same emulator. The debug APKs are never published. The APK version and build code come from the full Git commit count. TV-only releases use a plain `v0.1.N` tag so installed phone clients can still read the latest release index and find their own APK. The release description includes a separate Android TV What's New section when TV ships; unchanged platforms retain their original downloads.
 
 ## Build and check
 
