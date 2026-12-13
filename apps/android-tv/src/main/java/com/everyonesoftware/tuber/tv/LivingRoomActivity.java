@@ -36,7 +36,8 @@ public final class LivingRoomActivity extends Activity {
         Destination(int label) { this.label = label; }
     }
 
-    private final View[] rail = new View[Destination.values().length];
+    private static final Destination[] RAIL = {Destination.HOME, Destination.SUBSCRIPTIONS, Destination.HISTORY};
+    private final View[] destinationActions = new View[Destination.values().length];
     private LinearLayout content;
 
     private View first, second;
@@ -102,12 +103,21 @@ public final class LivingRoomActivity extends Activity {
         avatarFrame.setVisibility(View.GONE);
         avatars = new VideoThumbnails(header, R.id.image_binding);
         header.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        TextView search = action(R.string.search, () -> select(Destination.SEARCH, R.string.search));
+        search.setText("");
+        search.setPadding(dp(12), 0, dp(12), 0);
+        search.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
+        search.setCompoundDrawableTintList(ColorStateList.valueOf(TEXT));
+        destinationActions[Destination.SEARCH.ordinal()] = search;
+        var searchSize = new LinearLayout.LayoutParams(dp(48), dp(44));
+        searchSize.rightMargin = dp(8);
+        header.addView(search, searchSize);
         TextView settings = action(R.string.settings, () -> select(Destination.SETTINGS, R.string.settings));
         settings.setText("\u2699\uFE0E");
         settings.setTextSize(24);
         settings.setGravity(Gravity.CENTER);
         settings.setPadding(0, 0, 0, 0);
-        rail[Destination.SETTINGS.ordinal()] = settings;
+        destinationActions[Destination.SETTINGS.ordinal()] = settings;
         header.addView(settings, new LinearLayout.LayoutParams(dp(48), dp(44)));
         root.addView(header, new LinearLayout.LayoutParams(MATCH, dp(46)));
 
@@ -117,10 +127,9 @@ public final class LivingRoomActivity extends Activity {
         root.addView(body, bodySize);
         LinearLayout nav = column();
         body.addView(nav, new LinearLayout.LayoutParams(dp(166), MATCH));
-        for (Destination entry : Destination.values()) {
-            if (entry == Destination.SETTINGS) continue;
+        for (Destination entry : RAIL) {
             View item = action(entry.label, () -> select(entry, entry.label));
-            rail[entry.ordinal()] = item;
+            destinationActions[entry.ordinal()] = item;
             add(nav, item, dp(47), 6);
         }
 
@@ -152,7 +161,7 @@ public final class LivingRoomActivity extends Activity {
         super.onDestroy();
     }
 
-    void focusSettings() { rail[Destination.SETTINGS.ordinal()].requestFocus(); }
+    void focusSettings() { destinationActions[Destination.SETTINGS.ordinal()].requestFocus(); }
 
     private void updateAccount(TvAccounts.Directory snapshot) {
         var active = snapshot.active();
@@ -244,41 +253,49 @@ public final class LivingRoomActivity extends Activity {
         }
         wireFocus();
         View requested = null;
-        for (View item : rail) if (item.getTag().equals(focusLabel)) requested = item;
+        for (View item : destinationActions) if (item.getTag().equals(focusLabel)) requested = item;
         if (second != null && second.getTag().equals(focusLabel)) requested = second;
         (requested != null ? requested : first).requestFocus();
     }
 
     private void wireFocus() {
         for (Destination entry : Destination.values()) {
-            int i = entry.ordinal();
-            View item = rail[i];
-            item.setSelected(entry == destination);
-            item.setNextFocusUpId(rail[(i + rail.length - 1) % rail.length].getId());
-            item.setNextFocusDownId(rail[(i + 1) % rail.length].getId());
+            destinationActions[entry.ordinal()].setSelected(entry == destination);
+        }
+        View search = destinationActions[Destination.SEARCH.ordinal()];
+        View settings = destinationActions[Destination.SETTINGS.ordinal()];
+        View headerEntry = currentAccount == null ? settings : accountAvatar;
+        for (int i = 0; i < RAIL.length; i++) {
+            View item = destinationActions[RAIL[i].ordinal()];
+            View up = i == 0 ? headerEntry : destinationActions[RAIL[i - 1].ordinal()];
+            View down = i == RAIL.length - 1 ? settings : destinationActions[RAIL[i + 1].ordinal()];
+            item.setNextFocusUpId(up.getId());
+            item.setNextFocusDownId(down.getId());
             item.setNextFocusLeftId(item.getId());
             item.setNextFocusRightId(first.getId());
         }
+        View contentLeft = destinationActions[(destination == Destination.SEARCH ? Destination.HOME : destination).ordinal()];
         for (View item : second == null ? new View[]{first} : new View[]{first, second}) {
-            item.setNextFocusLeftId(rail[destination.ordinal()].getId());
+            item.setNextFocusLeftId(contentLeft.getId());
             item.setNextFocusRightId(item.getId());
         }
-        first.setNextFocusUpId(rail[Destination.SETTINGS.ordinal()].getId());
+        first.setNextFocusUpId(headerEntry.getId());
         first.setNextFocusDownId(second == null ? first.getId() : second.getId());
         if (second != null) {
             second.setNextFocusUpId(first.getId());
             second.setNextFocusDownId(second.getId());
         }
-        View settings = rail[Destination.SETTINGS.ordinal()];
-        View headerEntry = currentAccount == null ? settings : accountAvatar;
-        rail[Destination.HOME.ordinal()].setNextFocusUpId(headerEntry.getId());
         View contentEntry = accountSettings == null ? first : accountSettings;
+        search.setNextFocusLeftId(currentAccount == null ? search.getId() : accountAvatar.getId());
+        search.setNextFocusRightId(settings.getId());
+        search.setNextFocusDownId(contentEntry.getId());
+        settings.setNextFocusLeftId(search.getId());
+        settings.setNextFocusRightId(first.getId());
+        settings.setNextFocusUpId(destinationActions[Destination.HISTORY.ordinal()].getId());
         settings.setNextFocusDownId(contentEntry.getId());
         if (currentAccount != null) {
-            settings.setNextFocusLeftId(accountAvatar.getId());
-            first.setNextFocusUpId(accountAvatar.getId());
             accountAvatar.setNextFocusDownId(first.getId());
-            accountAvatar.setNextFocusRightId(settings.getId());
+            accountAvatar.setNextFocusRightId(search.getId());
         }
         if (accountSettings != null) {
             first.setNextFocusUpId(accountSettings.getId());

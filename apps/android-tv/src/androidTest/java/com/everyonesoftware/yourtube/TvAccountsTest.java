@@ -286,7 +286,7 @@ public final class TvAccountsTest {
         }
     }
 
-    @Test public void remoteMovesFromHomeThroughAccountAndSettingsToContent() throws Exception {
+    @Test public void remoteMovesFromHomeThroughAccountSearchAndSettingsToContent() throws Exception {
         var test = InstrumentationRegistry.getInstrumentation();
         var context = test.getTargetContext();
         var accounts = new TvAccounts(new File(context.getNoBackupFilesDir(), "tv-accounts"),
@@ -301,6 +301,8 @@ public final class TvAccountsTest {
             awaitNode("Home", true);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
             awaitNode(avatar, true);
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+            awaitNode("Search", true);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             awaitNode("Settings", true);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);

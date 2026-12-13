@@ -32,21 +32,33 @@ async function screen(focused, ...visible) {
     (node.includes(`content-desc="${focused}"`) || node.includes(`text="${focused}"`))),
   `Expected focused: ${focused}; actual: ${nodes.find(node => node.includes('focused="true"')) ?? 'none'}`);
   for (const label of visible) assert.ok(xml.includes(`text="${label}"`), `Expected visible: ${label}`);
+  return nodes;
 }
 const key = name => run('shell','input','keyevent',`KEYCODE_${name}`);
 try {
-  await screen('Open Search','Recommended','From your subscriptions');
+  const home = await screen('Open Search','Recommended','From your subscriptions');
+  const searchButtons = home.filter(node => node.includes('content-desc="Search"'));
+  assert.equal(searchButtons.length, 1, 'Search must not also appear in the rail');
+  assert.ok(searchButtons[0].includes('text=""'), 'Search must be an icon-only button');
+  const gear = home.find(node => node.includes('content-desc="Settings"'));
+  const origin = node => node.match(/bounds="\[(\d+),(\d+)\]/).slice(1).map(Number);
+  const [searchX, searchY] = origin(searchButtons[0]);
+  const [settingsX, settingsY] = origin(gear);
+  assert.ok(searchX < settingsX && searchY === settingsY, 'Search must be beside and left of Settings');
   key('DPAD_DOWN'); await screen('View subscriptions');
   key('DPAD_LEFT'); await screen('Home');
-  key('DPAD_DOWN'); await screen('Search');
+  key('DPAD_UP'); await screen('Settings');
+  key('DPAD_LEFT'); await screen('Search');
   key('DPAD_CENTER'); await screen('Back to Home','Search YouTube');
   key('BACK'); await screen('Search','Recommended');
+  key('DPAD_DOWN'); await screen('Open Search');
+  key('DPAD_LEFT'); await screen('Home');
   key('DPAD_DOWN'); await screen('Subscriptions');
   key('DPAD_CENTER'); await screen('Back to Home','Latest uploads');
   key('BACK'); await screen('Subscriptions','Recommended');
   key('DPAD_DOWN'); key('DPAD_CENTER'); await screen('Back to Home','Recently watched');
   key('BACK'); await screen('History');
-  key('DPAD_UP'); key('DPAD_UP'); key('DPAD_UP'); key('DPAD_UP'); await screen('Settings');
+  key('DPAD_UP'); key('DPAD_UP'); key('DPAD_UP'); await screen('Settings');
   key('DPAD_CENTER'); await screen('Back to Home','Appearance','Root Cellar');
   key('DPAD_UP'); await screen('Connect YouTube');
   key('DPAD_CENTER'); await screen('Connect YouTube','Back');
