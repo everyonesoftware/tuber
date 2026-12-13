@@ -66,7 +66,7 @@ public final class SignInEntryTest {
         }
     }
 
-    @Test public void welcomeOffersSignInAndOfflinePlayerCanReturnToBrowsing() {
+    @Test public void welcomeOffersSignInWithoutADeviceVideoPicker() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             boolean[] ready = {false};
             long deadline = android.os.SystemClock.elapsedRealtime() + 8_000;
@@ -77,13 +77,9 @@ public final class SignInEntryTest {
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(android.R.id.content);
                 assertTrue("Welcome must offer YouTube sign-in", visible(root, "Sign in to YouTube"));
-                View local = root.findViewWithTag("local");
-                assertNotNull("Local playback must not require authorization", local);
-                local.performClick();
-                assertTrue(activity.findViewById(R.id.open_video).isShown());
-                assertTrue(visible(root, "Now playing"));
-                activity.findViewById(R.id.back_from_local).performClick();
-                assertTrue(visible(root, "Sign in to YouTube"));
+                assertNull("Welcome must not offer local playback", root.findViewWithTag("local"));
+                assertTrue(root.findViewWithTag("tab:Home").isShown());
+                assertTrue(root.findViewWithTag("settings").isShown());
             });
         }
     }

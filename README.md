@@ -33,7 +33,7 @@ All four platforms are in scope for both mockups and production builds:
 | --- | --- | --- |
 | Web | Existing interactive concept | Planned |
 | Windows | Existing interactive concept | Native history proof of concept |
-| Android (phone/tablet) | Existing phone concept; tablet adaptation planned | Native phone app for local video playback; tablet adaptation planned |
+| Android (phone/tablet) | Existing phone concept; tablet adaptation planned | [Native phone app](docs/ANDROID.md) for YouTube browsing and playback; tablet adaptation planned |
 | Android TV | Interactive keyboard-only TV concept | [Native Living Room](docs/ANDROID-TV.md); separate Android TV APK |
 
 Android TV requires its own TV-oriented mockup and interface, designed for remote/D-pad navigation, visible focus, readable viewing-distance typography, video browsing, playback, and account sign-in. Do not treat the phone mockup as the TV design.

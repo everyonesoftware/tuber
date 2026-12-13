@@ -201,6 +201,7 @@ public final class PlaybackTest {
     }
 
     @Test public void windowedLandscapeFitsViewportWithFullscreenControlsAndScrollableDetails() throws Exception {
+        String fixtureDetails = "Controlled playback details";
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Player[] player = {null};
             scenario.onActivity(activity -> activity.openSource(fixture(), false));
@@ -242,11 +243,13 @@ public final class PlaybackTest {
                 assertSame(player[0], stage(activity).getPlayer());
                 assertTrue(androidx.core.view.ViewCompat.getRootWindowInsets(root)
                         .isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars()));
+                TextView details = activity.findViewById(R.id.status);
+                details.setText(fixtureDetails);
                 assertTrue("Details start below the viewport", viewport.canScrollVertically(1));
-                assertFalse(activity.findViewById(R.id.open_video).getGlobalVisibleRect(new Rect()));
+                assertFalse(details.getGlobalVisibleRect(new Rect()));
             });
             swipeUpInPlayer(scenario);
-            awaitWindow(InstrumentationRegistry.getInstrumentation().getUiAutomation(), activityString(R.string.open_video));
+            awaitWindow(InstrumentationRegistry.getInstrumentation().getUiAutomation(), fixtureDetails);
             scenario.onActivity(activity -> {
                 assertTrue(activity.findViewById(R.id.local_player).getScrollY() > 0);
                 assertSame(player[0], stage(activity).getPlayer());
@@ -906,7 +909,6 @@ public final class PlaybackTest {
                 assertNotNull("Now playing title", title);
                 assertFalse(title.isShown());
                 assertFalse(containsLabel(root, "More to watch"));
-                assertFalse(activity.findViewById(R.id.back_from_local).isShown());
                 assertTrue(control(root, "closePlayer").performClick());
                 assertFalse(stage(activity).isShown());
                 assertNull(stage(activity).getPlayer());

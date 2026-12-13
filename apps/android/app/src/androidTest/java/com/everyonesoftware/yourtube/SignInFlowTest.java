@@ -366,6 +366,37 @@ public final class SignInFlowTest {
         });
     }
 
+    @Test public void backKeepsFailedSignOutVisibleUntilItCanBeRetried() throws Exception {
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var pending = new java.io.File(context.getNoBackupFilesDir(), "youtube-sign-in/login.new");
+        var obstruction = new java.io.File(pending, "obstruction");
+        withFixture(new Fake(false), store -> {
+            store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                await(scenario, "Recommended");
+                assertTrue(pending.mkdir());
+                try {
+                    assertTrue(obstruction.createNewFile());
+                    tap(scenario, "settings");
+                    tap(scenario, "signout");
+                    waitFor(scenario, activity -> signInModel(activity).retry == SignInModel.Retry.SIGN_OUT,
+                            "sign-out recovery is shown");
+                    scenario.onActivity(activity -> {
+                        activity.getOnBackPressedDispatcher().onBackPressed();
+                        assertFalse("Back must not discard incomplete sign-out", activity.isFinishing());
+                        assertEquals(SignInModel.Retry.SIGN_OUT, signInModel(activity).retry);
+                    });
+                } finally {
+                    obstruction.delete();
+                    pending.delete();
+                }
+                tap(scenario, "retry");
+                await(scenario, "Connect your YouTube account");
+                assertNull(store.load());
+            }
+        });
+    }
+
     @Test public void handoffSelectsBrandReadsHistoryRestoresAndSignsOut() throws Exception {
         Fake provider = new Fake(false);
         withFixture(provider, store -> {

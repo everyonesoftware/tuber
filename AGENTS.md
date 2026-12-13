@@ -2,7 +2,7 @@
 
 - Preserve existing web/Windows/Android/Android TV mockups. They contain illustrative data only; never feed it to production clients.
 - Current implementation slice is **native Windows Google device authorization + real YouTube history + read-only subscriptions (channels and latest videos)**. Subscriptions are source-implemented, not yet published or account-owner accepted. Other platforms remain planned, not silently removed.
-- Android phone development has started in `apps/android/`. See `docs/ANDROID.md` for its offline playback slice and verification commands. Do not use the Windows update feed or advertise an Android release before verified Android publication.
+- Android phone lives in `apps/android/`; Android TV lives in `apps/android-tv/`. See `docs/ANDROID.md` and `docs/ANDROID-TV.md` for implemented features and verification commands. Do not expose playback of files from device storage; controlled test media remains allowed. Keep each update feed platform-specific and verify publication before advertising a release.
 - Project code, tests and build automation must not use Python.
 - Native Windows uses C#/.NET 10 + WinUI, runtime embedded XAML, Music-style extended titlebar, Windows Credential Locker, and user-initiated Velopack Settings updates. No web wrapper or embedded Google password form.
 - Authentication is an unsupported SmartTube-style YouTube TV interface experiment. Do not claim official history API support or completed authenticated acceptance without real account-owner evidence. Do not claim history cards are timestamped watch events.

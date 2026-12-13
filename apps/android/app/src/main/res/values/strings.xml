@@ -38,14 +38,12 @@
     <string name="subscriptions_more_failed">Retry loading more videos</string>
     <string name="subscriptions_refresh">Refresh subscriptions</string>
 
-    <string name="local_status">Local playback</string>
-    <string name="open_video">Open a video file</string>
-    <string name="playback_error">Couldn’t play this video. Try opening it again or choose a different file.</string>
+    <string name="playback_error">Couldn’t play this video.</string>
     <string name="playback_resolving">Finding video streams…</string>
     <string name="playback_online_unavailable">Tuber couldn’t find playable streams for this video.</string>
     <string name="playback_online_error">Playback failed in Tuber.</string>
     <string name="playback_open_youtube">Open in YouTube</string>
-    <string name="picker_error">No file picker is available.</string>
+
     <string name="account_title">Account</string>
     <string name="settings">Settings</string>
     <string name="close_settings">Close settings</string>
@@ -78,8 +76,7 @@
     <string name="auth_connect_title">Connect your YouTube account</string>
     <string name="auth_connect_body">Sign in to see your YouTube watch history here. You’ll review access in your browser.</string>
     <string name="auth_signin">Sign in to YouTube</string>
-    <string name="auth_skip">Continue without signing in</string>
-    <string name="auth_local">Local playback</string>
+
     <string name="auth_cancel">Cancel</string>
     <string name="auth_restore">Checking saved sign-in…</string>
     <string name="auth_request">Requesting a code…</string>

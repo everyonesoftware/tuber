@@ -62,7 +62,8 @@ found=false
 for attempt in 1 2 3; do
     timeout 40 "${adb[@]}" shell uiautomator dump /sdcard/yourtube-smoke.xml
     ui=$(timeout 15 "${adb[@]}" shell cat /sdcard/yourtube-smoke.xml)
-    if [[ $ui == *'text="Sign in to YouTube"'* && $ui == *'text="Continue without signing in"'* ]]; then
+    if [[ $ui == *'text="Sign in to YouTube"'* && $ui == *'content-desc="Settings"'* &&
+          $ui != *'text="Continue without signing in"'* && $ui != *'text="Open a video file"'* ]]; then
         found=true
         break
     fi

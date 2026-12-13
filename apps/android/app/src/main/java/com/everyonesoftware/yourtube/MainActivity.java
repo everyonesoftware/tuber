@@ -25,8 +25,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -34,15 +33,15 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.media3.common.AudioAttributes;
-import androidx.media3.common.MediaItem;
+
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.ContentDataSource;
+
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.source.MediaSource;
-import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+
 
 import androidx.media3.ui.PlayerView;
 import java.net.URI;
@@ -62,8 +61,7 @@ public final class MainActivity extends ComponentActivity {
     static PublicVideoSource.Resolver resolverForTest;
     static GitHubApkClient updateClientForTest;
     static AndroidUpdateModel.InstallSupport updateInstallerForTest;
-    private final ActivityResultLauncher<String> videoPicker = registerForActivityResult(
-            new ActivityResultContracts.GetContent(), this::openDocument);
+
     private PlayerView stage;
     private PlayerOverlay overlay;
     private PlayerCaptions captions;
@@ -127,7 +125,6 @@ public final class MainActivity extends ComponentActivity {
         captions = new PlayerCaptions(overlay);
         chapterPanel = findViewById(R.id.player_chapters);
         status = findViewById(R.id.status);
-        local = savedInstanceState != null && savedInstanceState.getBoolean("local");
         if (savedInstanceState != null) {
             updateHistory = savedInstanceState.getBoolean("updateHistory", true);
             try { page = PhoneTabs.Page.valueOf(savedInstanceState.getString("tab", PhoneTabs.Page.Home.name())); }
@@ -144,8 +141,7 @@ public final class MainActivity extends ComponentActivity {
         theme.bind(mark, p -> mark.setImageResource(p.artwork));
         theme.bind(brand, p -> brand.setTextColor(p.text));
         theme.bind(status, p -> status.setTextColor(p.muted));
-        TextView localHint = findViewById(R.id.local_hint);
-        theme.bind(localHint, p -> localHint.setTextColor(p.muted));
+
         TextView channel = findViewById(R.id.online_channel);
         theme.bind(channel, p -> channel.setTextColor(p.accent));
         settingsButton = findViewById(R.id.settings_button);
@@ -154,8 +150,7 @@ public final class MainActivity extends ComponentActivity {
             settingsButton.setBackground(new RippleDrawable(ColorStateList.valueOf(p.selected), null,
                     PhoneTheme.shape(settingsButton, p.surface, p.surface, 0)));
         });
-        Button openVideo = findViewById(R.id.open_video);
-        bindAction(openVideo, true);
+
         TextView onlineTitle = findViewById(R.id.online_title);
         theme.bind(onlineTitle, p -> onlineTitle.setTextColor(p.text));
         Button retryOnline = findViewById(R.id.retry_online);
@@ -171,7 +166,7 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         tabs = new PhoneTabs(findViewById(R.id.phone_tabs), theme, this::selectPage);
-        playerAction(R.id.back_from_local, this::closePlayer);
+
         chapterPanel.bind(theme, this::seekChapter, () -> setChaptersOpen(false));
         overlay.bind(stage, theme, this::openPlaybackProgress,
                 this::closePlayer, this::togglePlayback, this::openPlayerAction, this::openPlayerVolume,
@@ -238,20 +233,13 @@ public final class MainActivity extends ComponentActivity {
             applyPlayerInsets(view);
             return windowInsets;
         });
-        openVideo.setOnClickListener(v -> {
-            if (player != null) player.pause();
-            try {
-                videoPicker.launch("video/*");
-            } catch (ActivityNotFoundException ignored) {
-                localHint.setText(R.string.picker_error);
-            }
-        });
+
         signIn = new ViewModelProvider(this).get(SignInModel.class);
         publicationDates = new VideoPublicationDates(root);
         channelActions = new ChannelSubscriptionActions(this, signIn, theme,
                 authForTest == null ? new VideoAccountClient() : channelActionsForTest,
                 accountActions.subscriptionButton(), overlay.subscriptionButton(), this::renderOnlineByline, overlay::armHide);
-        accountScreen = new SignInScreen(this, signIn, this::openBrowser, this::openOnline, () -> setLocal(true), theme,
+        accountScreen = new SignInScreen(this, signIn, this::openBrowser, this::openOnline, theme,
                 publicationDates, this::openCardChannelActions);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
@@ -265,8 +253,8 @@ public final class MainActivity extends ComponentActivity {
                     case ERROR -> {
                         if (signIn.retry == SignInModel.Retry.BEGIN) signIn.cancel();
                         else if (signIn.retry == SignInModel.Retry.HISTORY && page != PhoneTabs.Page.Home) selectPage(PhoneTabs.Page.Home);
-                        else if (signIn.retry == SignInModel.Retry.HISTORY) finish();
-                        else setLocal(true);
+                        // Keep incomplete sign-out visible until Retry can clear the saved login.
+                        else if (signIn.retry != SignInModel.Retry.SIGN_OUT) finish();
                     }
                     default -> {
                         if (page != PhoneTabs.Page.Home) selectPage(PhoneTabs.Page.Home);
@@ -282,13 +270,6 @@ public final class MainActivity extends ComponentActivity {
         updates.checkOnLaunch(updateClientForTest, updateInstallerForTest);
     }
 
-    private void playerAction(int id, Runnable action) {
-        Button button = findViewById(id);
-        bindAction(button, false);
-        button.setTextSize(21);
-        button.setPadding(0, 0, 0, 0);
-        button.setOnClickListener(v -> action.run());
-    }
 
     private void bindAction(Button button, boolean primary) {
         button.setAllCaps(false);
@@ -667,9 +648,7 @@ public final class MainActivity extends ComponentActivity {
         boolean brandedBrowse = page == PhoneTabs.Page.Home || page == PhoneTabs.Page.Subscriptions;
         title.setText(watch ? R.string.nav_now_playing : !settingsOpen && browse && !brandedBrowse ? page.label : R.string.app_name);
         findViewById(R.id.brand_mark).setVisibility(!local && (!browse || brandedBrowse) ? View.VISIBLE : View.GONE);
-        findViewById(R.id.back_from_local).setVisibility(watch && !hasMedia ? View.VISIBLE : View.GONE);
-        findViewById(R.id.open_video).setVisibility(onlineVideo == null ? View.VISIBLE : View.GONE);
-        findViewById(R.id.local_hint).setVisibility(hasMedia ? View.GONE : View.VISIBLE);
+
         overlay.setVisibility(hasMedia ? View.VISIBLE : View.GONE);
         overlay.setSession(player, watch && hasMedia, fullscreen, onlineError != 0 || player != null && player.getPlayerError() != null);
         sponsorPlayback.refresh();
@@ -776,7 +755,7 @@ public final class MainActivity extends ComponentActivity {
         releasePlayer();
         startup = null;
         status.setText(null);
-        ((TextView) findViewById(R.id.local_hint)).setText(R.string.local_status);
+
         setLocal(false);
     }
 
@@ -940,7 +919,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putBoolean("local", local && onlineVideo == null);
+
         outState.putBoolean("settingsOpen", settings.isShown());
         outState.putBoolean("updateHistory", updateHistory);
         outState.putString("tab", page.name());
@@ -957,20 +936,12 @@ public final class MainActivity extends ComponentActivity {
         super.onDestroy();
     }
 
-    private void openDocument(Uri uri) {
-        if (uri == null) return;
-        if (!"content".equals(uri.getScheme())) {
-            ((TextView) findViewById(R.id.local_hint)).setText(R.string.playback_error);
-            return;
-        }
-        openSource(new ProgressiveMediaSource.Factory(() -> new ContentDataSource(this))
-                .createMediaSource(MediaItem.fromUri(uri)), true);
-    }
-
+    @VisibleForTesting
     void openSource(MediaSource source, boolean autoplay) {
         openSource(source, autoplay, Collections.emptyList());
     }
 
+    @VisibleForTesting
     void openSource(MediaSource source, boolean autoplay, List<VideoChapters.Chapter> chapters) {
         resetPlayerViewport();
         cancelWatchHistory();

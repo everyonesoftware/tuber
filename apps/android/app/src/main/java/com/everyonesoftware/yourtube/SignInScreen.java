@@ -54,7 +54,7 @@ final class SignInScreen {
     private final Consumer<URI> launchBrowser;
     private final Consumer<YouTubeAuth.Video> playVideo;
     private final BiConsumer<View, YouTubeAuth.Video> openChannelActions;
-    private final Runnable local;
+
 
     private final PhoneTheme theme;
     private final VideoThumbnails thumbnails;
@@ -74,7 +74,7 @@ final class SignInScreen {
     private YouTubeAuth.Identity thumbnailOwner;
 
     SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser,
-            Consumer<YouTubeAuth.Video> playVideo, Runnable local, PhoneTheme theme, VideoPublicationDates publicationDates,
+            Consumer<YouTubeAuth.Video> playVideo, PhoneTheme theme, VideoPublicationDates publicationDates,
             BiConsumer<View, YouTubeAuth.Video> openChannelActions) {
         context = activity;
         scroll = activity.findViewById(R.id.account_scroll);
@@ -85,7 +85,7 @@ final class SignInScreen {
         this.launchBrowser = launchBrowser;
         this.playVideo = playVideo;
         this.openChannelActions = openChannelActions;
-        this.local = local;
+
 
         this.theme = theme;
         this.publicationDates = publicationDates;
@@ -355,11 +355,9 @@ final class SignInScreen {
                 heading(R.string.auth_connect_title);
                 body(R.string.auth_connect_body);
                 action("signin", R.string.auth_signin, true, model::begin);
-                action("local", R.string.auth_skip, false, local);
             }
             case RESTORE -> {
                 progress(model.isSigningOut() ? R.string.auth_signout_wait : R.string.auth_restore);
-                action("local", R.string.auth_local, false, local);
             }
             case REQUEST -> {
                 progress(R.string.auth_request);
@@ -437,8 +435,7 @@ final class SignInScreen {
                 int retryLabel = model.message == R.string.auth_expired ? R.string.auth_new_code : R.string.auth_retry;
                 action("retry", retryLabel, true, model::retry);
                 if (model.retry == SignInModel.Retry.HISTORY) setHistoryActionsEnabled();
-                if (model.retry == SignInModel.Retry.SIGN_OUT) action("local", R.string.auth_local, false, local);
-                else if (model.retry != SignInModel.Retry.HISTORY) cancel();
+                else if (model.retry != SignInModel.Retry.SIGN_OUT) cancel();
             }
         }
     }
