@@ -15,6 +15,8 @@ internal sealed partial class MainWindow
     private string? channelDetailsName;
     private string? subscriptionNotice;
     private bool subscriptionBusy;
+    private bool subscriptionChanging;
+    private RollingAccountIcon subscriptionArtwork = null!;
     private ContentDialog? subscriptionDialog;
 
     private void QueueSubscriptionFeedRefresh(HistoryVideo? origin, bool restoreFocus = true)
@@ -62,6 +64,8 @@ internal sealed partial class MainWindow
 
     private void WireChannelSubscriptions()
     {
+        subscriptionArtwork = CreateRollingArtwork("Subscription");
+        C<Grid>("PlayerSubscriptionArtwork").Children.Add(subscriptionArtwork.View);
         C<Button>("PlayerSubscriptionButton").Click += async (sender, _) => await UseSubscriptionActionAsync((Button)sender);
         C<Button>("ChannelSubscriptionButton").Click += async (sender, _) => await UseSubscriptionActionAsync((Button)sender);
         C<Button>("PlayerChannelButton").Click += (_, _) =>
@@ -119,7 +123,8 @@ internal sealed partial class MainWindow
         videoSubscription = null;
         channelDetailsName = null;
         subscriptionNotice = null;
-        subscriptionBusy = false;
+        subscriptionBusy = subscriptionChanging = false;
+        subscriptionArtwork.SetState(null, working: false, animate: false);
     }
 
     private void UpdateSubscriptionContext(HistoryVideo? selected)
@@ -161,16 +166,16 @@ internal sealed partial class MainWindow
         C<TextBlock>("ChannelOriginVideo").Text = current is null ? "" : $"Video: {current.Video.Title}";
         var player = C<Button>("PlayerSubscriptionButton");
         bool subscribed = channel is { IsSubscribed: true };
-        var action = subscriptionBusy ? (channel is null ? "Checking subscription status…" : "Updating subscription…") :
+        var action = subscriptionChanging ? (subscribed ? "Unsubscribing…" : "Subscribing…") : subscriptionBusy ? "Checking subscription status…" :
             channel is null ? "Retry subscription check" : subscribed ? "Unsubscribe" : "Subscribe";
-        C<Grid>("PlayerSubscriptionOutline").Visibility = ToVisibility(!subscribed);
-        C<Grid>("PlayerSubscriptionFilled").Visibility = ToVisibility(subscribed);
+        subscriptionArtwork.SetState(channel?.IsSubscribed, subscriptionChanging, volumeMotionSettings.AnimationsEnabled);
         AutomationProperties.SetName(player, channel is not null && !subscriptionBusy
             ? subscribed ? $"Unsubscribe from {channel.Name}" : $"Subscribe to {channel.Name}" : action);
         AutomationProperties.SetItemStatus(player, subscriptionBusy ? "Busy" : channel is null ? "Unknown" : subscribed ? "Subscribed" : "Not subscribed");
         ToolTipService.SetToolTip(player, action);
         player.IsEnabled = current is not null && !subscriptionBusy;
         player.Visibility = ToVisibility(current is not null);
+        UpdatePlayerControlsVisibility();
 
         var button = C<Button>("ChannelSubscriptionButton");
         var label = channel is null ? (subscriptionBusy ? "Checking…" : "Retry subscription check") : subscribed ? "Subscribed" : "Subscribe";
@@ -210,12 +215,12 @@ internal sealed partial class MainWindow
             }
         }
 
-        subscriptionBusy = true;
+        subscriptionBusy = subscriptionChanging = true;
         subscriptionNotice = null;
         RenderSubscriptionActions();
         var result = await context.Controller.ChangeVideoSubscriptionAsync(context.Account, context.Video.VideoId, channel, subscribe, context.Lifetime.Token);
         if (!OwnsSubscription(context)) return;
-        subscriptionBusy = false;
+        subscriptionBusy = subscriptionChanging = false;
         videoSubscription = result is { Confirmed: true } ? result.Channel : null;
         subscriptionNotice = result is { Confirmed: true }
             ? null

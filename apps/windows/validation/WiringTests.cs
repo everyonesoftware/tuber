@@ -148,19 +148,23 @@ internal static class WiringTests
             "native video and channel details both expose subscription actions, with a channel link below the player");
         var channelView = File.ReadAllText(Path.Combine(app, "ChannelSubscriptionView.cs"));
         var subscribe = xml.Descendants().Single(element => (string?)element.Attribute(x + "Name") == "PlayerSubscriptionButton");
-        var subscriptionOutline = subscribe.Descendants().SingleOrDefault(element => (string?)element.Attribute(x + "Name") == "PlayerSubscriptionOutline");
-        var subscriptionFilled = subscribe.Descendants().SingleOrDefault(element => (string?)element.Attribute(x + "Name") == "PlayerSubscriptionFilled");
+        var subscriptionArt = xml.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Key") == "PlayerSubscriptionArtworkTemplate");
+        XElement? SubscriptionPart(string part) => subscriptionArt?.Descendants().SingleOrDefault(e => (string?)e.Attribute(x + "Name") == "Subscription" + part);
         StateTests.Verify((string?)subscribe.Parent?.Attribute(x + "Name") == "PlayerTrailingControls" &&
             (string?)subscribe.ElementsBeforeSelf().Last().Attribute(x + "Name") == "PlayerSaveButton" &&
             (string?)subscribe.ElementsAfterSelf().First().Attribute(x + "Name") == "PlayerDownloadButton" &&
-            subscribe.Attribute("Content") is null && subscriptionOutline?.Elements().Count(e => e.Name.LocalName == "Path") == 3 &&
-            subscriptionFilled?.Elements().Count(e => e.Name.LocalName == "Path") == 3 &&
-            (string?)subscriptionFilled.Elements().ElementAt(1).Attribute("Fill") == "{ThemeResource PlayerAccountAccentBrush}" &&
-            (string?)subscriptionOutline.Elements().Last().Attribute("Data") == (string?)subscriptionFilled.Elements().Last().Attribute("Data") &&
+            subscribe.Attribute("Content") is null &&
+            (string?)SubscriptionPart("Confirmed")?.Attribute("Fill") == "{ThemeResource PlayerAccountAccentBrush}" &&
+            (string?)SubscriptionPart("Check")?.Attribute("Stroke") == "{ThemeResource PlayerAccountCheckBrush}" &&
+            SubscriptionPart("Check")?.Attribute("Fill") is null &&
+            (string?)SubscriptionPart("Band")?.Attribute("Visibility") == "Collapsed" &&
+            channelView.Contains("CreateRollingArtwork(\"Subscription\")") &&
+            channelView.Contains("subscriptionArtwork.SetState(channel?.IsSubscribed, subscriptionChanging, volumeMotionSettings.AnimationsEnabled)") &&
+            Regex.IsMatch(channelView, @"subscriptionChanging = true;\s*subscriptionNotice = null;\s*RenderSubscriptionActions\(\);\s*var result = await context.Controller.ChangeVideoSubscriptionAsync") &&
+            Regex.IsMatch(channelView, @"subscriptionBusy = subscriptionChanging = false;\s*videoSubscription = result is \{ Confirmed: true \}") &&
             channelView.Contains("ToolTipService.SetToolTip(player, action)") &&
-            channelView.Contains("channel is { IsSubscribed: true }") &&
             !channelView.Contains("player.Content ="),
-            "the icon-only subscription toolbar slot preserves the play outline and fills the tile with the confirmed account accent");
+            "subscription keeps the play outline and uses the shared rolling band only during a confirmed user-requested change");
         var browseChannelView = File.ReadAllText(Path.Combine(app, "BrowseChannelSubscription.cs"));
         var cardView = File.ReadAllText(Path.Combine(app, "LibraryView.cs"));
         var homeTemplate = xml.Descendants().Single(element => (string?)element.Attribute(x + "Key") == "HomeShelfTemplate");

@@ -168,6 +168,20 @@
               Data="M7.8,10.2 L12,3.5 C12.4,2.8 13.6,3.1 13.6,4.1 V9.1 H18.7 A2,2 0 0 1 20.7,11.5 L19.3,18.9 A2,2 0 0 1 17.3,20.5 H10.8 L7.8,19.4 Z M4,10 H6.8 Q7.8,10 7.8,11 V19.5 Q7.8,20.5 6.8,20.5 H4 Q3,20.5 3,19.5 V11 Q3,10 4,10 Z"/>
       </Grid>
     </DataTemplate>
+    <DataTemplate x:Key="PlayerSubscriptionArtworkTemplate">
+      <Grid Width="18" Height="18" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+        <Path x:Name="SubscriptionConfirmed" Visibility="Collapsed" Stretch="None" StrokeLineJoin="Round" StrokeThickness="1.25"
+              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="{ThemeResource PlayerAccountAccentBrush}" Stroke="{ThemeResource PlayerAccountAccentBrush}"
+              Data="M5,1.5 H13 M3.5,4 H14.5 M2.5,6.5 H15.5 Q16.5,6.5 16.5,7.5 V15.5 Q16.5,16.5 15.5,16.5 H2.5 Q1.5,16.5 1.5,15.5 V7.5 Q1.5,6.5 2.5,6.5 Z"/>
+        <Path x:Name="SubscriptionBand" Visibility="Collapsed" Stretch="None"
+              Data="M2.5,6.5 H15.5 Q16.5,6.5 16.5,7.5 V15.5 Q16.5,16.5 15.5,16.5 H2.5 Q1.5,16.5 1.5,15.5 V7.5 Q1.5,6.5 2.5,6.5 Z"/>
+        <Path x:Name="SubscriptionOutline" Stretch="None" StrokeLineJoin="Round" StrokeThickness="1.25"
+              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{ThemeResource TextFillColorPrimaryBrush}"
+              Data="M5,1.5 H13 M3.5,4 H14.5 M2.5,6.5 H15.5 Q16.5,6.5 16.5,7.5 V15.5 Q16.5,16.5 15.5,16.5 H2.5 Q1.5,16.5 1.5,15.5 V7.5 Q1.5,6.5 2.5,6.5 Z M7.5,9 L11.5,11.5 L7.5,14 Z"/>
+        <Path x:Name="SubscriptionCheck" Visibility="Collapsed" Stretch="None" StrokeLineJoin="Round" StrokeThickness="1.25"
+              Stroke="{ThemeResource PlayerAccountCheckBrush}" Data="M7.5,9 L11.5,11.5 L7.5,14 Z"/>
+      </Grid>
+    </DataTemplate>
     <DataTemplate x:Key="PlayerSaveArtworkTemplate">
       <Grid Width="24" Height="24" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
         <Path x:Name="SaveConfirmed" Fill="{ThemeResource PlayerAccountAccentBrush}" Stroke="{ThemeResource PlayerAccountAccentBrush}"
@@ -609,18 +623,7 @@
                   <Button.Flyout><Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterStyle="{StaticResource DownloadFormatsPresenter}"/></Button.Flyout>
                 </Button>
                 <Button x:Name="PlayerSubscriptionButton" IsEnabled="False" Visibility="Collapsed" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Subscribe" AutomationProperties.Name="Subscribe" AutomationProperties.ItemStatus="Unknown">
-                  <Grid Width="18" Height="18" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                    <Grid x:Name="PlayerSubscriptionOutline">
-                      <Path Data="M5,1.5 H13 M3.5,4 H14.5" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                      <Path Data="M2.5,6.5 H15.5 Q16.5,6.5 16.5,7.5 V15.5 Q16.5,16.5 15.5,16.5 H2.5 Q1.5,16.5 1.5,15.5 V7.5 Q1.5,6.5 2.5,6.5 Z" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.25"/>
-                      <Path Data="M7.5,9 L11.5,11.5 L7.5,14 Z" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.25" StrokeLineJoin="Round"/>
-                    </Grid>
-                    <Grid x:Name="PlayerSubscriptionFilled" Visibility="Collapsed">
-                      <Path Data="M5,1.5 H13 M3.5,4 H14.5" Stroke="{ThemeResource PlayerAccountAccentBrush}" StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                      <Path Data="M2.5,6.5 H15.5 Q16.5,6.5 16.5,7.5 V15.5 Q16.5,16.5 15.5,16.5 H2.5 Q1.5,16.5 1.5,15.5 V7.5 Q1.5,6.5 2.5,6.5 Z" Fill="{ThemeResource PlayerAccountAccentBrush}" Stroke="{ThemeResource PlayerAccountAccentBrush}" StrokeThickness="1.25"/>
-                      <Path Data="M7.5,9 L11.5,11.5 L7.5,14 Z" Stroke="{ThemeResource PlayerAccountCheckBrush}" StrokeThickness="1.25" StrokeLineJoin="Round"/>
-                    </Grid>
-                  </Grid>
+                  <Grid x:Name="PlayerSubscriptionArtwork" Width="18" Height="18" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                 </Button>
                 <Button x:Name="PlayerDownloadButton" IsEnabled="False" MinWidth="28" Padding="5,6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Download video" AutomationProperties.Name="Download video">
                   <FontIcon Glyph="&#xE896;" FontSize="18"/>

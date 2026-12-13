@@ -41,15 +41,17 @@ internal static class SliderVisualProof
         await Until(() => seekThumb.ActualWidth > 0 && volume.ActualWidth > 0, null, timeout.Token);
         stage("subscription-toolbar-artwork");
         var subscribe = Named<Button>("PlayerSubscriptionButton");
-        var outlineTile = Named<Grid>("PlayerSubscriptionOutline");
-        var filledTile = Named<Grid>("PlayerSubscriptionFilled");
+        var artwork = new YourTube.App.RollingAccountIcon((DataTemplate)root.Resources["PlayerSubscriptionArtworkTemplate"], "Subscription");
+        Named<Grid>("PlayerSubscriptionArtwork").Children.Add(artwork.View);
         subscribe.Visibility = Visibility.Visible;
         root.UpdateLayout();
-        Require(subscribe.ActualWidth > 0 && Near(outlineTile.ActualWidth, 18));
-        var outlineCard = (Microsoft.UI.Xaml.Shapes.Path)outlineTile.Children[1];
-        var outlinePlay = (Microsoft.UI.Xaml.Shapes.Path)outlineTile.Children[2];
-        var filledCard = (Microsoft.UI.Xaml.Shapes.Path)filledTile.Children[1];
-        var filledPlay = (Microsoft.UI.Xaml.Shapes.Path)filledTile.Children[2];
+        Require(subscribe.ActualWidth > 0 && Near(artwork.View.ActualWidth, 18));
+        var drawing = (Grid)artwork.View.Child;
+        Microsoft.UI.Xaml.Shapes.Path Part(string name) => (Microsoft.UI.Xaml.Shapes.Path)drawing.FindName("Subscription" + name);
+        var outline = Part("Outline");
+        var band = Part("Band");
+        var filledCard = Part("Confirmed");
+        var filledPlay = Part("Check");
         var likeTemplate = (DataTemplate)root.Resources["PlayerLikeArtworkTemplate"];
         var saveTemplate = (DataTemplate)root.Resources["PlayerSaveArtworkTemplate"];
         // Realize both neighboring templates in the same resource scope before comparing their theme brushes.
@@ -57,15 +59,26 @@ internal static class SliderVisualProof
         var save = (Grid)saveTemplate.LoadContent();
         Named<Grid>("PlayerLikeArtwork").Children.Add(like);
         Named<Grid>("PlayerSaveArtwork").Children.Add(save);
-        Require(outlineCard.Fill is null && outlinePlay.Fill is null && outlinePlay.Stroke is SolidColorBrush);
-        outlineTile.Visibility = Visibility.Collapsed;
-        filledTile.Visibility = Visibility.Visible;
-        root.UpdateLayout();
-        Require(Near(filledTile.ActualWidth, 18));
+        artwork.SetState(false, false, true);
+        Require(outline.Fill is null && outline.Stroke is SolidColorBrush && band.Visibility == Visibility.Collapsed);
+        artwork.SetState(false, true, true);
+        Require(outline.Visibility == Visibility.Visible && band.Visibility == Visibility.Visible && filledCard.Visibility == Visibility.Collapsed);
+        var animatedOffset = (TranslateTransform)((LinearGradientBrush)band.Fill).Transform;
+        await Until(() => animatedOffset.Y < -0.5, null, timeout.Token);
+        artwork.SetState(true, false, true);
+        Require(outline.Visibility == Visibility.Collapsed && band.Fill is null && filledCard.Visibility == Visibility.Visible && filledPlay.Visibility == Visibility.Visible);
         var accent = ((SolidColorBrush)filledCard.Fill).Color;
         Require(accent.Equals(((SolidColorBrush)((Microsoft.UI.Xaml.Shapes.Path)like.FindName("LikeConfirmed")).Fill).Color) &&
             accent.Equals(((SolidColorBrush)((Microsoft.UI.Xaml.Shapes.Path)save.FindName("SaveConfirmed")).Fill).Color) &&
             filledPlay.Fill is null && !accent.Equals(((SolidColorBrush)filledPlay.Stroke).Color));
+        artwork.SetState(true, true, false);
+        var staticOffset = (band.Fill as LinearGradientBrush)?.Transform as TranslateTransform
+            ?? throw new InvalidOperationException("The reduced-motion subscription band has no gradient transform.");
+        Require(band.Visibility == Visibility.Visible && outline.Visibility == Visibility.Visible && filledCard.Visibility == Visibility.Collapsed);
+        await Task.Delay(100, timeout.Token);
+        Require(staticOffset.Y == 0);
+        artwork.SetState(false, false, false);
+        Require(band.Fill is null && outline.Visibility == Visibility.Visible && filledCard.Visibility == Visibility.Collapsed);
         var trailing = Named<StackPanel>("PlayerTrailingControls");
         Require(Bounds(Named<Button>("PlayerSaveButton"), trailing).Right <= Bounds(subscribe, trailing).Left &&
             Bounds(subscribe, trailing).Right <= Bounds(Named<Button>("PlayerDownloadButton"), trailing).Left);

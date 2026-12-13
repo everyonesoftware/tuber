@@ -1089,7 +1089,7 @@ internal sealed partial class MainWindow : Window
         var overlay = C<Grid>("PlayerOverlay");
         if (overlay.Visibility != Visibility.Visible) return;
         bool interacting = openPlayerFlyouts.Count > 0 || playerProgressOpen || playerDownloadOpen || playerShareOpen || playerSaveOpen || downloadPicking || seekPointer is not null ||
-            volumeHovered || volumePointer is not null || videoAccountContext is { UserOperation: true };
+            volumeHovered || volumePointer is not null || videoAccountContext is { UserOperation: true } || subscriptionChanging || subscriptionDialog is not null;
         if (!interacting && root.XamlRoot is { } xamlRoot &&
             FocusManager.GetFocusedElement(xamlRoot) is Control { FocusState: FocusState.Keyboard } focused)
         {

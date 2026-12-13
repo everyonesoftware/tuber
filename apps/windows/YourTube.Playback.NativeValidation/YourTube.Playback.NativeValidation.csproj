@@ -39,6 +39,7 @@
     <Compile Include="../YourTube.App/HomeShelfLayout.cs" Link="HomeShelfLayout.cs" />
     <Compile Include="../YourTube.App/HomeShelfRow.cs" Link="HomeShelfRow.cs" />
     <Compile Include="../YourTube.App/BrowserPolicy.cs" Link="BrowserPolicy.cs" />
+    <Compile Include="../YourTube.App/RollingAccountIcon.cs" Link="RollingAccountIcon.cs" />
   </ItemGroup>
   <Target Name="PublishMergedWinUIResources" AfterTargets="Publish" Condition="'$(OS)' == 'Windows_NT'">
     <Error Condition="!Exists('$(ProjectPriFullPath)')" Text="Native playback proof requires the real WinUI resource index." />
