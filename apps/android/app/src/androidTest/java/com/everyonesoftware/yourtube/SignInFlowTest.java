@@ -1001,25 +1001,33 @@ public final class SignInFlowTest {
                     assertFullyVisible(more);
                     assertSubscriptionPixels(a, action, false, false);
                 });
-                PlaybackTest.tapView(scenario, a -> watchControl(a, portrait), .5f, .5f);
-                assertTrue(enteredWrite.await(5, TimeUnit.SECONDS));
-                assertPendingSubscriptionBand(scenario, portrait);
-                scenario.onActivity(a -> {
-                    View action = watchControl(a, portrait);
-                    assertTrue(hasState(action, "Working"));
-                    assertSubscriptionLoop(a, (SubscriptionGlyph) ((ImageView) action).getDrawable());
-                    action.performClick(); // Bypasses View's disabled touch gate; the scope must also reject it.
-                });
-                releaseWrite.countDown();
-                assertTrue(enteredReadback.await(5, TimeUnit.SECONDS));
-                assertPendingSubscriptionBand(scenario, portrait);
-                scenario.onActivity(a -> a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
-                PlaybackTest.awaitOrientation(scenario, android.content.res.Configuration.ORIENTATION_LANDSCAPE);
-                assertPendingSubscriptionBand(scenario, dock);
-                scenario.onActivity(a -> a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+                var active = new AtomicReference<MainActivity>();
+                scenario.onActivity(active::set);
+                MainActivity activity = active.get();
+                var instrumentation = InstrumentationRegistry.getInstrumentation();
+                try {
+                    // The synthetic replies, not main-loop idleness, delimit the running animation.
+                    PlaybackTest.injectTap(scenario, a -> watchControl(a, portrait), .5f, .5f);
+                    assertTrue("Portrait touch must dispatch Subscribe", enteredWrite.await(5, TimeUnit.SECONDS));
+                    assertPendingSubscriptionBand(activity, portrait, android.content.res.Configuration.ORIENTATION_PORTRAIT, 1600);
+                    inspectRunningSubscription(() -> {
+                        View action = watchControl(activity, portrait);
+                        assertTrue(hasState(action, "Working"));
+                        assertSubscriptionLoop(activity, (SubscriptionGlyph) ((ImageView) action).getDrawable());
+                        action.performClick(); // A second activation must not dispatch while the first is pending.
+                    });
+                    releaseWrite.countDown();
+                    assertTrue("Subscribe must read back provider state", enteredReadback.await(5, TimeUnit.SECONDS));
+                    assertPendingSubscriptionBand(activity, portrait, android.content.res.Configuration.ORIENTATION_PORTRAIT, 1600);
+                    instrumentation.runOnMainSync(() -> activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
+                    assertPendingSubscriptionBand(activity, dock, android.content.res.Configuration.ORIENTATION_LANDSCAPE, 10_000);
+                    instrumentation.runOnMainSync(() -> activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+                    assertEquals(1, writes.get());
+                } finally {
+                    releaseWrite.countDown();
+                    releaseReadback.countDown();
+                }
                 PlaybackTest.awaitOrientation(scenario, android.content.res.Configuration.ORIENTATION_PORTRAIT);
-                assertEquals(1, writes.get());
-                releaseReadback.countDown();
                 waitFor(scenario, a -> hasState(watchControl(a, portrait), "Not yet confirmed"), "unknown after missing readback");
                 assertEquals(1, writes.get());
                 scenario.onActivity(a -> assertSubscriptionPixels(a, watchControl(a, portrait), false, false));
@@ -1041,12 +1049,14 @@ public final class SignInFlowTest {
                     assertFullyVisible(watchControl(a, "playerAction:like"));
                     assertFullyVisible(watchControl(a, "playerAction:save"));
                 });
-                PlaybackTest.tapView(scenario, a -> watchControl(a, "playerAction:fullscreen"), .5f, .5f);
+                // Rotate the real window, but invoke the native actions directly around immersive-mode transitions.
+                // The portrait Subscribe above uses real touch; here we verify the fullscreen target and dialog.
+                tap(scenario, "playerAction:fullscreen");
                 waitFor(scenario, a -> !watchControl(a, "closePlayer").isShown() && hasState(watchControl(a, dock), "Subscribed"),
                         "filled subscription in fullscreen");
                 scenario.onActivity(a -> assertSubscriptionPixels(a, watchControl(a, dock), true, true));
                 assertEquals(beforeRecheck + 1, reads.get());
-                PlaybackTest.tapView(scenario, a -> watchControl(a, dock), .5f, .5f);
+                tap(scenario, dock);
                 waitFor(scenario, a -> {
                     View cancel = dialogTag("cancelChannelUnsubscribe");
                     return cancel != null && cancel.hasFocus() && visible(cancel.getRootView(), "Unsubscribe from Verified Studio?");
@@ -1057,16 +1067,13 @@ public final class SignInFlowTest {
                 scenario.onActivity(a -> assertSubscriptionPixels(a, watchControl(a, dock), true, true));
                 assertEquals(1, writes.get());
                 assertEquals(beforeRecheck + 1, reads.get());
-                PlaybackTest.tapView(scenario, a -> watchControl(a, dock), .5f, .5f);
+                tap(scenario, dock);
                 waitFor(scenario, a -> dialogTag("confirmChannelUnsubscribe") != null, "fullscreen confirmation reopened");
                 scenario.onActivity(a -> assertTrue(dialogTag("confirmChannelUnsubscribe").performClick()));
                 waitFor(scenario, a -> hasState(watchControl(a, dock), "Not subscribed"), "fullscreen unsubscribe readback");
                 scenario.onActivity(a -> assertSubscriptionPixels(a, watchControl(a, dock), true, false));
                 assertEquals(2, writes.get());
                 assertEquals(beforeRecheck + 3, reads.get());
-            } finally {
-                releaseWrite.countDown();
-                releaseReadback.countDown();
             }
         });
     }
@@ -1112,19 +1119,31 @@ public final class SignInFlowTest {
         }
     }
 
-    private static void assertPendingSubscriptionBand(ActivityScenario<MainActivity> scenario, String tag) {
-        long deadline = SystemClock.uptimeMillis() + 1600; // Sample at least one complete loop, even if the stripe is currently clipped out.
+    private static void assertPendingSubscriptionBand(MainActivity activity, String tag, int orientation, long timeoutMs) {
+        long deadline = SystemClock.uptimeMillis() + timeoutMs;
         do {
             boolean[] found = {false};
-            scenario.onActivity(a -> {
-                View view = watchControl(a, tag);
+            inspectRunningSubscription(() -> {
+                View view = watchControl(activity, tag);
+                if (view == null || !view.isShown() || !view.getGlobalVisibleRect(new android.graphics.Rect())
+                        || activity.getResources().getConfiguration().orientation != orientation) return;
                 assertTrue(hasState(view, "Working"));
-                found[0] = hasPendingSubscriptionBand(a, view);
+                found[0] = hasPendingSubscriptionBand(activity, view);
             });
             if (found[0]) return;
             SystemClock.sleep(50);
         } while (SystemClock.uptimeMillis() < deadline);
-        fail("Explicit pending subscription must draw the accent band inside the tile");
+        fail("Explicit pending subscription must draw the accent band inside the tile: " + tag);
+    }
+
+    private static void inspectRunningSubscription(Runnable assertion) {
+        var failure = new AtomicReference<Throwable>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            try { assertion.run(); }
+            catch (AssertionError | RuntimeException problem) { failure.set(problem); }
+        });
+        if (failure.get() instanceof AssertionError problem) throw problem;
+        if (failure.get() instanceof RuntimeException problem) throw problem;
     }
 
     private static PhoneTheme.Palette subscriptionTestPalette(MainActivity a) {

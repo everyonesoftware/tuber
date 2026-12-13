@@ -804,6 +804,12 @@ public final class PlaybackTest {
 
     static void tapView(ActivityScenario<MainActivity> scenario, java.util.function.Function<MainActivity, View> find,
                                 float horizontal, float vertical) {
+        injectTap(scenario, find, horizontal, vertical);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+
+    static void injectTap(ActivityScenario<MainActivity> scenario, java.util.function.Function<MainActivity, View> find,
+                          float horizontal, float vertical) {
         Rect bounds = new Rect();
         scenario.onActivity(activity -> assertTrue(find.apply(activity).getGlobalVisibleRect(bounds)));
         float x = bounds.left + horizontal * bounds.width();
@@ -815,7 +821,6 @@ public final class PlaybackTest {
             try { instrumentation.sendPointerSync(event); }
             finally { event.recycle(); }
         }
-        instrumentation.waitForIdleSync();
     }
 
     private static View control(View root, String tag) {
