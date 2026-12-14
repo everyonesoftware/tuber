@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_playback_information">Video information</string>
+    <string name="tv_playback_information_close">Close</string>
+    <string name="tv_playback_description">Description</string>
+    <string name="tv_playback_no_description">No description available.</string>
+    <string name="tv_playback_published_date">Published %1$s</string>
+    <string name="tv_playback_link_omitted">[link omitted]</string>
+</resources>

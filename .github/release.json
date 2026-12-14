@@ -28,13 +28,18 @@
       "prepare": "scripts/prepare-android-tv-release.mjs",
       "inputs": [
         "apps/android-tv/", "scripts/test-android-tv-native.sh", "scripts/prepare-android-tv-release.mjs",
+        "scripts/validate-android-tv-instrumentation.mjs",
         "apps/android/gradlew", "apps/android/gradle/wrapper/",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/YouTubeAuth.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/TvYouTubeAuth.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/YouTubeLoginStore.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/HistoryResults.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/WatchPlayerContext.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/WatchProgress.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/VideoAccountClient.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/VideoThumbnails.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/VideoPublication.java",
+        "apps/android/app/src/main/java/com/everyonesoftware/yourtube/VideoPublicationDates.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/PublicVideoSearch.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/PublicVideoSource.java",
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/PublicMediaDataSource.java",
@@ -46,6 +51,7 @@
         "apps/android/app/src/main/java/com/everyonesoftware/yourtube/PlayerReadyTiming.java",
         "apps/android/app/src/main/assets/YoutubeExplode-NOTICE.txt",
         "apps/windows/YourTube.Playback.NativeValidation/Fixtures/video.mp4",
+        "apps/windows/YourTube.Playback.NativeValidation/Fixtures/audio.mp4",
         "apps/android/app/src/main/res/drawable-nodpi/tuber_root_cellar.png"
       ]
     },

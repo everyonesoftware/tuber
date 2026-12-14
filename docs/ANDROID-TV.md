@@ -1,12 +1,16 @@
 # Tuber for Android TV
 
-The native **Living Room** development build is a separate Android TV package (`com.everyonesoftware.tuber.tv`). It uses the Root Cellar artwork, a persistent side rail, a prominent D-pad focus outline, and real Back navigation. Home shows empty states for recommendations and subscriptions. Their actions lead to the corresponding destination. Back returns to Home and restores the control that opened the destination.
+The native **Living Room** app is a separate Android TV package (`com.everyonesoftware.tuber.tv`). It uses the Root Cellar artwork, a persistent side rail, and a prominent D-pad focus outline. After signing in, **Home** automatically loads the selected YouTube profile’s first page of shelves, including Shorts when returned. Move left and right between videos and up or down between shelves. Where more recommendations are available, press **Down** from the last shelf and select **Load more recommendations**. Use **Refresh recommendations** to reload the first page. Existing shelves stay available if either request fails.
+
+Open **Subscriptions** or **History** in the side rail to load the first page for the selected profile. Subscriptions shows uploads from all channels; History shows video cards, not a timestamped watch log. Refresh keeps the current rows if it fails. Select a card to play it in Tuber and press Back to return to that card. These feeds are read-only.
 
 From **Home** in the side rail, press **Up** to focus your account, then **Right** to reach **Search** and **Settings** in the header. If signed out, **Up** goes directly to **Settings**; press **Left** for **Search**. Press **Down** from either header icon to focus the first action on the current page.
 
 **Search YouTube** accepts keywords with or without signing in. Submit from the TV keyboard, or close the keyboard with Back and move down to **Submit search**. Results show the first page of public videos, with thumbnails and available channel, publication age, and duration. Search does not use account credentials or browser cookies. With the keyboard closed, Back returns to the control that opened Search and clears its query. The app ships no illustrative mockup data.
 
-Select a result to open the native TV player. It uses the phone app’s credential-free resolver for on-demand H.264/AAC playback. Back returns to the selected result. If the video is unavailable, you can retry or explicitly open it in YouTube. This unsupported interface does not work for every video or network. TV playback does not report to YouTube History yet.
+Select a result to open the native TV player. It uses the phone app’s credential-free resolver for on-demand H.264/AAC playback. Use the remote to open **Speed** or **Quality**. Quality lists the heights supported by the device for that video; **Auto** restores automatic selection. Back closes a choice menu before leaving the player. Leaving the player returns to the selected result. If the video is unavailable, you can retry or explicitly open it in YouTube. This unsupported interface does not work for every video or network.
+
+**Settings → Update YouTube History** is on by default and can be turned off. When enabled and the selected YouTube profile has a usable cached session, the app can send experimental watch-progress reports to that profile. This runs separately from video resolution and is not required for playback.
 
 ## YouTube accounts
 
@@ -20,19 +24,19 @@ This uses the same unsupported YouTube TV device authorization as the phone app;
 
 ## Phone-to-TV parity checklist
 
-This tracks native Android phone features, not the mockups or Windows-only features. TV supports device pairing and profile selection, adds multiple saved Google sign-ins, and now has public search and basic native playback from results. Still to port:
+This tracks native Android phone features, not the mockups or Windows-only features. TV supports device pairing and profile selection, multiple saved Google sign-ins, public search, paged feeds, and native playback.
 
-| Phone capability | Android TV work remaining |
+| Phone capability | Android TV implementation |
 | --- | --- |
-| Home recommendations and Shorts | Render signed-in shelves, refresh, page, restore focus, and show publication-date fallback on visible cards. |
-| Subscriptions | Load uploads and channel filters, refresh and page, retain the selected filter, and expose channel actions. |
-| History | Load and refresh History, page older entries, filter loaded entries locally, and preserve the search field and focus. |
-| Playback and resume | Open the native player from every feed and remember position by video and selected identity across visits. |
-| Playback controls | Add explicit speed, quality, captions and chapter choices, descriptions, sharing and startup diagnostics. The TV player already fills the screen; phone rotation is not a TV control. |
-| SponsorBlock | Port opt-in settings, per-category handling, manual skip and Undo to remote controls. |
-| Account actions | Add Like, playlist membership and creation, and channel subscribe/unsubscribe with readback. |
-| History reporting | Port the opt-out and bounded playback checkpoints independently of the public playback transport. |
-| Settings | Add the alternate theme, installed version and TV-specific update flow. Never install the phone APK from TV. |
+| Home recommendations and Shorts | The first page loads automatically, with refresh and remote-controlled paging. Cards show publication age when available and can look up missing dates for visible cards without using the signed-in account. |
+| Subscriptions | All Subscriptions and individual channels have independent paging, retry, and retained state within a verified profile. Channel options support Subscribe and Unsubscribe with readback; an inconclusive edit offers a read-only recheck. |
+| History | The first page loads and refreshes. **Load older videos** requests another page without discarding existing cards. **Search History** filters loaded cards locally without a request and keeps the query on same-profile playback return. |
+| Playback and resume | Search, Home, Subscriptions, and History can open native playback. TV remembers positions in memory for the current verified profile and discards them on identity changes. |
+| Playback controls | Speed, quality, **Subtitles / CC**, **Chapters**, and **Video information** are implemented. Chapters are available when the video supplies valid creator chapters. Video information shows available metadata and a scrollable description, and can copy the canonical YouTube link. **Startup diagnostics** shows timings and status for the current playback attempt. Speed and supported manual quality survive replacement within the same screen; captions start Off on a replacement player. Phone rotation is not a TV control. |
+| SponsorBlock | Opt-in settings, per-category modes, Skip, Undo, and seek-bar category markers are implemented. |
+| Account actions | The player supports Like, Remove like, playlist membership, and playlist creation for the verified profile. Edits require readback before showing success. Channel subscribe/unsubscribe is available in Subscriptions. Live-provider acceptance is separate from the native fixtures. |
+| History reporting | **Update YouTube History** is on by default, with a persistent opt-out. Reporting uses a fresh cached credential for the verified profile only, does not refresh credentials, and sends bounded checkpoints based on native playback progress. Live-provider acceptance is separate from the synthetic fixtures. |
+| Settings | Root Cellar and Ember Yam persist across launches, and **Current Version** reads the installed TV package. **Check for updates** selects only Android TV releases and validates the newer package before handing off to the system installer. A complete system-installer upgrade has not yet been verified. |
 
 Phone **Download** is unavailable, and the phone does not yet have dedicated Likes or Playlists browsing screens. Those are not existing phone features to port. Playback of files from device storage is out of scope on all platforms.
 

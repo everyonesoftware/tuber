@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="tv_palette_binding" type="id" />
+    <string name="tv_ember_yam">Ember Yam</string>
+    <string name="tv_current_version">Current Version: %1$s</string>
+    <string name="tv_version_unavailable">Current Version: Unavailable</string>
+</resources>

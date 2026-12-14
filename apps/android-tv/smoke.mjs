@@ -64,10 +64,21 @@ try {
   key('DPAD_DOWN'); await screen('Back to Home');
   key('BACK'); await screen('History');
   key('DPAD_UP'); key('DPAD_UP'); key('DPAD_UP'); await screen('Settings');
-  key('DPAD_CENTER'); await screen('Back to Home','Appearance','Root Cellar');
+  key('DPAD_CENTER'); await screen('Back to Home');
+  key('DPAD_DOWN'); await screen('Check for updates');
+  key('DPAD_UP'); await screen('Back to Home');
   key('DPAD_UP'); await screen('Connect YouTube');
   key('DPAD_CENTER'); await screen('Connect YouTube','Back');
-  key('BACK'); await screen('Connect YouTube','Appearance');
+  key('BACK'); await screen('Connect YouTube');
+  key('DPAD_UP'); await screen('Update YouTube History');
+  key('DPAD_UP'); await screen('SponsorBlock');
+  key('DPAD_UP'); await screen('Ember Yam');
+  // Scrolling to a radio button need not reveal its section heading.
+  key('DPAD_UP'); await screen('Root Cellar');
+  key('DPAD_DOWN'); await screen('Ember Yam');
+  key('DPAD_DOWN'); await screen('SponsorBlock');
+  key('DPAD_DOWN'); await screen('Update YouTube History');
+  key('DPAD_DOWN'); await screen('Connect YouTube');
   key('DPAD_DOWN'); await screen('Back to Home');
   key('BACK'); await screen('Settings','Recommended');
   key('DPAD_DOWN'); await screen('Open Search');

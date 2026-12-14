@@ -33,6 +33,9 @@ final class TvAccountPanel {
     private Future<?> work;
     private int generation;
     private boolean busyCommit;
+    private boolean restoreAfterDismiss;
+    private boolean started;
+    private int restoreGeneration;
 
     TvAccountPanel(LivingRoomActivity activity, Consumer<TvAccounts.Directory> header) {
         this.activity = activity;
@@ -40,21 +43,52 @@ final class TvAccountPanel {
         accounts = new TvAccounts(activity);
     }
 
+    TvAccounts accounts() { return accounts; }
+
+    void start() {
+        started = true;
+        restore();
+    }
+
+    void stop() {
+        started = false;
+        restoreAfterDismiss = false;
+        restoreGeneration++;
+        // Retire the dialog's UI owner, not a durable account commit on the credential worker.
+        closeDialog();
+    }
+
     void restore() {
+        if (!started) return;
+        activity.checkingAccount();
+        if (dialog != null) { restoreAfterDismiss = true; return; }
+        restoreAfterDismiss = false;
+        int visit = ++restoreGeneration;
         TvAccounts.WORKER.execute(() -> {
             try {
                 var snapshot = accounts.load();
                 activity.runOnUiThread(() -> {
-                    if (activity.isDestroyed() || dialog != null) return;
+                    if (!ownsRestore(visit)) return;
+                    if (dialog != null) { restoreAfterDismiss = true; return; }
                     update(snapshot);
                     if (snapshot.retrySignOut() != null) open(activity.getCurrentFocus());
                 });
-            } catch (TvAccounts.Failure ignored) { /* Account screen can show the recovery action. */ }
+            } catch (TvAccounts.Failure ignored) {
+                activity.runOnUiThread(() -> {
+                    if (!ownsRestore(visit)) return;
+                    if (dialog != null) { restoreAfterDismiss = true; return; }
+                    activity.accountCheckFailed();
+                });
+            }
         });
     }
 
+    private boolean ownsRestore(int visit) {
+        return started && visit == restoreGeneration && !activity.isDestroyed() && !activity.isFinishing();
+    }
+
     void open(View origin) {
-        if (dialog != null) return;
+        if (!started || dialog != null || activity.isFinishing()) return;
         Dialog opened = new Dialog(activity);
         dialog = opened;
         opened.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -73,6 +107,7 @@ final class TvAccountPanel {
             dialog = null;
             body = null;
             if (origin == null || !origin.isShown() || !origin.requestFocus()) activity.focusSettings();
+            if (restoreAfterDismiss) restore();
         });
         Window window = opened.getWindow();
         if (window != null) window.setBackgroundDrawableResource(android.R.color.transparent);
@@ -84,11 +119,12 @@ final class TvAccountPanel {
         reload();
     }
 
-    void destroy() {
+    private void closeDialog() {
         Dialog old = dialog;
         if (old == null) return;
         retire();
         dialog = null;
+        body = null;
         old.dismiss();
     }
 
@@ -101,7 +137,7 @@ final class TvAccountPanel {
 
     private void update(TvAccounts.Directory snapshot) {
         directory = snapshot;
-        header.accept(snapshot);
+        if (started && !restoreAfterDismiss) header.accept(snapshot);
     }
 
     private void renderAccounts() {
@@ -262,7 +298,7 @@ final class TvAccountPanel {
 
     private void post(int owner, Runnable deliver) {
         activity.runOnUiThread(() -> {
-            if (dialog == null || owner != generation || activity.isDestroyed()) return;
+            if (!started || dialog == null || owner != generation || activity.isDestroyed() || activity.isFinishing()) return;
             busyCommit = false;
             work = null;
             dialog.setCancelable(true);

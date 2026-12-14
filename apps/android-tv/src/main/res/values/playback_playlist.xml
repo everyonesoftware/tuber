@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_save_to_playlist">Save to playlist</string>
+    <string name="tv_playlists_loading">Checking playlists…</string>
+    <string name="tv_playlists_unavailable">Playlists unavailable.</string>
+    <string name="tv_playlists_empty">No editable playlists.</string>
+    <string name="tv_playlist_unconfirmed">Playlist change not confirmed. Check again to refresh the status.</string>
+    <string name="tv_playlist_check_again">Check again</string>
+    <string name="tv_playlist_close">Close</string>
+    <string name="tv_playlist_row">%1$s — %2$s</string>
+    <string name="tv_playlist_saved">Saved</string>
+    <string name="tv_playlist_not_saved">Not saved</string>
+    <string name="tv_playlist_removed">Removed</string>
+    <string name="tv_playlist_unknown">Membership unknown</string>
+    <string name="tv_playlist_pending">Change not confirmed</string>
+    <string name="tv_playlist_saving">Saving…</string>
+    <string name="tv_playlist_removing">Removing…</string>
+    <string name="tv_playlist_checking">Checking…</string>
+    <string name="tv_playlist_new">New playlist</string>
+    <string name="tv_playlist_name">Playlist name</string>
+    <string name="tv_playlist_private">Private</string>
+    <string name="tv_playlist_unlisted">Unlisted</string>
+    <string name="tv_playlist_public">Public</string>
+    <string name="tv_playlist_create">Create</string>
+    <string name="tv_playlist_cancel">Cancel</string>
+    <string name="tv_playlist_invalid_name">Enter a valid playlist name.</string>
+    <string name="tv_playlist_creating">Creating playlist…</string>
+    <string name="tv_playlist_created">Playlist created and video saved.</string>
+    <string name="tv_playlist_create_unconfirmed">Playlist creation not confirmed.</string>
+</resources>

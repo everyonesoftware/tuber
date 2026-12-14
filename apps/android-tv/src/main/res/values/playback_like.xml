@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_playback_like">Like</string>
+    <string name="tv_playback_like_title">Like this video</string>
+    <string name="tv_playback_like_add">Like video</string>
+    <string name="tv_playback_like_remove">Remove like</string>
+    <string name="tv_playback_like_yes">Liked</string>
+    <string name="tv_playback_like_no">Not liked</string>
+    <string name="tv_playback_like_check">Check again</string>
+    <string name="tv_playback_like_checking">Checking like status…</string>
+    <string name="tv_playback_like_changing">Updating like…</string>
+    <string name="tv_playback_like_unavailable">Like status unavailable.</string>
+    <string name="tv_playback_like_unconfirmed">Like change not confirmed.</string>
+</resources>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="tv_history_reporting">Update YouTube History</string>
+    <string name="tv_history_reporting_description">Experimentally report watched videos and progress to the selected YouTube profile. When off, Tuber does not report playback to YouTube History.</string>
+    <string name="tv_history_reporting_save_failed">Could not save the History setting.</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_playback_speed">Playback speed</string>
+    <string name="tv_playback_speed_value">Speed: %1$s</string>
+    <string name="tv_playback_speed_choice">%1$s×</string>
+    <string name="tv_playback_quality">Video quality</string>
+    <string name="tv_playback_quality_value">Quality: %1$s</string>
+    <string name="tv_playback_quality_auto">Auto</string>
+    <string name="tv_playback_quality_height">%1$dp</string>
+</resources>

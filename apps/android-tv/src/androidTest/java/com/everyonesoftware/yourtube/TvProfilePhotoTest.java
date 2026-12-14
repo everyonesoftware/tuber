@@ -20,11 +20,14 @@ import java.net.URI;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -32,6 +35,19 @@ import org.junit.runner.RunWith;
 public final class TvProfilePhotoTest {
     private static final String OWNER = "https://lh3.googleusercontent.com/fixture-owner";
     private static final String BRAND = "https://yt3.ggpht.com/fixture-brand";
+    private final AtomicInteger unexpectedProviderRequests = new AtomicInteger();
+
+    @Before public void blockProviderTraffic() {
+        TvAccounts.transportForTest = (uri, headers, body, limit) -> {
+            unexpectedProviderRequests.incrementAndGet();
+            throw new AssertionError("Unexpected provider request in avatar fixture");
+        };
+    }
+
+    @After public void clearProviderFixture() {
+        TvAccounts.transportForTest = null;
+        assertEquals(0, unexpectedProviderRequests.get());
+    }
 
     @Test public void accountPhotoBelongsToItsOwnIdentityAndRejectsForeignOrigins() throws Exception {
         var auth = new TvYouTubeAuth((uri, headers, body, limit) -> new TvYouTubeAuth.Reply(200,
@@ -83,11 +99,6 @@ public final class TvProfilePhotoTest {
             }
             private Session grant() { return new Session("fixture-access", "fixture-grant", Long.MAX_VALUE); }
         });
-        String slot = TvAccounts.WORKER.submit(() -> {
-            assertNull("The fixture needs an empty TV install", accounts.load().active());
-            return accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0).active().id();
-        }).get(10, TimeUnit.SECONDS);
-
         var image = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888);
         image.eraseColor(Color.GREEN);
         var png = new ByteArrayOutputStream();
@@ -103,6 +114,9 @@ public final class TvProfilePhotoTest {
                     .body(ResponseBody.create(png.toByteArray(), MediaType.get("image/png"))).build();
         }).build();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+            openSignedOutSettings(scenario);
+            seedAccount(accounts);
+            scenario.recreate();
             var headerSeen = new AtomicBoolean();
             var rendered = new AtomicBoolean();
             long until = android.os.SystemClock.uptimeMillis() + 5000;
@@ -127,8 +141,7 @@ public final class TvProfilePhotoTest {
                 assertTrue(avatar.isFocused());
             });
         } finally {
-            VideoThumbnails.httpForTest = null;
-            TvAccounts.WORKER.submit(() -> accounts.signOut(slot)).get(10, TimeUnit.SECONDS);
+            clean(accounts);
         }
     }
 
@@ -138,13 +151,14 @@ public final class TvProfilePhotoTest {
         String alias = context.getPackageName() + ".youtube-sign-in.v1";
         String slot = java.util.UUID.randomUUID().toString();
         String otherSlot = java.util.UUID.randomUUID().toString();
-        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        var requests = new AtomicInteger();
         TvAccounts.transportForTest = (uri, headers, body, limit) -> {
             requests.incrementAndGet();
             throw new java.io.IOException();
         };
         var accounts = new TvAccounts(context);
-        try {
+        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+            openSignedOutSettings(scenario);
             TvAccounts.WORKER.submit(() -> {
                 assertNull(accounts.load().active());
                 var row = new org.json.JSONObject().put("slot", slot).put("account", "Cold owner")
@@ -157,50 +171,45 @@ public final class TvProfilePhotoTest {
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 return null;
             }).get(10, TimeUnit.SECONDS);
-            try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-                awaitHeader(scenario, "Cold owner", false);
-                TvAccounts.WORKER.submit(() -> {}).get(10, TimeUnit.SECONDS);
-                assertEquals("Cold header restore must not contact the OAuth provider", 0, requests.get());
-                openSwitcher(scenario, "Cold owner");
-                clickText("Other cold owner\nYouTube profile: Other cold owner");
-                awaitHeader(scenario, "Other cold owner", false);
-                TvAccounts.WORKER.submit(() -> {}).get(10, TimeUnit.SECONDS);
-                assertEquals("Switching to another uncached account must not contact the OAuth provider", 0, requests.get());
-            }
+            scenario.recreate();
+            awaitHeader(scenario, "Cold owner", false);
+            TvAccounts.WORKER.submit(() -> {}).get(10, TimeUnit.SECONDS);
+            assertEquals("Cold header restore must not contact the OAuth provider", 0, requests.get());
+            openSwitcher(scenario, "Cold owner");
+            clickText("Other cold owner\nYouTube profile: Other cold owner");
+            awaitHeader(scenario, "Other cold owner", false);
+            TvAccounts.WORKER.submit(() -> {}).get(10, TimeUnit.SECONDS);
+            assertEquals("Switching to another uncached account must not contact the OAuth provider", 0, requests.get());
         } finally { clean(accounts); }
     }
 
     @Test public void signOutRebindsTheRemainingAccountsArtwork() throws Exception {
         var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         var accounts = savedAccountsFixture(context);
-        TvAccounts.WORKER.submit(() -> {
-            assertNull(accounts.load().active());
-            accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0);
-            accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0);
-            return null;
-        }).get(10, TimeUnit.SECONDS);
-        try {
+        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+            openSignedOutSettings(scenario);
+            TvAccounts.WORKER.submit(() -> {
+                assertNull(accounts.load().active());
+                accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0);
+                accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0);
+                return null;
+            }).get(10, TimeUnit.SECONDS);
             var photos = useGreenArtwork();
-            try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-                awaitHeader(scenario, "Photo Second", true);
-                openSwitcher(scenario, "Photo Second");
-                clickText("Sign out");
-                clickText("Sign out on this TV");
-                awaitHeader(scenario, "Photo First", true);
-                assertEquals(List.of(BRAND, OWNER), photos);
-                assertEquals("Photo First", TvAccounts.WORKER.submit(() -> accounts.load().active().profileLabel())
-                        .get(10, TimeUnit.SECONDS));
-            }
+            scenario.recreate();
+            awaitHeader(scenario, "Photo Second", true);
+            openSwitcher(scenario, "Photo Second");
+            clickText("Sign out");
+            clickText("Sign out on this TV");
+            awaitHeader(scenario, "Photo First", true);
+            assertEquals(List.of(BRAND, OWNER), photos);
+            assertEquals("Photo First", TvAccounts.WORKER.submit(() -> accounts.load().active().profileLabel())
+                    .get(10, TimeUnit.SECONDS));
         } finally { clean(accounts); }
     }
 
     @Test public void explicitProfileLookupRebindsArtworkWithoutChangingSelection() throws Exception {
         var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         var accounts = savedAccountsFixture(context);
-        var active = TvAccounts.WORKER.submit(() -> {
-            assertNull(accounts.load().active());
-            return accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0).active();
-        }).get(10, TimeUnit.SECONDS);
         var requests = new java.util.ArrayList<String>();
         TvAccounts.transportForTest = (uri, headers, body, limit) -> {
             requests.add(uri.getPath());
@@ -217,24 +226,42 @@ public final class TvProfilePhotoTest {
                 default -> throw new AssertionError("Unexpected provider request");
             });
         };
-        try {
+        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+            openSignedOutSettings(scenario);
+            var active = seedAccount(accounts);
             var photos = useGreenArtwork();
-            try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-                awaitHeader(scenario, "Photo First", true);
-                openSwitcher(scenario, "Photo First");
-                clickText("Switch YouTube profile");
-                awaitText("Choose a YouTube profile");
-                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
-                awaitText("Recommended");
-                long until = android.os.SystemClock.uptimeMillis() + 5000;
-                while (photos.size() < 2 && android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(50);
-                assertEquals(List.of(OWNER, "https://lh3.googleusercontent.com/fixture-replacement"), photos);
-                awaitHeader(scenario, "Photo First", true);
-                assertEquals(active, TvAccounts.WORKER.submit(() -> accounts.load().active()).get(10, TimeUnit.SECONDS));
-                assertEquals(List.of("/tv", "/s/tv/fixture/base.js", "/o/oauth2/token",
-                        "/youtubei/v1/account/accounts_list"), requests);
-            }
+            scenario.recreate();
+            awaitHeader(scenario, "Photo First", true);
+            openSwitcher(scenario, "Photo First");
+            clickText("Switch YouTube profile");
+            awaitText("Choose a YouTube profile");
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+            awaitText("Account connected.");
+            long until = android.os.SystemClock.uptimeMillis() + 5000;
+            while (photos.size() < 2 && android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(50);
+            assertEquals(List.of(OWNER, "https://lh3.googleusercontent.com/fixture-replacement"), photos);
+            awaitHeader(scenario, "Photo First", true);
+            assertEquals(active, TvAccounts.WORKER.submit(() -> accounts.load().active()).get(10, TimeUnit.SECONDS));
+            assertEquals(List.of("/tv", "/s/tv/fixture/base.js", "/o/oauth2/token",
+                    "/youtubei/v1/account/accounts_list"), requests);
         } finally { clean(accounts); }
+    }
+
+    private static TvAccounts.Account seedAccount(TvAccounts accounts) throws Exception {
+        return TvAccounts.WORKER.submit(() -> {
+            assertNull("The fixture needs an empty TV install", accounts.load().active());
+            return accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0).active();
+        }).get(10, TimeUnit.SECONDS);
+    }
+
+    private static void openSignedOutSettings(ActivityScenario<LivingRoomActivity> scenario) {
+        // Preserve Settings through recreation so a cold avatar restore is independent of Home browsing.
+        scenario.onActivity(activity -> {
+            View settings = described(activity.getWindow().getDecorView(), "Settings");
+            assertNotNull(settings);
+            assertTrue(settings.performClick());
+        });
+        awaitText("Connect YouTube");
     }
 
     private static TvAccounts savedAccountsFixture(android.content.Context context) {
@@ -278,7 +305,6 @@ public final class TvProfilePhotoTest {
     }
 
     private static void clean(TvAccounts accounts) throws Exception {
-        TvAccounts.transportForTest = null;
         VideoThumbnails.httpForTest = null;
         TvAccounts.WORKER.submit(() -> {
             for (var row : accounts.load().accounts()) accounts.signOut(row.id());

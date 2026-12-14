@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="feed_subscriptions_all">All Subscriptions</string>
+    <string name="feed_subscriptions_filter">Filter subscriptions: %1$s</string>
+    <string name="feed_subscriptions_channels">Subscription channels</string>
+</resources>

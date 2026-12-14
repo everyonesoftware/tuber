@@ -128,7 +128,12 @@ public class TvSearchTest {
         provider.sameNamedBrands = true;
         var accounts = new TvAccounts(new java.io.File(context.getNoBackupFilesDir(), "tv-accounts"),
                 context.getPackageName() + ".youtube-sign-in.v1", provider);
-        var before = TvAccounts.WORKER.submit(() -> accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0)).get();
+        TvAccounts.Directory before = null;
+        var providerRequests = new java.util.concurrent.atomic.AtomicInteger();
+        TvAccounts.transportForTest = (uri, headers, body, limit) -> {
+            providerRequests.incrementAndGet();
+            throw new AssertionError("Public Search must not contact the account provider");
+        };
         var started = new CountDownLatch(1);
         var released = new CountDownLatch(1);
         var cancelled = new CountDownLatch(1);
@@ -141,15 +146,24 @@ public class TvSearchTest {
             return response(chain.request(), 200, PAGE);
         }).build();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-            await(scenario, "Switch accounts. Current YouTube profile: Fixture Brand", false);
+            // Restore the signed-in Activity on Search, not on automatically loaded Home.
+            await(scenario, "Open Search", true);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await(scenario, "Search videos", true);
+            before = TvAccounts.WORKER.submit(() ->
+                    accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0)).get();
+            var slot = before.active().id();
+            scenario.recreate();
+            await(scenario, "Switch accounts. Current YouTube profile: Fixture Brand", false);
             await(scenario, "Search videos", true);
             query(scenario, "fixture");
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue(started.await(5, TimeUnit.SECONDS));
-            var after = TvAccounts.WORKER.submit(() -> accounts.choose(accounts.profiles(before.active().id()), 1)).get();
+            var after = TvAccounts.WORKER.submit(() -> accounts.choose(accounts.profiles(slot), 1)).get();
             assertEquals("The display rows cannot tell the profiles apart", before.active(), after.active());
+            assertFalse("The original selection must be retired", before.selection().isCurrent());
+            assertTrue("The replacement selection must be committed", after.selection().isCurrent());
             var update = LivingRoomActivity.class.getDeclaredMethod("updateAccount", TvAccounts.Directory.class);
             update.setAccessible(true);
             scenario.onActivity(activity -> {
@@ -159,10 +173,15 @@ public class TvSearchTest {
                 assertEquals("The old query must be retired", "", ((EditText) find(root, "Search videos")).getText().toString());
             });
             assertTrue("The old request must be retired", cancelled.await(5, TimeUnit.SECONDS));
+            assertEquals(0, providerRequests.get());
         } finally {
             released.countDown();
             PublicVideoSearch.httpForTest = null;
-            TvAccounts.WORKER.submit(() -> accounts.signOut(before.active().id())).get();
+            TvAccounts.transportForTest = null;
+            if (before != null) {
+                var slot = before.active().id();
+                TvAccounts.WORKER.submit(() -> accounts.signOut(slot)).get();
+            }
         }
     }
 

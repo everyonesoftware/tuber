@@ -293,6 +293,7 @@ public final class TvAccountsTest {
                 context.getPackageName() + ".youtube-sign-in.v1", new Fixture());
         assertTrue("Use a clean TV test installation", accounts.load().accounts().isEmpty());
         var account = accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0).active();
+        stubHomeBootstrap();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             String avatar = "Switch accounts. Current YouTube profile: Fixture Brand";
             awaitNode(avatar, false);
@@ -308,6 +309,7 @@ public final class TvAccountsTest {
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
             awaitNode("Open Search", true);
         } finally {
+            TvAccounts.transportForTest = null;
             accounts.signOut(account.id());
         }
     }
@@ -319,6 +321,7 @@ public final class TvAccountsTest {
         var accounts = new TvAccounts(new File(context.getNoBackupFilesDir(), "tv-accounts"),
                 context.getPackageName() + ".youtube-sign-in.v1", fixture);
         assertTrue("Use a clean TV test installation", accounts.load().accounts().isEmpty());
+        stubHomeBootstrap();
         try {
             var first = accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0).active();
             fixture.second = true;
@@ -337,6 +340,7 @@ public final class TvAccountsTest {
             }
             assertEquals("Fixture Second", accounts.load().active().profileLabel());
         } finally {
+            TvAccounts.transportForTest = null;
             for (var account : accounts.load().accounts()) accounts.signOut(account.id());
         }
     }
@@ -351,6 +355,7 @@ public final class TvAccountsTest {
         var obstruction = root.toPath().resolve("sign-out-" + signedIn.id());
         var held = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
+        stubHomeBootstrap();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             awaitNode("Switch accounts. Current YouTube profile: Fixture Brand", false);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
@@ -382,9 +387,19 @@ public final class TvAccountsTest {
             assertNull(TvAccounts.WORKER.submit(() -> accounts.load().active()).get());
         } finally {
             release.countDown();
+            TvAccounts.transportForTest = null;
             Files.deleteIfExists(obstruction);
             TvAccounts.WORKER.submit(() -> accounts.signOut(signedIn.id())).get();
         }
+    }
+
+    private static void stubHomeBootstrap() {
+        TvAccounts.transportForTest = (uri, headers, body, limit) -> {
+            assertEquals("These navigation fixtures need only the credential-free Home bootstrap", "/tv", uri.getPath());
+            assertNull(headers.get("Authorization"));
+            assertNull(body);
+            return new TvYouTubeAuth.Reply(503, "");
+        };
     }
 
     private static void awaitNode(String label, boolean focused) {

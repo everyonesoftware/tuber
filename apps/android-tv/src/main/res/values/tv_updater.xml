@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_update_check">Check for updates</string>
+    <string name="tv_update_checking">Checking for TV updates…</string>
+    <string name="tv_update_check_failed">Could not check for TV updates. Try again.</string>
+    <string name="tv_update_current">This TV build is up to date.</string>
+    <string name="tv_update_available">Update available: Tuber %1$s (%2$s)</string>
+    <string name="tv_update_download">Download update</string>
+    <string name="tv_update_downloading">Downloading and verifying update…</string>
+    <string name="tv_update_progress">%1$d%% downloaded</string>
+    <string name="tv_update_download_failed">Could not download or verify the TV update.</string>
+    <string name="tv_update_ready">TV update verified.</string>
+    <string name="tv_update_install">Install update</string>
+    <string name="tv_update_enable_installs">Allow updates from Tuber</string>
+    <string name="tv_update_preparing">Preparing Android installer…</string>
+    <string name="tv_update_install_failed">Could not open the Android installer or permission settings.</string>
+</resources>

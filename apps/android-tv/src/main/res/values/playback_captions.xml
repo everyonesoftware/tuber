@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_captions">Subtitles / CC</string>
+    <string name="tv_captions_off">Off</string>
+    <string name="tv_captions_automatic">%1$s (auto-generated)</string>
+    <string name="tv_captions_loading">Loading captions…</string>
+    <string name="tv_captions_on">On</string>
+    <string name="tv_captions_unavailable">Captions unavailable</string>
+    <string name="tv_captions_state">Subtitles / CC: %1$s</string>
+</resources>

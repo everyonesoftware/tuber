@@ -23,7 +23,21 @@ android {
     }
 }
 
+// The native TV app does not use profile initialization or its exported receiver.
+configurations.configureEach {
+    exclude(group = "androidx.profileinstaller", module = "profileinstaller")
+}
+
 dependencies {
+    implementation("net.everyonesoftware.android:updates-ui:0.1.15") {
+        // TV uses the client, verifier and installer with its native Views, not the Compose panel.
+        exclude(group = "androidx.compose")
+        exclude(group = "androidx.compose.runtime")
+        exclude(group = "androidx.compose.ui")
+        exclude(group = "androidx.compose.foundation")
+        exclude(group = "androidx.compose.material")
+        exclude(group = "androidx.compose.material3")
+    }
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.zxing:core:3.5.4")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
@@ -41,7 +55,16 @@ abstract class TvAccountSources : DefaultTask() {
     @get:Inject abstract val files: FileSystemOperations
 
     @TaskAction fun copySources() = files.sync {
-        from(sources) { into("com/everyonesoftware/yourtube") }
+        from(sources) {
+            into("com/everyonesoftware/yourtube")
+            filesMatching("VideoPublication.java") {
+                filter { line: String ->
+                    if (line == "package com.everyonesoftware.yourtube;")
+                        "$line\n\nimport com.everyonesoftware.tuber.tv.R;"
+                    else line
+                }
+            }
+        }
         into(output)
     }.let { Unit }
 }
@@ -49,8 +72,9 @@ abstract class TvAccountSources : DefaultTask() {
 val tvAccountSources = tasks.register<TvAccountSources>("tvAccountSources") {
     val phone = layout.projectDirectory.dir("../android/app/src/main/java/com/everyonesoftware/yourtube")
     sources.from(listOf("YouTubeAuth", "TvYouTubeAuth", "YouTubeLoginStore", "HistoryResults", "WatchPlayerContext",
-        "VideoThumbnails", "PublicVideoSearch", "PublicVideoSource", "PublicMediaDataSource", "PublicCaptions",
-        "DashIndexAlignment", "DashSegmentIndex", "VideoChapters", "StreamDiscovery", "PlayerReadyTiming")
+        "VideoThumbnails", "VideoPublication", "VideoPublicationDates", "PublicVideoSearch", "PublicVideoSource", "PublicMediaDataSource", "PublicCaptions",
+        "DashIndexAlignment", "DashSegmentIndex", "VideoChapters", "StreamDiscovery", "PlayerReadyTiming", "VideoAccountClient",
+        "WatchProgress")
         .map { phone.file("$it.java") })
     output.set(layout.buildDirectory.dir("generated/tvAccountSources"))
 }
@@ -87,6 +111,11 @@ val tvPlaybackFixture = tasks.register<TvSharedAsset>("tvPlaybackFixture") {
     output.set(layout.buildDirectory.dir("generated/tvPlaybackFixture"))
 }
 
+val tvCaptionAudioFixture = tasks.register<TvSharedAsset>("tvCaptionAudioFixture") {
+    asset.set(layout.projectDirectory.file("../windows/YourTube.Playback.NativeValidation/Fixtures/audio.mp4"))
+    output.set(layout.buildDirectory.dir("generated/tvCaptionAudioFixture"))
+}
+
 val tvPlaybackNotice = tasks.register<TvSharedAsset>("tvPlaybackNotice") {
     asset.set(layout.projectDirectory.file("../android/app/src/main/assets/YoutubeExplode-NOTICE.txt"))
     output.set(layout.buildDirectory.dir("generated/tvPlaybackNotice"))
@@ -97,4 +126,5 @@ androidComponents.onVariants { variant ->
     variant.sources.java?.addGeneratedSourceDirectory(tvAccountSources, TvAccountSources::output)
     variant.sources.assets?.addGeneratedSourceDirectory(tvPlaybackNotice, TvSharedAsset::output)
     variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(tvPlaybackFixture, TvSharedAsset::output)
+    variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(tvCaptionAudioFixture, TvSharedAsset::output)
 }

@@ -43,17 +43,34 @@ final class VideoAccountClient {
         @Override public String toString() { return "ChannelSubscription[redacted]"; }
     }
 
-    /** The launcher can revoke permission only until the exact write passes the network gate. */
-    static final class SubscriptionWrite {
+    /** One mutation's admission. Retirement and the last transport gate are mutually exclusive. */
+    static class MutationWrite {
         private boolean retired, admitted;
-        synchronized void retireLauncher() { retired = true; }
-        synchronized boolean launcherCancelled() { return retired && !admitted; }
+        synchronized boolean retire() { retired = true; return admitted; }
+        synchronized boolean retiredBeforeAdmission() { return retired && !admitted; }
         synchronized boolean wasAdmitted() { return admitted; }
         synchronized boolean admit() {
             if (retired || admitted) return false;
             admitted = true;
             return true;
         }
+    }
+
+    static final class SubscriptionWrite extends MutationWrite {
+        void retireLauncher() { retire(); }
+        boolean launcherCancelled() { return retiredBeforeAdmission(); }
+    }
+
+    /** Retains only validated creation evidence, even if picker readback is interrupted. */
+    static final class CreationWrite extends MutationWrite {
+        private final Visibility visibility;
+        private volatile String verifiedId;
+
+        CreationWrite(Visibility visibility) { this.visibility = visibility; }
+
+        boolean targets(String id) { return id.equals(verifiedId); }
+
+        boolean confirmedBy(List<Playlist> rows) { return confirmsCreation(rows, verifiedId, visibility); }
     }
 
     private enum Endpoint {
@@ -116,9 +133,15 @@ final class VideoAccountClient {
 
     Boolean changeLike(Session s, Identity i, String video, boolean wanted, BooleanSupplier cancelled)
             throws Failure, InterruptedException {
+        return changeLike(s, i, video, wanted, cancelled, null);
+    }
+
+    Boolean changeLike(Session s, Identity i, String video, boolean wanted, BooleanSupplier cancelled, MutationWrite write)
+            throws Failure, InterruptedException {
         Boolean before = readLike(s, i, video, cancelled);
         if (before == null || before == wanted) return before;
-        attemptWrite(wanted ? Endpoint.LIKE : Endpoint.UNLIKE, s, i, object("target", object("videoId", video)), cancelled);
+        attemptWrite(wanted ? Endpoint.LIKE : Endpoint.UNLIKE, s, i, object("target", object("videoId", video)), cancelled, write);
+        if (write != null && !write.retire()) return null;
         Boolean after;
         try { after = readLike(s, i, video, cancelled); }
         catch (Failure ignored) { checkCancelled(cancelled); return null; }
@@ -293,6 +316,11 @@ final class VideoAccountClient {
 
     PlaylistChange changeMembership(Session s, Identity i, String video, String id, boolean wanted, BooleanSupplier cancelled)
             throws Failure, InterruptedException {
+        return changeMembership(s, i, video, id, wanted, cancelled, null);
+    }
+
+    PlaylistChange changeMembership(Session s, Identity i, String video, String id, boolean wanted, BooleanSupplier cancelled,
+                                    MutationWrite write) throws Failure, InterruptedException {
         checkCancelled(cancelled);
         if (!mutableId(id)) throw invalid();
         var prior = picker(s, i, video, cancelled).rows();
@@ -301,7 +329,8 @@ final class VideoAccountClient {
         if (row.member() == wanted) return new PlaylistChange(prior, true);
         var action = object("action", wanted ? ADD : REMOVE, wanted ? "addedVideoId" : "removedVideoId", video);
         Object acknowledgement = attemptWrite(Endpoint.EDIT, s, i,
-                object("playlistId", id, "actions", new JSONArray().put(action)), cancelled);
+                object("playlistId", id, "actions", new JSONArray().put(action)), cancelled, write);
+        if (write != null && !write.retire()) return new PlaylistChange(prior, false);
         var after = reconcilePicker(s, i, video, cancelled);
         row = find(after, id);
         // A successful HTTP exchange is not confirmation. Give an explicitly stale row one
@@ -319,29 +348,40 @@ final class VideoAccountClient {
 
     PlaylistChange createPlaylist(Session s, Identity i, String video, String title, Visibility visibility, BooleanSupplier cancelled)
             throws Failure, InterruptedException {
+        return createPlaylist(s, i, video, title, visibility, cancelled, null);
+    }
+
+    PlaylistChange createPlaylist(Session s, Identity i, String video, String title, BooleanSupplier cancelled,
+                                  CreationWrite write) throws Failure, InterruptedException {
+        return createPlaylist(s, i, video, title, write.visibility, cancelled, write);
+    }
+
+    private PlaylistChange createPlaylist(Session s, Identity i, String video, String title, Visibility visibility,
+                                          BooleanSupplier cancelled, CreationWrite write) throws Failure, InterruptedException {
         checkCancelled(cancelled);
         if (!validTitle(title) || visibility == null) throw invalid();
         var before = picker(s, i, video, cancelled);
         var ack = attemptWrite(Endpoint.CREATE, s, i, object("title", title, "privacyStatus", visibility.name(),
-                "videoIds", new JSONArray().put(video)), cancelled);
+                "videoIds", new JSONArray().put(video)), cancelled, write);
+        if (write != null && !write.retire()) return new PlaylistChange(before.rows(), false);
         var fields = new Evidence();
         String id = text(fields.at(ack, "playlistId"));
         Object status = fields.at(ack, "status");
+        if (fields.invalid || !matches(CUSTOM, id) || (status != null && !"STATUS_SUCCEEDED".equals(status))
+                || before.declaredIds().contains(id)) id = null;
+        if (write != null) write.verifiedId = id;
         // Refresh even if the acknowledgement lost the ID; never infer creation by title.
         var after = reconcilePicker(s, i, video, cancelled);
-        if (fields.invalid || !matches(CUSTOM, id) || (status != null && !"STATUS_SUCCEEDED".equals(status))
-                || before.declaredIds().contains(id)) return new PlaylistChange(after, false);
-        var row = find(after, id);
-        return new PlaylistChange(after, row != null && Boolean.TRUE.equals(row.member()) && row.visibility() == visibility);
+        return new PlaylistChange(after, confirmsCreation(after, id, visibility));
     }
 
-    private Object attemptWrite(Endpoint endpoint, Session s, Identity i, JSONObject body, BooleanSupplier cancelled)
-            throws InterruptedException {
-        return attemptWrite(endpoint, s, i, body, cancelled, null);
+    private static boolean confirmsCreation(List<Playlist> rows, String id, Visibility visibility) {
+        var row = id == null ? null : find(rows, id);
+        return row != null && Boolean.TRUE.equals(row.member()) && row.visibility() == visibility;
     }
 
     private Object attemptWrite(Endpoint endpoint, Session s, Identity i, JSONObject body, BooleanSupplier cancelled,
-                                SubscriptionWrite write) throws InterruptedException {
+                                MutationWrite write) throws InterruptedException {
         try { return post(endpoint, s, i, body, cancelled, write); }
         catch (Failure ignored) { checkCancelled(cancelled); return null; } // Possible commit; read only, never repeat the write.
     }
@@ -512,7 +552,7 @@ final class VideoAccountClient {
         return object("client", client, "user", user);
     }
 
-    private record Admission(Endpoint endpoint, BooleanSupplier cancelled, AtomicBoolean sent, SubscriptionWrite subscription) { }
+    private record Admission(Endpoint endpoint, BooleanSupplier cancelled, AtomicBoolean sent, MutationWrite mutation) { }
 
     static OkHttpClient transport() {
         return new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
@@ -523,7 +563,7 @@ final class VideoAccountClient {
                     if (gate == null || gate.cancelled().getAsBoolean() || !"POST".equals(request.method())
                             || !(ORIGIN + gate.endpoint().path).equals(request.url().toString()) || request.header("Cookie") != null
                             || (gate.endpoint().write && !gate.sent().compareAndSet(false, true))
-                            || (gate.subscription() != null && !gate.subscription().admit())) throw new IOException();
+                            || (gate.mutation() != null && !gate.mutation().admit())) throw new IOException();
                     var response = chain.proceed(request);
                     // OkHttp can follow a 503 with Retry-After: 0 despite disabled connection retries.
                     return response.code() == 503 ? response.newBuilder().removeHeader("Retry-After").build() : response;
@@ -538,7 +578,7 @@ final class VideoAccountClient {
     }
 
     private Object post(Endpoint endpoint, Session s, Identity i, JSONObject payload, BooleanSupplier cancelled,
-                        SubscriptionWrite subscription) throws Failure, InterruptedException {
+                        MutationWrite mutation) throws Failure, InterruptedException {
         checkCancelled(cancelled);
         if (s.expiresAtMs() <= System.currentTimeMillis()) throw new Failure(Problem.AUTH_REQUIRED);
         boolean web = endpoint == Endpoint.CREATE;
@@ -549,7 +589,7 @@ final class VideoAccountClient {
                     .header("Authorization", "Bearer " + s.accessToken()).header("Origin", ORIGIN)
                     .header("Referer", ORIGIN + (web ? "/" : "/tv")).header("User-Agent", web ? WEB_AGENT : TV_AGENT)
                     .header("X-Youtube-Client-Name", web ? "1" : "7").header("X-Youtube-Client-Version", web ? WEB_VERSION : TV_VERSION)
-                    .tag(Admission.class, new Admission(endpoint, cancelled, new AtomicBoolean(), subscription)).post(RequestBody.create(payload.toString(), JSON));
+                    .tag(Admission.class, new Admission(endpoint, cancelled, new AtomicBoolean(), mutation)).post(RequestBody.create(payload.toString(), JSON));
             if (i.pageId() != null) request.header("X-Goog-PageId", i.pageId());
             call = http.newCall(request.build());
         } catch (JSONException | IllegalArgumentException ignored) { throw invalid(); }

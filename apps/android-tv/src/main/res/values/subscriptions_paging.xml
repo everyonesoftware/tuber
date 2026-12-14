@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="feed_subscriptions_load_more">Load more subscriptions</string>
+    <string name="feed_subscriptions_loading_more">Loading more subscriptions…</string>
+    <string name="feed_subscriptions_retry_more">Retry loading subscriptions</string>
+</resources>

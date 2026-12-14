@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { validateTvInstrumentation } from '../scripts/validate-android-tv-instrumentation.mjs';
 
 const path = name => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url));
 const signer = 'a33a5795b34a59d9c7df53f787c2c112508cd7c81d5be78392a9e6a247ab21ee';
@@ -173,6 +174,17 @@ test('TV signed native gate refuses to boot without both debug fixture APKs', t 
   }
 });
 
+test('TV instrumentation has a bounded deadline above the measured local suite duration', () => {
+  const script = readFileSync(path('test-android-tv-native.sh'), 'utf8');
+  const deadline = Number(script.match(/timeout --kill-after=15 (\d+) "\$\{adb\[@\]\}" shell am instrument/)?.[1]);
+  assert.ok(deadline >= 900 && deadline <= 1200, `Unexpected TV instrumentation deadline: ${deadline}s`);
+});
+
+test('TV transcript validator is an explicit TV release input', () => {
+  const release = JSON.parse(readFileSync(new URL('../.github/release.json', import.meta.url), 'utf8'));
+  assert.ok(release.platforms['android-tv'].inputs.includes('scripts/validate-android-tv-instrumentation.mjs'));
+});
+
 test('TV producer stages signed bytes only after signed smoke and the required native fixtures pass', t => {
   const {cwd,dir,git} = fixture(t);
   const sdk = join(dir,'sdk'), tools = join(sdk,'build-tools/36.0.0');
@@ -208,13 +220,15 @@ case "$*" in
 esac`);
   // Exercise the real native gate with a fake SDK; no emulator or device is accessed.
   sh(join(cwd,'scripts/test-android-tv-native.sh'), 'OSTYPE=linux-gnu\n' + readFileSync(path('test-android-tv-native.sh'),'utf8'));
+  writeFileSync(join(cwd,'scripts/validate-android-tv-instrumentation.mjs'), readFileSync(path('validate-android-tv-instrumentation.mjs')));
   sh(join(sdk,'cmdline-tools/latest/bin/avdmanager'), String.raw`
 [[ $* == 'create avd -n '* ]]
 printf '%s\n' "$4" > "$ANDROID_AVD_HOME/name"`);
   sh(join(sdk,'emulator/emulator'), String.raw`
 printf '%s\n' "$$" > "$ANDROID_AVD_HOME/pid"
-exec sleep 60`);
+exec sleep 180`);
   sh(join(bin,'node'), `${noSecrets}
+if [[ $1 == scripts/validate-android-tv-instrumentation.mjs ]]; then exec "$FIXTURE_NODE" "$@"; fi
 [[ $1 == apps/android-tv/smoke.mjs && $3 == emulator-5556 && ! -e artifacts/android-tv-ci ]]
 printf 'smoke\\n' >> "$FIXTURE_CALLS"
 exit "$FIXTURE_SMOKE_STATUS"`);
@@ -250,9 +264,10 @@ esac`);
   const run = (output, signing='true', smokeStatus='0') => {
     writeFileSync(calls,'');
     writeFileSync(results,output);
-    return spawnSync('bash', ['-c','export PATH="$FIXTURE_BIN:$PATH"; OSTYPE=linux-gnu; source "$1"','fixture',path('build-android-tv.sh')], {cwd, encoding:'utf8', timeout:30_000,
+    return spawnSync('bash', ['-c','export PATH="$FIXTURE_BIN:$PATH"; OSTYPE=linux-gnu; source "$1"','fixture',path('build-android-tv.sh')], {
+    cwd, encoding:'utf8', timeout:process.platform === 'win32' ? 90_000 : 30_000,
     env:{...process.env, ANDROID_HOME:posix(sdk), RUNNER_TEMP:posix(dir), GITHUB_SHA:sourceSha, GITHUB_ACTIONS:'false', TV_SMOKE_PORT:'5556',
-      FIXTURE_BIN:posix(bin), FIXTURE_CALLS:posix(calls), FIXTURE_RESULTS:posix(results), FIXTURE_SMOKE_STATUS:smokeStatus,
+      FIXTURE_BIN:posix(bin), FIXTURE_NODE:posix(process.execPath), FIXTURE_CALLS:posix(calls), FIXTURE_RESULTS:posix(results), FIXTURE_SMOKE_STATUS:smokeStatus,
       GITHUB_EVENT_NAME:'workflow_dispatch', GITHUB_REPOSITORY:'everyonesoftware/tuber', GITHUB_REF:'refs/heads/main',
       RELEASE_VERSION:'0.1.3', RELEASE_ARTIFACT_DIR:'artifacts/android-tv-ci', RELEASE_SIGNING_ENABLED:signing,
       RELEASE_KEYSTORE_BASE64:'ZGlzcG9zYWJsZS1maXh0dXJl', RELEASE_KEYSTORE_PASSWORD:'fixture', RELEASE_KEY_ALIAS:'fixture',
@@ -269,6 +284,37 @@ esac`);
   assert.deepEqual(JSON.parse(readFileSync(join(target,'build.android-tv.json'),'utf8')),
     {platform,packageId,version:'0.1.3',versionCode:3,sourceSha,signed:false,signerSha256:null});
   rmSync(target,{recursive:true});
+  const { full, without, result } = instrumentationFixture();
+  const failedSmoke = run(full, 'true', '71');
+  assert.equal(failedSmoke.status,71,failedSmoke.error ?? failedSmoke.stderr);
+  assert.deepEqual(commandLog().slice(1),['install signed fixture','smoke']);
+  assert.equal(existsSync(target),false);
+
+  const missingStartup = without(result('com.everyonesoftware.yourtube.TvStartupDiagnosticsTest',
+    'remoteChecklistTracksHeldFailureAndFreshNativeRetry'));
+  const failed = run('INSTRUMENTATION_STATUS: stream=private-assertion-value\n' + missingStartup);
+  assert.equal(failed.status,1,failed.error ?? failed.stderr);
+  assert.match(failed.stderr,/Android TV native instrumentation did not complete successfully/);
+  assert.doesNotMatch(failed.stdout+failed.stderr,/private-assertion-value/);
+  assert.deepEqual(commandLog().slice(1),['install signed fixture','smoke',`uninstall ${packageId}`,
+    'install debug fixture','install androidTest fixture','instrument']);
+  assert.equal(existsSync(target),false);
+
+  const passed = run(full.replaceAll('\n','\r\n')), name = 'Tuber-android-tv-0.1.3.apk';
+  assert.equal(passed.status,0,passed.error ?? passed.stderr);
+  assert.match(passed.stdout,/Android TV native instrumentation passed: 58 tests\./);
+  assert.deepEqual(commandLog(),[`${gradle} :assembleDebug :assembleDebugAndroidTest --console=plain --max-workers=2`,
+    'install signed fixture','smoke',`uninstall ${packageId}`,'install debug fixture','install androidTest fixture','instrument',
+    `uninstall ${packageId}.test`,`uninstall ${packageId}`]);
+  assert.deepEqual(readdirSync(target).sort(),[name,`${name}.sha256`,'build.android-tv.json'].sort());
+  assert.equal(readFileSync(join(target,name),'utf8'),'signed fixture');
+  assert.equal(readFileSync(join(target,`${name}.sha256`),'utf8'),`${digest('signed fixture')}  ${name}\n`);
+  assert.deepEqual(JSON.parse(readFileSync(join(target,'build.android-tv.json'),'utf8')),
+    {platform,packageId,version:'0.1.3',versionCode:3,sourceSha,signed:true,signerSha256:signer});
+});
+
+// Independent acceptance fixtures: don't derive these from the production requirements.
+function instrumentationFixture() {
   const result = (name, test='fixture', code=0) => `INSTRUMENTATION_STATUS: class=${name}\nINSTRUMENTATION_STATUS: test=${test}\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=${name}\nINSTRUMENTATION_STATUS: test=${test}\nINSTRUMENTATION_STATUS_CODE: ${code}\n`;
   const end = n => `INSTRUMENTATION_RESULT: stream=\n\nOK (${n} test${n === 1 ? '' : 's'})\n\nINSTRUMENTATION_CODE: -1\n`;
   const qrClass = `${packageId}.TvAccountQrTest`;
@@ -279,39 +325,96 @@ esac`);
   const cancel = result(searchClass, 'leavingSearchCancelsThePendingRequestAndDoesNotRestoreItsResult');
   const switchProfile = result(searchClass, 'switchingBetweenSameNamedProfilesRetiresSearch');
   const play = result(searchClass, 'searchResultPlaysNativeMediaAndBackRestoresTheResult');
-  const search = retry + cancel + switchProfile + play;
-  const full = qr + accounts + refresh + search + end(7);
-  const failedSmoke = run(full, 'true', '71');
-  assert.equal(failedSmoke.status,71,failedSmoke.stderr);
-  assert.deepEqual(commandLog().slice(1),['install signed fixture','smoke']);
-  assert.equal(existsSync(target),false);
-  for (const [label,output] of [
-    ['assertion',result(qrClass,'fixture',-2) + '\nFAILURES!!!\nprivate-assertion-value\nINSTRUMENTATION_CODE: -1\n'],
+
+  const home = result('com.everyonesoftware.yourtube.TvHomeTest', 'refreshReadsSelectedProfileAndRendersBrowsableShelves');
+  const homeSwitch = result('com.everyonesoftware.yourtube.TvHomeTest', 'heldHomeDoesNotBlockAccountSwitchOrRenderOnTheNewProfile');
+  const controls = 'com.everyonesoftware.yourtube.TvPlaybackControlsTest';
+  const speed = result(controls, 'remoteSelectsSpeedWithoutRestartingPlayback');
+  const quality = result(controls, 'remoteSwitchesVideoHeightAndReturnsToAdaptiveWithoutResettingPlayback');
+  const feeds = result('com.everyonesoftware.yourtube.TvVideoFeedsTest', 'privateFeedsReadOnePagePreserveRowsAndReturnFocus');
+  const playbackResume = 'com.everyonesoftware.yourtube.TvPlaybackResumeTest';
+  const profileOwnership = 'com.everyonesoftware.yourtube.TvAccountOwnershipTest';
+  const privacy = 'com.everyonesoftware.yourtube.TvFeedPrivacyTest';
+  const newFixtures = [
+    ['com.everyonesoftware.yourtube.TvHomeTest', 'homeOnlyLoadsOnCommittedHomeVisits'],
+    ['com.everyonesoftware.yourtube.TvHomePagingTest', 'bottomActionRetriesAndAppendsWithoutDuplicateVideosOrCursorLoops'],
+    ['com.everyonesoftware.yourtube.TvHomePagingTest', 'leavingHomeRetiresHeldPageAndCursorBeforeTheNextVisit'],
+    ['com.everyonesoftware.yourtube.TvHomePagingTest', 'switchingAccountRetiresHeldPageAndCursor'],
+    ['com.everyonesoftware.yourtube.TvHistoryPagingTest', 'remotePagingRetriesAndPreservesCardsUntilSuccessfulRefresh'],
+    ['com.everyonesoftware.yourtube.TvHistoryPagingTest', 'leavingHistoryRetiresAHeldContinuationBeforeReentry'],
+    ['com.everyonesoftware.yourtube.TvHistorySearchTest', 'localSearchUsesRemoteKeyboardAndKeepsResultFocusWithoutPaging'],
+    ['com.everyonesoftware.yourtube.TvHistorySearchTest', 'searchIsClearedAfterAccountCheckFailureOrProfileSwitch'],
+    ['com.everyonesoftware.yourtube.TvPlaybackChaptersTest', 'remoteChapterSelectionPreservesPlayerAndPlayState'],
+    ['com.everyonesoftware.yourtube.TvPlaybackChaptersTest', 'noChapterControlForMissingOrInvalidCreatorChapters'],
+    ['com.everyonesoftware.yourtube.TvPlaybackInformationTest', 'remoteScrollsDescriptionAndBackPreservesPlayback'],
+    ['com.everyonesoftware.yourtube.TvPlaybackInformationTest', 'remoteCanReachInformationWithEitherOrNeitherOptionalControl'],
+    ['com.everyonesoftware.yourtube.TvPlaybackInformationTest', 'informationDoesNotReplaceFailureRecovery'],
+    ['com.everyonesoftware.yourtube.TvPlaybackCopyLinkTest', 'remoteCopiesOnlyOnCenterAndReturnsToVideoInformation'],
+    ['com.everyonesoftware.yourtube.TvStartupDiagnosticsTest', 'remoteChecklistTracksHeldFailureAndFreshNativeRetry'],
+    ['com.everyonesoftware.yourtube.TvSubscriptionFiltersTest', 'remoteFiltersKeepIndependentPagesAndPlayerReturn'],
+    ['com.everyonesoftware.yourtube.TvCrossVisitResumeTest', 'cardFallbackCompletionAndSwitchBackRespectSelectionEpoch'],
+    ['com.everyonesoftware.yourtube.TvChannelActionsTest', 'remoteChannelEditRequiresConfirmationAndReadbackWithoutReplacingCard'],
+    ['com.everyonesoftware.yourtube.TvChannelActionsTest', 'dismissedAdmittedWriteBlocksSameChannelUntilMatchingReadback'],
+    ['com.everyonesoftware.yourtube.TvChannelActionsTest', 'secondEditRefreshesCatalogReplacedWhileItsDialogWasOpen'],
+    ['com.everyonesoftware.yourtube.TvChannelActionsTest', 'lateOlderCatalogDoesNotRollBackTheNewerEdit'],
+    ['com.everyonesoftware.yourtube.TvPlaybackPlaylistTest', 'remotePickerKeepsUnknownAndNeverReplaysAmbiguousEdits'],
+    ['com.everyonesoftware.yourtube.TvPlaybackPlaylistTest', 'creationDefaultsPrivateAndOnlyClaimsSuccessForVerifiedNewId'],
+    ['com.everyonesoftware.yourtube.TvPlaybackPlaylistTest', 'delayedCreationNeedsExactIdMembershipAndVisibility'],
+    ['com.everyonesoftware.yourtube.TvPlaybackPlaylistTest', 'creationEvidenceSurvivesDismissalDuringReadback'],
+    ...[
+      'confirmedNativePlaybackReportsTailAndBackDetaches',
+      'nativeSeekSeparatesWatchedRanges',
+      'backFinishesWhileTailReplyIsHeld',
+      'optedOutPlaybackAdvancesAndTeardownSendsNothing',
+      'accountRetirementDuringHeldLookupPreventsStartAndBackDetaches',
+      'advancingClockAndUnrelatedDiscontinuitiesDoNotConfirmMissingSeek',
+      'rapidSeeksWithNativePlaybackThreadHeldOnlyReportTheFinalLanding',
+      'backCancelsStartWhenHeldLookupReturnsInsideCloseBudget',
+      'backDoesNotDrainProgressFromAStartAcknowledgedAfterClose',
+      'pauseCheckpointsWithoutClosingTheNativePlayer',
+      'backgroundCheckpointsAndSameActivityContinuesTheAcknowledgedReport',
+      'offThenOnDuringHeldLookupCannotReviveOldConsent',
+    ].map(method => ['com.everyonesoftware.yourtube.TvNativeHistoryTest', method]),
+    [playbackResume, 'restoresManualQualityOnSameActivityWithNewPlayer'],
+    [playbackResume, 'restoresSpeedAndFallsBackToAutoWhenManualHeightDisappears'],
+    [profileOwnership, 'sameNamedProfileCommitRetiresHeldTransportAdmission'],
+    [profileOwnership, 'switchingAwayAndBackCannotReviveHeldAdmission'],
+    [profileOwnership, 'profileCommitDropsAlreadyAdmittedLateReply'],
+    [privacy, 'failedForegroundRestoreHidesHistoryAndOffersRetry'],
+    [privacy, 'delayedDialogCommitCannotEnableHistoryUntilForegroundRestore'],
+    [privacy, 'reconnectIsNotPresentedAsTransientHistoryRefresh'],
+    ['com.everyonesoftware.yourtube.TvPlaybackCaptionsTest', 'remoteLoadsAndRendersCaptionsThenOffCancelsPendingTrack'],
+  ];
+  const required = [qr, accounts, refresh, retry, cancel, switchProfile, play, home, homeSwitch, speed, quality, feeds,
+    ...newFixtures.map(([cls,method])=>result(cls,method))];
+  const full = required.join('') + end(required.length);
+  const without = (...omitted) => required.filter(entry => !omitted.includes(entry)).join('') + end(required.length - omitted.length);
+  const invalid = [
+    ['assertion status despite a complete passing summary',result(qrClass,'fixture',-2) + full],
+    ['JUnit failures marker despite a complete passing summary','FAILURES!!!\n' + full],
+    ['runner failure despite a complete passing summary','INSTRUMENTATION_FAILED: private-assertion-value\n' + full],
     ['crash even with a success summary', 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\n'+full],
     ['successful adb exit but no tests',end(0)],
-    ['missing account class',qr+refresh+search+end(6)],
-    ['missing refresh class',qr+accounts+search+end(6)],
-    ['missing search class',qr+accounts+refresh+end(3)],
-    ['missing search cancellation',qr+accounts+refresh+retry+switchProfile+play+end(6)],
-    ['missing search profile isolation',qr+accounts+refresh+retry+cancel+play+end(6)],
-    ['missing native playback',qr+accounts+refresh+retry+cancel+switchProfile+end(6)],
-    ['missing successful completion',full.replace('OK (7 tests)','OK (8 tests)')],
+    ['missing search class',without(retry, cancel, switchProfile, play)],
+    ['missing successful completion',required.join('')+end(required.length+1)],
     ['missing final runner code',full.replace('INSTRUMENTATION_CODE: -1','')],
-  ]) {
-    const failed = run(output);
-    assert.equal(failed.status,1,`${label}: ${failed.error ?? failed.stderr}`);
-    assert.match(failed.stderr,/Android TV native instrumentation/);
-    assert.doesNotMatch(failed.stdout+failed.stderr,/private-assertion-value/);
-    assert.equal(existsSync(target),false);
-  }
-  const passed = run(full.replaceAll('\n','\r\n')), name = 'Tuber-android-tv-0.1.3.apk';
-  assert.equal(passed.status,0,passed.stderr);
-  assert.deepEqual(commandLog(),[`${gradle} :assembleDebug :assembleDebugAndroidTest --console=plain --max-workers=2`,
-    'install signed fixture','smoke',`uninstall ${packageId}`,'install debug fixture','install androidTest fixture','instrument',
-    `uninstall ${packageId}.test`,`uninstall ${packageId}`]);
-  assert.deepEqual(readdirSync(target).sort(),[name,`${name}.sha256`,'build.android-tv.json'].sort());
-  assert.equal(readFileSync(join(target,name),'utf8'),'signed fixture');
-  assert.equal(readFileSync(join(target,`${name}.sha256`),'utf8'),`${digest('signed fixture')}  ${name}\n`);
-  assert.deepEqual(JSON.parse(readFileSync(join(target,'build.android-tv.json'),'utf8')),
-    {platform,packageId,version:'0.1.3',versionCode:3,sourceSha,signed:true,signerSha256:signer});
+    ['unsuccessful final runner code',full.replace('INSTRUMENTATION_CODE: -1','INSTRUMENTATION_CODE: 0')],
+    ['duplicate runner summary',full+`OK (${required.length} tests)\n`],
+    ['duplicate final runner code',full+'INSTRUMENTATION_CODE: -1\n'],
+    ['duplicate required completion',required.join('')+retry+end(required.length+1)],
+    ...required.map(entry => {
+      const [cls, method] = entry.split('\n').slice(0,2).map(line => line.split('=')[1]);
+      return [`missing ${method === 'fixture' ? cls : `${cls}#${method}`}`,without(entry)];
+    }),
+  ];
+  return { full, without, result, invalid };
+}
+
+const transcript = instrumentationFixture();
+test('TV transcript validator accepts complete LF and CRLF transcripts', () => {
+  assert.equal(validateTvInstrumentation(transcript.full),58);
+  assert.equal(validateTvInstrumentation(transcript.full.replaceAll('\n',String.fromCharCode(13,10))),58);
 });
+for (const [label, output] of transcript.invalid) {
+  test(`TV transcript validator rejects ${label}`, () => assert.equal(validateTvInstrumentation(output),null));
+}

@@ -9,14 +9,16 @@ test('installed phone updater uses the new phone filename, not the TV filename',
   assert.match(readFileSync(phoneUpdateModel, 'utf8'), /new GitHubApkClient\("everyonesoftware", "tuber", "Tuber-android", true\)/);
 });
 
-test('TV keeps its remote-only launcher and grants only Internet access for accounts', () => {
+test('TV keeps its remote-only launcher and opts in only to network access and package installation', () => {
   assert.ok(existsSync(manifestPath), 'The standalone TV app must declare an Android manifest');
   const manifest = readFileSync(manifestPath, 'utf8');
   assert.match(manifest, /<intent-filter>\s*<action android:name="android.intent.action.MAIN"\s*\/>\s*<category android:name="android.intent.category.LEANBACK_LAUNCHER"\s*\/>\s*<\/intent-filter>/);
   assert.match(manifest, /android:name="android.software.leanback" android:required="true"/);
   assert.match(manifest, /android:name="android.hardware.touchscreen" android:required="false"/);
   assert.doesNotMatch(manifest, /android.intent.category.LAUNCHER/);
-  assert.deepEqual([...manifest.matchAll(/<uses-permission\s+android:name="([^"]+)"/g)].map(m => m[1]), ['android.permission.INTERNET']);
+  assert.deepEqual([...manifest.matchAll(/<uses-permission\s+android:name="([^"]+)"/g)].map(m => m[1]), [
+    'android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES'
+  ]);
 });
 
 test('TV release inputs cover reused Android provider sources', () => {

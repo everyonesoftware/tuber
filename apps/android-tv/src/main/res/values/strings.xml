@@ -12,6 +12,10 @@
     <string name="open_search">Open Search</string>
     <string name="view_subscriptions">View subscriptions</string>
     <string name="no_recommendations">No recommendations to show yet.</string>
+    <string name="refresh_recommendations">Refresh recommendations</string>
+    <string name="recommendations_loading">Loading recommendations…</string>
+    <string name="recommendations_failed">Couldn’t refresh recommendations.</string>
+    <string name="recommendations_reconnect">Reconnect YouTube from Settings, then try again.</string>
     <string name="no_subscriptions">No subscription videos to show yet.</string>
     <string name="search_youtube">Search YouTube</string>
     <string name="search_videos">Search videos</string>
