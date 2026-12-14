@@ -4,7 +4,7 @@ The native **Living Room** app is a separate Android TV package (`com.everyoneso
 
 Open **Subscriptions** or **History** in the side rail to load the first page for the selected profile. Subscriptions shows uploads from all channels; History shows video cards, not a timestamped watch log. Refresh keeps the current rows if it fails. Select a card to play it in Tuber and press Back to return to that card. These feeds are read-only.
 
-From **Home** in the side rail, press **Up** to focus your account, then **Right** to reach **Search** and **Settings** in the header. If signed out, **Up** goes directly to **Settings**; press **Left** for **Search**. Press **Down** from either header icon to focus the first action on the current page.
+Home starts with the recommendation shelves, with **Refresh recommendations** beside the first shelf title. From **Home** in the side rail, press **Right** for Refresh and **Down** from Refresh to reach the first video. Press **Up** from the Home rail to focus your account, then **Right** to reach **Search** and **Settings** in the header. If signed out, **Up** goes directly to **Settings**; press **Left** for **Search**. Press **Down** from either header icon to focus the first action on the current page, or the Home rail if Home has no actions.
 
 **Search YouTube** accepts keywords with or without signing in. Submit from the TV keyboard, or close the keyboard with Back and move down to **Submit search**. Results show the first page of public videos, with thumbnails and available channel, publication age, and duration. Search does not use account credentials or browser cookies. With the keyboard closed, Back returns to the control that opened Search and clears its query. The app ships no illustrative mockup data.
 

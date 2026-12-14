@@ -55,8 +55,7 @@ public final class LivingRoomActivity extends Activity {
     private View accountCheckCard, accountSettingsCard, privateFeed;
     private TextView accountCheckStatus, accountCheckRetry;
 
-    private View first, second;
-    private TextView recommendationPlaceholder;
+    private View first;
     private TextView accountAvatar, accountSettings, accountStatus;
     private FrameLayout avatarFrame;
     private ImageView avatarPhoto;
@@ -68,16 +67,16 @@ public final class LivingRoomActivity extends Activity {
     private String currentPhoto;
     private Destination destination = Destination.HOME;
     private Destination searchReturn = Destination.HOME;
-    private int searchOrigin = R.string.open_search;
-    private int homeFocus = R.string.open_search;
+    private int searchOrigin = R.string.search;
+    private int homeFocus = R.string.home;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (state != null) {
             destination = Destination.values()[state.getInt("destination")];
-            homeFocus = state.getInt("homeFocus", R.string.open_search);
+            homeFocus = state.getInt("homeFocus", R.string.home);
             searchReturn = Destination.values()[state.getInt("searchReturn")];
-            searchOrigin = state.getInt("searchOrigin", R.string.open_search);
+            searchOrigin = state.getInt("searchOrigin", R.string.search);
         }
 
         appearance = new TvAppearance(this);
@@ -178,7 +177,7 @@ public final class LivingRoomActivity extends Activity {
         homePanel = new TvHomePanel(this, accountPanel.accounts(), this::action, accountPanel::restore);
         videoFeeds = new TvVideoFeedPanel(this, accountPanel.accounts(), content, this::action, accountPanel::restore,
                 () -> accountPanel.open(getCurrentFocus()));
-        render(state == null ? R.string.open_search : state.getInt("focused", homeFocus));
+        render(state == null ? R.string.home : state.getInt("focused", homeFocus));
     }
 
     @Override protected void onStart() {
@@ -237,9 +236,7 @@ public final class LivingRoomActivity extends Activity {
         avatars.setActive(ready);
         if (privateFeed != null) privateFeed.setVisibility(ready ? View.VISIBLE : View.GONE);
         if (accountSettingsCard != null) accountSettingsCard.setVisibility(ready ? View.VISIBLE : View.GONE);
-        if (recommendationPlaceholder != null) {
-            recommendationPlaceholder.setVisibility(ready && currentSelection == null ? View.VISIBLE : View.GONE);
-        }
+
         if (accountCheckCard != null) {
             boolean failed = accountCheck == AccountCheck.FAILED;
             accountCheckStatus.setText(failed ? R.string.account_check_failed : R.string.feed_checking_account);
@@ -278,11 +275,13 @@ public final class LivingRoomActivity extends Activity {
             accountSettings.setContentDescription(getString(action));
             accountStatus.setText(active == null ? R.string.signed_out : R.string.account_connected);
         }
+        boolean restoreHomeFocus = destination == Destination.HOME && getCurrentFocus() == accountCheckRetry;
         accountCheck = AccountCheck.READY;
         renderAccountCheck();
         homePanel.setSelection(currentSelection);
         videoFeeds.setSelection(currentSelection);
         wireFocus();
+        if (restoreHomeFocus) contentEntry().requestFocus();
     }
 
     @SuppressWarnings("deprecation")
@@ -319,7 +318,7 @@ public final class LivingRoomActivity extends Activity {
     }
 
     private void select(Destination next, int origin) {
-        if (next == destination && (next == Destination.HISTORY || next == Destination.SUBSCRIPTIONS)) {
+        if (next == destination && (next == Destination.HOME || next == Destination.HISTORY || next == Destination.SUBSCRIPTIONS)) {
             contentEntry().requestFocus();
             return;
         }
@@ -342,10 +341,11 @@ public final class LivingRoomActivity extends Activity {
         }
         content.removeAllViews();
         scroll.scrollTo(0, 0);
-        add(content, label(R.string.browse, 13, p -> p.accent, true), WRAP, 4);
-        add(content, heading(destination == Destination.SEARCH ? R.string.search_youtube : destination.label, 35), WRAP, 13);
-        second = null;
-        recommendationPlaceholder = null;
+        if (destination != Destination.HOME) {
+            add(content, label(R.string.browse, 13, p -> p.accent, true), WRAP, 4);
+            add(content, heading(destination == Destination.SEARCH ? R.string.search_youtube : destination.label, 35), WRAP, 13);
+        }
+        first = null;
         accountSettings = null;
         settingsPanel = null;
         sponsorSettings = null;
@@ -361,13 +361,7 @@ public final class LivingRoomActivity extends Activity {
             accountCheckCard = (View) accountCheckStatus.getParent();
         }
         switch (destination) {
-            case HOME -> {
-                first = action(R.string.open_search, () -> select(Destination.SEARCH, R.string.open_search));
-                second = action(R.string.view_subscriptions, () -> select(Destination.SUBSCRIPTIONS, R.string.view_subscriptions));
-                recommendationPlaceholder = panel(R.string.recommended, R.string.no_recommendations, first, 13);
-                panel(R.string.from_subscriptions, R.string.no_subscriptions, second, 13);
-                homePanel.mount(content);
-            }
+            case HOME -> homePanel.mount(content);
             case SEARCH -> searchPanel = new TvSearchPanel(this, content, this::action);
             case SUBSCRIPTIONS -> {
                 add(content, label(R.string.feed_all_subscriptions, 13, p -> p.accent, true), WRAP, 4);
@@ -444,7 +438,7 @@ public final class LivingRoomActivity extends Activity {
         wireFocus();
         View requested = null;
         for (View item : destinationActions) if (item.getTag().equals(focusLabel)) requested = item;
-        if (second != null && second.getTag().equals(focusLabel)) requested = second;
+
         if (requested == null && settingsPanel != null) requested = settingsPanel.restoreFocus(focusLabel);
         if (requested == null && sponsorSettings != null && sponsorSettings.getTag().equals(focusLabel)) {
             requested = sponsorSettings;
@@ -462,6 +456,9 @@ public final class LivingRoomActivity extends Activity {
     private View contentEntry() {
         if (searchPanel != null) return searchPanel.entry();
         if (accountCheck == AccountCheck.FAILED) return accountCheckRetry;
+        if (destination == Destination.HOME) {
+            return homePanel.entry(destinationActions[Destination.HOME.ordinal()]);
+        }
         return videoFeeds.entry(first);
     }
 
@@ -484,15 +481,11 @@ public final class LivingRoomActivity extends Activity {
             item.setNextFocusRightId(entry.getId());
         }
         View contentLeft = destinationActions[(destination == Destination.SEARCH ? Destination.HOME : destination).ordinal()];
-        for (View item : second == null ? new View[]{first} : new View[]{first, second}) {
-            item.setNextFocusLeftId(contentLeft.getId());
-            item.setNextFocusRightId(item.getId());
-        }
-        first.setNextFocusUpId(headerEntry.getId());
-        first.setNextFocusDownId(second == null ? first.getId() : second.getId());
-        if (second != null) {
-            second.setNextFocusUpId(first.getId());
-            second.setNextFocusDownId(second.getId());
+        if (first != null) {
+            first.setNextFocusLeftId(contentLeft.getId());
+            first.setNextFocusRightId(first.getId());
+            first.setNextFocusUpId(headerEntry.getId());
+            first.setNextFocusDownId(first.getId());
         }
         View contentEntry = settingsPanel != null && accountCheck != AccountCheck.FAILED ? settingsPanel.entry() : entry;
         search.setNextFocusLeftId(hasAvatar ? accountAvatar.getId() : search.getId());
@@ -513,13 +506,13 @@ public final class LivingRoomActivity extends Activity {
             accountSettings.setNextFocusLeftId(settings.getId());
         }
         if (searchPanel != null) searchPanel.wireFocus(contentLeft.getId(), search.getId(), first);
-        if (destination == Destination.HOME && accountCheck == AccountCheck.READY) homePanel.wireFocus(second, contentLeft.getId());
-        videoFeeds.wireFocus(first, contentLeft.getId(), headerEntry.getId());
+        if (destination == Destination.HOME && accountCheck == AccountCheck.READY) homePanel.wireFocus(headerEntry, contentLeft);
+        if (first != null) videoFeeds.wireFocus(first, contentLeft.getId(), headerEntry.getId());
         if (searchPanel == null && accountCheck == AccountCheck.FAILED) {
             accountCheckRetry.setNextFocusLeftId(contentLeft.getId());
             accountCheckRetry.setNextFocusUpId(headerEntry.getId());
-            accountCheckRetry.setNextFocusDownId(first.getId());
-            first.setNextFocusUpId(accountCheckRetry.getId());
+            accountCheckRetry.setNextFocusDownId(first == null ? accountCheckRetry.getId() : first.getId());
+            if (first != null) first.setNextFocusUpId(accountCheckRetry.getId());
         }
         if (settingsPanel != null) {
             View before = accountCheck == AccountCheck.FAILED ? accountCheckRetry : headerEntry;

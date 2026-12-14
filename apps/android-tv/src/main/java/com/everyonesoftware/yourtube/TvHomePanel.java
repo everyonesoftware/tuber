@@ -2,6 +2,7 @@ package com.everyonesoftware.yourtube;
 
 import android.app.Activity;
 import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.widget.HorizontalScrollView;
@@ -34,7 +35,7 @@ public final class TvHomePanel {
     private final ExecutorService reads = Executors.newSingleThreadExecutor();
     private final BiFunction<Integer, Runnable, TextView> action;
     private final LinearLayout root, shelves;
-    private final TextView refresh, status, paging;
+    private final TextView firstHeading, refresh, status, paging;
     private final VideoThumbnails thumbnails;
     private final View publicationViewport;
     private final VideoPublicationDates publicationDates;
@@ -49,8 +50,7 @@ public final class TvHomePanel {
     private AtomicBoolean pending;
     private Future<?> reading;
     private View suspendedFocus;
-    private View previous;
-    private int railId;
+    private View headerEntry, rail;
     private boolean mounted;
     private boolean requestedThisVisit;
 
@@ -71,13 +71,19 @@ public final class TvHomePanel {
         publicationViewport = host.findViewById(android.R.id.content);
         publicationViewport.getViewTreeObserver().addOnPreDrawListener(publicationVisibility);
         publicationDates = new VideoPublicationDates(publicationViewport);
-        refresh = action.apply(R.string.refresh_recommendations, this::refresh);
-        root.addView(refresh, new LinearLayout.LayoutParams(-2, dp(44)));
         status = new TextView(host);
         status.setTextSize(17);
         status.setVisibility(View.GONE);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         root.addView(status);
+        var shelfHeader = new LinearLayout(host);
+        shelfHeader.setGravity(Gravity.CENTER_VERTICAL);
+        firstHeading = shelfHeading();
+        firstHeading.setVisibility(View.INVISIBLE);
+        shelfHeader.addView(firstHeading, new LinearLayout.LayoutParams(0, -2, 1));
+        refresh = action.apply(R.string.refresh_recommendations, this::refresh);
+        shelfHeader.addView(refresh, new LinearLayout.LayoutParams(-2, dp(44)));
+        root.addView(shelfHeader, new LinearLayout.LayoutParams(-1, -2));
         shelves = column();
         root.addView(shelves, new LinearLayout.LayoutParams(-1, -2));
         paging = action.apply(R.string.recommendations_load_more, this::loadMore);
@@ -116,7 +122,7 @@ public final class TvHomePanel {
         retire();
         thumbnails.setActive(false);
         publicationDates.setActive(false);
-        previous = null;
+        headerEntry = rail = null;
         suspendedFocus = null;
     }
 
@@ -144,12 +150,10 @@ public final class TvHomePanel {
             suspendedFocus = null;
             return;
         }
+        if (next == null && rail != null && (root.hasFocus() || suspendedFocus != null)) rail.requestFocus();
+        else if (shelves.hasFocus() || paging.hasFocus()) refresh.requestFocus();
         suspendedFocus = null;
         retire();
-        if (shelves.hasFocus() || paging.hasFocus()) {
-            if (next == null && previous != null) previous.requestFocus();
-            else refresh.requestFocus();
-        }
         selection = next;
         requestedThisVisit = false;
         publicationDates.setActive(false);
@@ -160,6 +164,7 @@ public final class TvHomePanel {
         resetPaging();
         updatePagingAction(false);
         shelves.removeAllViews();
+        firstHeading.setVisibility(View.INVISIBLE);
         thumbnails.clearCache();
         status.setVisibility(View.GONE);
         root.setVisibility(next == null ? View.GONE : View.VISIBLE);
@@ -167,20 +172,24 @@ public final class TvHomePanel {
         wireFocus();
     }
 
-    public void wireFocus(View previous, int railId) {
-        this.previous = previous;
-        this.railId = railId;
+    public View entry(View fallback) {
+        return root.isShown() ? refresh : fallback;
+    }
+
+    public void wireFocus(View headerEntry, View rail) {
+        this.headerEntry = headerEntry;
+        this.rail = rail;
         wireFocus();
         // The host wires this panel only after the committed account snapshot is ready on Home.
         root.post(this::maybeLoad);
     }
 
     private void wireFocus() {
-        if (previous == null || selection == null) return;
+        if (rail == null || selection == null) return;
+        int railId = rail.getId();
         boolean hasMore = nextCursor != null;
         int last = rows.isEmpty() ? refresh.getId() : nearest(rows.get(rows.size() - 1), 0);
-        previous.setNextFocusDownId(refresh.getId());
-        refresh.setNextFocusUpId(previous.getId());
+        refresh.setNextFocusUpId(headerEntry.getId());
         refresh.setNextFocusLeftId(railId);
         refresh.setNextFocusRightId(refresh.getId());
         refresh.setNextFocusDownId(rows.isEmpty() ? (hasMore ? paging.getId() : refresh.getId())
@@ -224,7 +233,7 @@ public final class TvHomePanel {
     }
 
     private void request(String cursor) {
-        if (!mounted || previous == null || !root.isShown() || selection == null || pending != null
+        if (!mounted || rail == null || !root.isShown() || selection == null || pending != null
                 || host.isFinishing()) return;
         if (!selection.isCurrent()) { recheckSelection(); return; }
         if (cursor == null) requestedThisVisit = true;
@@ -290,6 +299,7 @@ public final class TvHomePanel {
             if (shelves.hasFocus() || paging.hasFocus()) refresh.requestFocus();
             undatedCards.clear();
             shelves.removeAllViews();
+            firstHeading.setVisibility(View.INVISIBLE);
             rows.clear();
             shownVideos.clear();
             resetPaging();
@@ -337,12 +347,10 @@ public final class TvHomePanel {
 
     private void addShelf(YouTubeAuth.HomeShelf shelf) {
         var owner = selection;
-        var heading = new TextView(host);
+        var heading = rows.isEmpty() ? firstHeading : shelfHeading();
         heading.setText(shelf.title().isBlank() ? host.getText(R.string.recommended) : shelf.title());
-        heading.setTextSize(23);
-        heading.setPadding(0, dp(12), 0, dp(5));
-        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        shelves.addView(heading);
+        if (heading == firstHeading) heading.setVisibility(View.VISIBLE);
+        else shelves.addView(heading);
         var scroll = new HorizontalScrollView(host);
         scroll.setFocusable(false);
         scroll.setHorizontalScrollBarEnabled(false);
@@ -375,6 +383,14 @@ public final class TvHomePanel {
                 bindPublication(card, video, owner);
             }
         }
+    }
+
+    private TextView shelfHeading() {
+        var heading = new TextView(host);
+        heading.setTextSize(23);
+        heading.setPadding(0, dp(12), dp(8), dp(5));
+        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        return heading;
     }
 
     private boolean updatePublicationVisibility() {

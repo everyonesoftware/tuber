@@ -18,8 +18,6 @@ import org.junit.runner.RunWith;
 public final class TvUpdatesTest {
     @Test public void settingsOffersManualCheckOnRemoteFocusPath() throws Exception {
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-            focused(scenario, "Open Search");
-            key(KeyEvent.KEYCODE_DPAD_LEFT);
             focused(scenario, "Home");
             key(KeyEvent.KEYCODE_DPAD_UP);
             focused(scenario, "Settings");

@@ -103,8 +103,6 @@ public final class TvSettingsTest {
     }
 
     private static void openSettings(ActivityScenario<LivingRoomActivity> scenario) throws Exception {
-        await(scenario, "Home is ready", a -> focused(a, "Open Search"));
-        key(KeyEvent.KEYCODE_DPAD_LEFT);
         await(scenario, "Home rail", a -> focused(a, "Home"));
         key(KeyEvent.KEYCODE_DPAD_UP);
         await(scenario, "Settings launcher", a -> focused(a, "Settings"));

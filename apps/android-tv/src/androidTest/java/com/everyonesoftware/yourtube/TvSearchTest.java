@@ -61,9 +61,7 @@ public class TvSearchTest {
         VideoThumbnails.httpForTest = new OkHttpClient.Builder().addInterceptor(chain ->
                 response(chain.request(), 404, "{}")).build();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-            await(scenario, "Open Search", true);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, "Search videos", true);
+            openFromHome(scenario);
             query(scenario, "\u00a0https://youtu.be/fixture0001");
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, "Submit search", true);
@@ -80,7 +78,7 @@ public class TvSearchTest {
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, RESULT + ", Fixture channel, 1:23", true);
             key(KeyEvent.KEYCODE_BACK);
-            await(scenario, "Open Search", true);
+            await(scenario, "Search", true);
             assertEquals(2, requests.get());
         } finally {
             PublicVideoSearch.httpForTest = null;
@@ -99,15 +97,13 @@ public class TvSearchTest {
             return response(chain.request(), 200, PAGE);
         }).build();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-            await(scenario, "Open Search", true);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, "Search videos", true);
+            openFromHome(scenario);
             query(scenario, "fixture");
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue(started.await(5, TimeUnit.SECONDS));
             key(KeyEvent.KEYCODE_BACK);
-            await(scenario, "Open Search", true);
+            await(scenario, "Search", true);
             assertTrue(cancelled.await(5, TimeUnit.SECONDS));
             released.countDown();
             key(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -147,9 +143,7 @@ public class TvSearchTest {
         }).build();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             // Restore the signed-in Activity on Search, not on automatically loaded Home.
-            await(scenario, "Open Search", true);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, "Search videos", true);
+            openFromHome(scenario);
             before = TvAccounts.WORKER.submit(() ->
                     accounts.choose(accounts.profiles(accounts.approve(accounts.begin())), 0)).get();
             var slot = before.active().id();
@@ -203,9 +197,7 @@ public class TvSearchTest {
         };
         var monitor = test.addMonitor(TvPlaybackActivity.class.getName(), null, false);
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-            await(scenario, "Open Search", true);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, "Search videos", true);
+            openFromHome(scenario);
             query(scenario, "fixture");
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -241,6 +233,16 @@ public class TvSearchTest {
     private static Response response(okhttp3.Request request, int status, String body) {
         return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status).message("fixture")
                 .body(ResponseBody.create(body, MediaType.get("application/json"))).build();
+    }
+
+    private void openFromHome(ActivityScenario<LivingRoomActivity> scenario) {
+        await(scenario, "Home", true);
+        key(KeyEvent.KEYCODE_DPAD_UP);
+        await(scenario, "Settings", true);
+        key(KeyEvent.KEYCODE_DPAD_LEFT);
+        await(scenario, "Search", true);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        await(scenario, "Search videos", true);
     }
 
     private void key(int code) { test.sendKeyDownUpSync(code); }

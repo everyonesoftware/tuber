@@ -77,9 +77,9 @@ public final class TvHomePagingTest {
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             View original = await(scenario, "Original recommendation", false);
             assertEquals("No page before reaching the end", 1, requests.get());
-            await(scenario, "Open Search", true);
-            downTo(scenario, "View subscriptions");
-            downTo(scenario, "Refresh recommendations");
+            await(scenario, "Home", true);
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            await(scenario, "Refresh recommendations", true);
             downTo(scenario, "Original recommendation");
             downTo(scenario, "Load more recommendations");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -187,9 +187,9 @@ public final class TvHomePagingTest {
                 .body(ResponseBody.create(new byte[0], null)).build()).build();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             await(scenario, "Original recommendation", false);
-            await(scenario, "Open Search", true);
-            downTo(scenario, "View subscriptions");
-            downTo(scenario, "Refresh recommendations");
+            await(scenario, "Home", true);
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            await(scenario, "Refresh recommendations", true);
             downTo(scenario, "Original recommendation");
             downTo(scenario, "Load more recommendations");
             key(KeyEvent.KEYCODE_DPAD_CENTER);

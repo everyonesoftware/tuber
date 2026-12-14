@@ -42,8 +42,6 @@ public class TvSponsorBlockTest {
         var prefs = test.getTargetContext().getSharedPreferences("sponsor_block", Context.MODE_PRIVATE);
         prefs.edit().clear().commit();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-            awaitFocused("Open Search");
-            key(KeyEvent.KEYCODE_DPAD_LEFT);
             awaitFocused("Home");
             key(KeyEvent.KEYCODE_DPAD_UP);
             awaitFocused("Settings");

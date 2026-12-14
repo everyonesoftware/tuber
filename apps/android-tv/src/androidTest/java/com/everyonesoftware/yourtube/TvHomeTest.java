@@ -112,10 +112,8 @@ public final class TvHomeTest {
         }).build();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             await(scenario, "Supplied recommendation, Channel, 2 days ago", false);
-            await(scenario, "Open Search", true);
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
-            await(scenario, "View subscriptions", true);
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            await(scenario, "Home", true);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             await(scenario, "Refresh recommendations", true);
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, "Supplied recommendation, Channel, 2 days ago", true);
@@ -207,12 +205,22 @@ public final class TvHomeTest {
         };
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             await(scenario, "A recommendation", false);
+            scenario.onActivity(activity -> {
+                var decor = activity.getWindow().getDecorView();
+                for (String removed : new String[]{"Browse", "From your subscriptions", "Open Search", "View subscriptions"}) {
+                    assertFalse("Unexpected Home control: " + removed, has(decor, removed, false));
+                }
+                var heading = new android.graphics.Rect();
+                var refreshButton = new android.graphics.Rect();
+                assertTrue("Recommended heading is in the initial viewport", bounds(decor, "Recommended", heading));
+                assertTrue("Refresh remains visible", bounds(decor, "Refresh recommendations", refreshButton));
+                assertTrue("Refresh belongs beside the shelf heading, not above it",
+                        refreshButton.left >= heading.right && refreshButton.top < heading.bottom && heading.top < refreshButton.bottom);
+            });
             assertEquals(1, refresh.get());
             assertEquals(1, browse.get());
-            await(scenario, "Open Search", true);
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
-            await(scenario, "View subscriptions", true);
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            await(scenario, "Home", true);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             await(scenario, "Refresh recommendations", true);
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, "A recommendation", true);
@@ -243,7 +251,7 @@ public final class TvHomeTest {
             scenario.moveToState(Lifecycle.State.CREATED);
             TvAccounts.WORKER.submit(() -> seed.signOut(selected.id())).get();
             scenario.moveToState(Lifecycle.State.RESUMED);
-            await(scenario, "No recommendations to show yet.", false);
+            await(scenario, "Home", true);
             scenario.onActivity(activity -> assertFalse(has(activity.getWindow().getDecorView(), "A recommendation", false)));
         } finally {
             TvPlaybackActivity.resolverForTest = null;
@@ -362,7 +370,7 @@ public final class TvHomeTest {
                 .request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("fixture")
                 .body(ResponseBody.create(new byte[0], null)).build()).build();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-            await(scenario, "No recommendations to show yet.", false);
+            await(scenario, "Home", true);
             settleAccounts();
             assertEquals("Signed-out Home must not contact the provider", 0, requests.get());
             openWithRemote(scenario, "Settings");
@@ -477,6 +485,15 @@ public final class TvHomeTest {
                 || root instanceof TextView text && label.contentEquals(text.getText()))) return true;
         if (root instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
             if (has(group.getChildAt(i), label, focus)) return true;
+        }
+        return false;
+    }
+
+    private static boolean bounds(View root, String label, android.graphics.Rect area) {
+        if (!root.isShown()) return false;
+        if (root instanceof TextView text && label.contentEquals(text.getText())) return root.getGlobalVisibleRect(area);
+        if (root instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
+            if (bounds(group.getChildAt(i), label, area)) return true;
         }
         return false;
     }

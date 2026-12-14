@@ -34,9 +34,25 @@ async function screen(focused, ...visible) {
   for (const label of visible) assert.ok(xml.includes(`text="${label}"`), `Expected visible: ${label}`);
   return nodes;
 }
+function cleanHome(nodes) {
+  for (const label of ['Browse', 'Recommended', 'From your subscriptions', 'Open Search', 'View subscriptions']) {
+    assert.ok(!nodes.some(node => node.includes(`text="${label}"`) ||
+      node.includes(`content-desc="${label}"`)), `Unexpected signed-out Home control: ${label}`);
+  }
+  assert.equal(nodes.filter(node => node.includes('text="Home"')).length, 1, 'Only the Home rail button should be named Home');
+}
+async function waitForKeyboard(visible) {
+  const deadline = Date.now() + 8000;
+  do {
+    if (/\bmInputShown=true\b/.test(run('shell','dumpsys','input_method')) === visible) return;
+    await delay(180);
+  } while (Date.now() < deadline);
+  assert.fail(`Expected TV keyboard to be ${visible ? 'shown' : 'hidden'}`);
+}
 const key = name => run('shell','input','keyevent',`KEYCODE_${name}`);
 try {
-  const home = await screen('Open Search','Recommended','From your subscriptions');
+  const home = await screen('Home','Subscriptions','History');
+  cleanHome(home);
   const searchButtons = home.filter(node => node.includes('content-desc="Search"'));
   assert.equal(searchButtons.length, 1, 'Search must not also appear in the rail');
   assert.ok(searchButtons[0].includes('text=""'), 'Search must be an icon-only button');
@@ -45,17 +61,14 @@ try {
   const [searchX, searchY] = origin(searchButtons[0]);
   const [settingsX, settingsY] = origin(gear);
   assert.ok(searchX < settingsX && searchY === settingsY, 'Search must be beside and left of Settings');
-  key('DPAD_DOWN'); await screen('View subscriptions');
-  key('DPAD_LEFT'); await screen('Home');
   key('DPAD_UP'); await screen('Settings');
   key('DPAD_LEFT'); await screen('Search');
   key('DPAD_CENTER'); await screen('Search videos','Search YouTube');
-  key('BACK'); await screen('Search','Recommended');
-  key('DPAD_DOWN'); await screen('Open Search');
-  key('DPAD_LEFT'); await screen('Home');
+  key('BACK'); cleanHome(await screen('Search'));
+  key('DPAD_DOWN'); await screen('Home');
   key('DPAD_DOWN'); await screen('Subscriptions');
   key('DPAD_CENTER'); await screen('Back to Home','Latest uploads');
-  key('BACK'); await screen('Subscriptions','Recommended');
+  key('BACK'); cleanHome(await screen('Subscriptions'));
   key('DPAD_DOWN'); key('DPAD_CENTER'); await screen('Back to Home','Recently watched');
   key('DPAD_UP'); await screen('Settings');
   key('DPAD_LEFT'); await screen('Search');
@@ -63,7 +76,7 @@ try {
   key('BACK'); await screen('Search','Recently watched');
   key('DPAD_DOWN'); await screen('Back to Home');
   key('BACK'); await screen('History');
-  key('DPAD_UP'); key('DPAD_UP'); key('DPAD_UP'); await screen('Settings');
+  key('DPAD_DOWN'); await screen('Settings');
   key('DPAD_CENTER'); await screen('Back to Home');
   key('DPAD_DOWN'); await screen('Check for updates');
   key('DPAD_UP'); await screen('Back to Home');
@@ -80,24 +93,20 @@ try {
   key('DPAD_DOWN'); await screen('Update YouTube History');
   key('DPAD_DOWN'); await screen('Connect YouTube');
   key('DPAD_DOWN'); await screen('Back to Home');
-  key('BACK'); await screen('Settings','Recommended');
-  key('DPAD_DOWN'); await screen('Open Search');
-  key('DPAD_LEFT'); await screen('Home');
-  key('DPAD_UP'); await screen('Settings');
-  key('DPAD_RIGHT'); await screen('Open Search');
+  key('BACK'); cleanHome(await screen('Settings'));
+  key('DPAD_LEFT'); await screen('Search');
   key('DPAD_CENTER'); await screen('Search videos','Search YouTube');
+  key('DPAD_CENTER'); await waitForKeyboard(true);
   run('shell','input','text','fixture');
-  await screen('Search videos','fixture');
   // The TV input method owns D-pad keys while open. Back dismisses it first.
-  key('BACK'); await screen('Search videos','fixture');
+  key('BACK'); await waitForKeyboard(false);
+  await screen('Search videos','fixture');
   key('DPAD_DOWN'); await screen('Submit search');
   key('DPAD_DOWN'); await screen('Back to Home');
-  key('DPAD_CENTER'); await screen('Open Search','Recommended');
-  key('DPAD_DOWN'); key('DPAD_CENTER'); await screen('Back to Home','Latest uploads');
-  key('BACK'); await screen('View subscriptions','From your subscriptions');
-  key('DPAD_LEFT'); await screen('Home');
-  key('DPAD_RIGHT'); await screen('Open Search');
-  console.log('Passed: Android TV launcher, Home shelves, four destinations, signed-out account panel, D-pad and Back focus restoration.');
+  key('DPAD_CENTER'); cleanHome(await screen('Search'));
+  key('DPAD_DOWN'); await screen('Home');
+  key('DPAD_RIGHT'); await screen('Home');
+  console.log('Passed: Android TV launcher, simplified Home, destinations, signed-out account panel, D-pad and Back focus restoration.');
 } finally {
   run('shell','rm','-f',dumpPath);
 }

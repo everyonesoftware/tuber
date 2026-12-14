@@ -297,8 +297,6 @@ public final class TvAccountsTest {
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             String avatar = "Switch accounts. Current YouTube profile: Fixture Brand";
             awaitNode(avatar, false);
-            awaitNode("Open Search", true);
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
             awaitNode("Home", true);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
             awaitNode(avatar, true);
@@ -307,7 +305,7 @@ public final class TvAccountsTest {
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             awaitNode("Settings", true);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
-            awaitNode("Open Search", true);
+            awaitNode("Refresh recommendations", true);
         } finally {
             TvAccounts.transportForTest = null;
             accounts.signOut(account.id());
@@ -383,7 +381,8 @@ public final class TvAccountsTest {
             awaitNode("Try again", true);
             Files.delete(obstruction);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
-            awaitNode("Recommended", false);
+            // The retry must dismiss the dialog and return to the Home window.
+            awaitNode("Home", false);
             assertNull(TvAccounts.WORKER.submit(() -> accounts.load().active()).get());
         } finally {
             release.countDown();
