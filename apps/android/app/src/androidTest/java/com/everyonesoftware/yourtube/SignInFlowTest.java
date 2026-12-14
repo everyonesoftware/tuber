@@ -2207,7 +2207,7 @@ public final class SignInFlowTest {
                     ((androidx.media3.ui.PlayerView) activity.findViewById(R.id.player)).getPlayer().pause();
                     activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
                 });
-                PlaybackTest.awaitOrientation(scenario, android.content.res.Configuration.ORIENTATION_LANDSCAPE);
+                PlaybackTest.awaitWindowedLandscape(scenario);
                 scenario.onActivity(activity -> {
                     assertTrue("The description remains in the landscape layout", activity.findViewById(R.id.online_description).isShown());
                     assertFalse(activity.findViewById(R.id.online_title).getGlobalVisibleRect(new android.graphics.Rect()));
@@ -2272,15 +2272,14 @@ public final class SignInFlowTest {
                 assertProgressEscape(scenario, "Retry playback");
                 phase = "progress-first-retry";
                 tap(scenario, "playbackProgress");
-                PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Retry playback"), "Retry playback");
-                PlaybackTest.awaitWindow(ui, "Retry playback");
+                retryFromProgress(ui, "Couldn’t start playback");
                 phase = "progress-first-retry-copy";
                 String firstRetry = copyPlaybackSummary(scenario, ui);
                 assertOnlineReproductionContext(firstRetry, "Retry 1");
                 assertTrue(firstRetry.contains("\nPrevious attempt startup: No compatible audio and video found\n"));
                 assertTrue(firstRetry.contains("\nStartup: Couldn’t start playback\n"));
                 phase = "progress-retry-ready";
-                PlaybackTest.clickFlyoutChoice(PlaybackTest.awaitWindow(ui, "Retry playback"), "Retry playback");
+                retryFromProgress(ui, "Playback started");
                 awaitOnlinePlayback(scenario);
                 assertEquals(3, calls.get());
                 phase = "progress-retry-collapsed";
@@ -2382,19 +2381,53 @@ public final class SignInFlowTest {
 
     private static String copyPlaybackSummary(ActivityScenario<MainActivity> scenario, android.app.UiAutomation ui) {
         var window = PlaybackTest.awaitWindow(ui, "Copy startup summary");
-        scenario.onActivity(activity -> activity.getSystemService(android.content.ClipboardManager.class)
-                .setPrimaryClip(android.content.ClipData.newPlainText("Pending fixture copy", "")));
-        PlaybackTest.clickFlyoutChoice(window, "Copy startup summary");
-        var copied = new AtomicReference<String>();
+        var copied = new java.util.concurrent.CompletableFuture<android.content.ClipData>();
+        var remove = new AtomicReference<Runnable>();
         scenario.onActivity(activity -> {
             var clipboard = activity.getSystemService(android.content.ClipboardManager.class);
-            var clip = clipboard.getPrimaryClip();
-            assertNotNull(clip);
-            assertTrue(clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"));
-            assertEquals(activity.getString(R.string.playback_progress_summary_title), clip.getDescription().getLabel());
-            copied.set(clip.getItemAt(0).getText().toString());
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Pending fixture copy", ""));
+            String title = activity.getString(R.string.playback_progress_summary_title);
+            android.content.ClipboardManager.OnPrimaryClipChangedListener listener = () -> {
+                var value = clipboard.getPrimaryClip();
+                if (value != null && title.contentEquals(value.getDescription().getLabel())) copied.complete(value);
+            };
+            clipboard.addPrimaryClipChangedListener(listener);
+            remove.set(() -> clipboard.removePrimaryClipChangedListener(listener));
         });
-        return copied.get();
+        try {
+            PlaybackTest.clickFlyoutChoice(window, "Copy startup summary");
+            var clip = copied.get(5, TimeUnit.SECONDS);
+            assertTrue(clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"));
+            return clip.getItemAt(0).getText().toString();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted awaiting the startup-summary clipboard event", interrupted);
+        } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException failure) {
+            throw new AssertionError("The startup-summary clipboard event did not arrive", failure);
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(remove.get());
+        }
+    }
+
+    private static void retryFromProgress(android.app.UiAutomation ui, String outcome) {
+        var previous = PlaybackTest.awaitWindow(ui, "Retry playback");
+        awaitProgressWindowChange(ui, () -> PlaybackTest.clickFlyoutChoice(previous, "Retry playback"), root ->
+                root.getWindowId() != previous.getWindowId()
+                        && !root.findAccessibilityNodeInfosByText("Copy startup summary").isEmpty()
+                        && !root.findAccessibilityNodeInfosByText(outcome).isEmpty(), outcome);
+    }
+
+    private static void awaitProgressWindowChange(android.app.UiAutomation ui, Runnable action,
+            java.util.function.Predicate<android.view.accessibility.AccessibilityNodeInfo> ready, String phase) {
+        try {
+            var event = ui.executeAndWaitForEvent(action, update -> {
+                var root = ui.getRootInActiveWindow();
+                return root != null && "com.everyonesoftware.yourtube".equals(root.getPackageName()) && ready.test(root);
+            }, 5_000);
+            event.recycle();
+        } catch (java.util.concurrent.TimeoutException timeout) {
+            throw new AssertionError("No playback progress window event for " + phase, timeout);
+        }
     }
 
     private static void assertProgressEscape(ActivityScenario<MainActivity> scenario, String footerAction) {
@@ -2405,9 +2438,11 @@ public final class SignInFlowTest {
         if (!node.isFocused()) assertTrue(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS));
         instrumentation.waitForIdleSync();
         assertTrue(PlaybackTest.awaitWindow(ui, footerAction).findAccessibilityNodeInfosByText(footerAction).get(0).isFocused());
-        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ESCAPE);
-        instrumentation.waitForIdleSync();
-        assertTrue(ui.getRootInActiveWindow().findAccessibilityNodeInfosByText(footerAction).isEmpty());
+        int popupId = node.getWindowId();
+        awaitProgressWindowChange(ui, () -> instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ESCAPE),
+                root -> root.getWindowId() != popupId && root.findAccessibilityNodeInfosByText(footerAction).isEmpty(),
+                "Escape returns to the player window");
+        PlaybackTest.awaitPlayerWindowFocus(scenario);
         scenario.onActivity(activity -> assertTrue(activity.findViewById(R.id.root)
                 .findViewWithTag("playbackProgress").isFocused()));
     }
@@ -2759,38 +2794,88 @@ public final class SignInFlowTest {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 await(scenario, "Recommended");
-                waitFor(scenario, activity -> activity.findViewById(R.id.account_scroll).canScrollVertically(1),
-                        "scrollable Home feed");
-                scenario.onActivity(activity -> assertNull("Home must not offer a manual paging button before failure",
-                        activity.findViewById(R.id.account_content).findViewWithTag("homeMore")));
-                assertEquals(0, provider.homeMoreReads.get());
-                scenario.onActivity(activity -> activity.findViewById(R.id.account_scroll).scrollTo(0, Integer.MAX_VALUE));
+                awaitPagingLayout(scenario, "initial scrollable Home layout");
+                scenario.onActivity(activity -> {
+                    View scroll = activity.findViewById(R.id.account_scroll);
+                    assertFalse("Home starts at the top", scroll.canScrollVertically(-1));
+                    assertTrue("The fixture must need a vertical scroll", scroll.canScrollVertically(1));
+                    assertNull("Home must not offer a manual paging button before failure",
+                            activity.findViewById(R.id.account_content).findViewWithTag("homeMore"));
+                    assertEquals(0, provider.homeMoreReads.get());
+                    scrollPagingToBottom(activity);
+                });
                 await(scenario, "Couldn’t load Home. Try again.");
                 await(scenario, "Retry loading more rows");
                 await(scenario, "A recommendation");
+                awaitPagingLayout(scenario, "failed Home layout before moving the shelf");
                 scenario.onActivity(activity -> {
                     View scroll = activity.findViewById(R.id.account_scroll);
                     scroll.scrollTo(0, 0);
                     homeRecommendationRow(activity).scrollTo(40, 0);
-                    scroll.scrollTo(0, Integer.MAX_VALUE);
+                    scrollPagingToBottom(activity);
                 });
                 waitFor(scenario, activity -> homeRecommendationRow(activity).getScrollX() == 40, "swiped Home shelf");
-                assertEquals(1, provider.homeMoreReads.get());
-                tap(scenario, "homeMore");
+                scenario.onActivity(activity -> {
+                    View scroll = activity.findViewById(R.id.account_scroll);
+                    View retry = activity.findViewById(R.id.account_content).findViewWithTag("homeMore");
+                    assertEquals("Revisiting the bottom must not resend a failed page", 1, provider.homeMoreReads.get());
+                    assertFalse(scroll.canScrollVertically(1));
+                    assertNotNull(retry);
+                    assertTrue("The retry action is reachable at the bottom",
+                            retry.getGlobalVisibleRect(new android.graphics.Rect()));
+                    assertTrue("Activate Home retry once", retry.performClick());
+                });
                 await(scenario, "A later recommendation");
                 await(scenario, "A recommendation");
                 waitFor(scenario, activity -> homeRecommendationRow(activity).getScrollX() == 40, "retained Home swipe position");
                 scenario.onActivity(activity -> assertNull(activity.findViewById(android.R.id.content).findViewWithTag("homeMore")));
                 assertEquals(2, provider.homeMoreReads.get());
                 assertEquals(0, provider.historyReads.get());
+                awaitPagingLayout(scenario, "appended Home layout before refresh");
+                scenario.onActivity(activity -> activity.findViewById(R.id.account_scroll).scrollTo(0, 0));
+                waitFor(scenario, activity -> pagingLayoutReady(activity)
+                                && !activity.findViewById(R.id.account_scroll).canScrollVertically(-1),
+                        "focused Home viewport settled at the top before the pull");
                 pullToRefresh(scenario);
                 await(scenario, "Refreshed recommendation");
                 scenario.onActivity(activity -> assertFalse(visible(activity.findViewById(android.R.id.content), "A later recommendation")));
+                assertEquals(2, provider.homeReads.get());
+                assertEquals(2, provider.homeMoreReads.get());
+                assertEquals(0, provider.historyReads.get());
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
                 assertEquals(1, provider.historyReads.get());
             }
         });
+    }
+
+    private static void awaitPagingLayout(ActivityScenario<MainActivity> scenario, String label) {
+        waitFor(scenario, SignInFlowTest::pagingLayoutReady, label);
+    }
+
+    private static void scrollPagingToBottom(MainActivity activity) {
+        View scroll = activity.findViewById(R.id.account_scroll);
+        View content = activity.findViewById(R.id.account_content);
+        var margins = (android.view.ViewGroup.MarginLayoutParams) content.getLayoutParams();
+        int viewport = scroll.getHeight() - scroll.getPaddingTop() - scroll.getPaddingBottom();
+        int bottom = content.getHeight() + margins.topMargin + margins.bottomMargin - viewport;
+        assertTrue("The fixture must have a real bottom scroll offset", bottom > 0);
+        // NestedScrollView adds the viewport size to the requested offset when clamping.
+        // Integer.MAX_VALUE overflows that addition and can leave the Retry footer offscreen.
+        scroll.scrollTo(0, bottom);
+        assertEquals("Reached the measured bottom of the feed", bottom, scroll.getScrollY());
+        assertFalse("Cannot scroll below the last feed row", scroll.canScrollVertically(1));
+    }
+
+    private static boolean pagingLayoutReady(MainActivity activity) {
+        View scroll = activity.findViewById(R.id.account_scroll);
+        android.view.ViewGroup content = activity.findViewById(R.id.account_content);
+        View last = content.getChildAt(content.getChildCount() - 1);
+        // Text can be attached before the new scroll range exists. Wait on the same
+        // layout prerequisites as bottom paging, and require focus before native input.
+        return scroll.hasWindowFocus() && scroll.isShown() && scroll.isLaidOut() && !scroll.isLayoutRequested()
+                && content.isLaidOut() && !content.isLayoutRequested()
+                && last != null && last.isLaidOut() && !last.isLayoutRequested();
     }
 
     @Test public void shortHomeFeedContinuesThroughAnEmptyPage() throws Exception {
@@ -3224,18 +3309,26 @@ public final class SignInFlowTest {
                 await(scenario, "Another video");
                 scenario.onActivity(activity -> assertFalse(visible(activity.findViewById(R.id.account_content), "Refresh")));
                 assertEquals(0, provider.olderReads.get());
-                scenario.onActivity(activity -> activity.findViewById(R.id.account_scroll).scrollTo(0, Integer.MAX_VALUE));
+                awaitPagingLayout(scenario, "History layout after failed refresh");
+                scenario.onActivity(SignInFlowTest::scrollPagingToBottom);
                 await(scenario, "Couldn’t load older videos.");
                 await(scenario, "Another video");
                 assertNotNull(store.load());
+                awaitPagingLayout(scenario, "History layout after a failed continuation");
                 scenario.onActivity(activity -> {
                     View scroll = activity.findViewById(R.id.account_scroll);
                     scroll.scrollTo(0, 0);
-                    scroll.scrollTo(0, Integer.MAX_VALUE);
+                    scrollPagingToBottom(activity);
                 });
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-                assertEquals(1, provider.olderReads.get());
-                tap(scenario, "historyMore");
+                scenario.onActivity(activity -> {
+                    assertEquals("Revisiting the bottom must not resend a failed History page", 1, provider.olderReads.get());
+                    View retry = activity.findViewById(R.id.account_content).findViewWithTag("historyMore");
+                    assertNotNull(retry);
+                    assertTrue("History retry is reachable at the bottom",
+                            retry.getGlobalVisibleRect(new android.graphics.Rect()));
+                    assertTrue("Activate History retry once", retry.performClick());
+                });
                 await(scenario, "Older studio video");
                 await(scenario, "Another video");
                 assertEquals(2, provider.olderReads.get());
@@ -3358,7 +3451,13 @@ public final class SignInFlowTest {
     }
 
     @Test public void nativePlaybackReportsStartAndFlushesWatchedRangeOnCloseForSelectedBrand() throws Exception {
-        var provider = new ReportingFake();
+        var provider = new ReportingFake() {
+            @Override public HomePage homePage(Session session, Identity identity, String cursor) {
+                // A resumed clock can pass the old position check before 500 ms has been observed.
+                return new HomePage(List.of(new HomeShelf("Recommended", List.of(
+                        new Video("ZYXWVUTSRQP", "A recommendation", "Channel", 25, "1 day ago", null)))), null);
+            }
+        };
         withFixture(provider, store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (var scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -3368,14 +3467,10 @@ public final class SignInFlowTest {
                 scenario.onActivity(activity -> activity.findViewById(R.id.settings_button).performClick());
                 tap(scenario, "homeVideo:ZYXWVUTSRQP");
                 awaitOnlinePlayback(scenario);
-                assertTrue(provider.watchStarted.await(5, TimeUnit.SECONDS));
-                waitFor(scenario, activity -> {
-                    androidx.media3.ui.PlayerView view = activity.findViewById(R.id.player);
-                    return view.getPlayer().getCurrentPosition() > 900;
-                }, "enough media time for a final checkpoint");
-                scenario.onActivity(activity -> activity.getOnBackPressedDispatcher().onBackPressed());
-                assertTrue(provider.watchFlushed.await(5, TimeUnit.SECONDS));
-                assertEquals(1, provider.watchStarts.get());
+                assertTrue("The first watch sample starts after the resume seek", provider.awaitStart().position() > 900);
+                closeAfterWatchCheckpoint(scenario, provider,
+                        activity -> activity.getOnBackPressedDispatcher().onBackPressed());
+                provider.assertFlushed("Player Back");
                 await(scenario, "A recommendation");
             }
         });
@@ -3415,26 +3510,69 @@ public final class SignInFlowTest {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (var scenario = ActivityScenario.launch(MainActivity.class)) {
                 await(scenario, "A recommendation");
+                final long seekTo = 6000;
+                var firstRange = new AtomicReference<WatchProgress.Range>();
+                var seekIssued = new CountDownLatch(1);
+                scenario.onActivity(activity -> activity.observeFirstWatchRangeForTest((player, range) -> {
+                    if (range == null) {
+                        // Bound the first accepted interval even if the main looper misses a tick.
+                        if (player.getPlaybackParameters().speed != .25f) player.setPlaybackSpeed(.25f);
+                        return;
+                    }
+                    firstRange.set(range);
+                    player.pause();
+                    player.seekTo(seekTo);
+                    player.setPlaybackSpeed(1f);
+                    seekIssued.countDown();
+                }));
                 tap(scenario, "homeVideo:ZYXWVUTSRQP");
-                awaitOnlinePlayback(scenario);
-                assertTrue(provider.watchStarted.await(5, TimeUnit.SECONDS));
+                var start = provider.awaitStart();
+                assertTrue("Player looper seeks on the first accepted sample", seekIssued.await(5, TimeUnit.SECONDS));
                 waitFor(scenario, activity -> {
                     androidx.media3.ui.PlayerView view = activity.findViewById(R.id.player);
-                    return view.getPlayer().getCurrentPosition() > 1000;
-                }, "enough media time to flush on exit");
-                scenario.onActivity(activity -> {
+                    var player = view.getPlayer();
+                    if (player.getPlaybackState() != androidx.media3.common.Player.STATE_READY || player.getPlayWhenReady()
+                            || player.getCurrentPosition() != seekTo) return false;
+                    player.play();
+                    return true;
+                }, "paused native seek lands exactly beyond the first segment");
+                awaitOnlinePlayback(scenario);
+                closeAfterWatchCheckpoint(scenario, provider, activity -> {
                     activity.finish();
                     // A second close during the same drain must preserve the finish callback.
                     activity.getOnBackPressedDispatcher().onBackPressed();
                 });
-                assertTrue(provider.watchFlushed.await(5, TimeUnit.SECONDS));
-                assertFalse("Finishing must not retire the admitted checkpoint", provider.progressCancelled);
                 long deadline = SystemClock.elapsedRealtime() + 3_000;
                 while (scenario.getState() != androidx.lifecycle.Lifecycle.State.DESTROYED
                         && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50);
                 assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, scenario.getState());
+                provider.assertFlushed("Activity finish");
+                var ranges = provider.expectedRanges;
+                assertEquals("Close sends exactly one interval on each side of the seek", 2, ranges.size());
+                var first = ranges.get(0);
+                assertEquals("The first sampled interval is not extended before the seek", firstRange.get(), first);
+                assertEquals(start.position(), first.start());
+                assertTrue("The first admitted range is shorter than 500 ms", first.end() - first.start() < 500);
+                var tail = ranges.get(1);
+                assertTrue("The flushed tail starts after the seek, not inside the gap",
+                        first.end() < tail.start() && tail.start() >= seekTo);
             }
         });
+    }
+
+    private static void closeAfterWatchCheckpoint(ActivityScenario<MainActivity> scenario, ReportingFake provider,
+            java.util.function.Consumer<MainActivity> close) {
+        // Position includes the resume offset and can run ahead of the last accepted watch sample.
+        // Check readiness and invoke the real close on the same main-thread turn.
+        waitFor(scenario, activity -> {
+            var ranges = activity.finalWatchCheckpointForTest();
+            if (ranges.isEmpty()) return false;
+            assertEquals("Nothing flushed before close", 0, provider.watchProgresses.get());
+            provider.expectedRanges = ranges;
+            provider.watchFlushed = new CountDownLatch(ranges.size());
+            close.accept(activity);
+            return true;
+        }, "500 ms of sampled native watch progress pending before close");
     }
 
     @Test public void historyOptOutSurvivesActivityRecreationAndPlaybackStillWorks() throws Exception {
@@ -3467,33 +3605,67 @@ public final class SignInFlowTest {
     }
 
     private static class ReportingFake extends Fake {
-        final CountDownLatch watchStarted = new CountDownLatch(1), watchFlushed = new CountDownLatch(1);
-        final AtomicInteger watchStarts = new AtomicInteger();
+        private record Start(Identity identity, String id, long duration, long position, boolean cancelled) {}
+        private record Progress(Identity identity, WatchRecord record, WatchProgress.Range range,
+                                boolean cancelledOnEntry, boolean cancelledOnReturn) {}
+
+        final CountDownLatch watchStarted = new CountDownLatch(1);
+        final AtomicInteger watchStarts = new AtomicInteger(), watchProgresses = new AtomicInteger();
+        final List<Progress> reported = new java.util.concurrent.CopyOnWriteArrayList<>();
+        volatile CountDownLatch watchFlushed;
+        List<WatchProgress.Range> expectedRanges;
         boolean holdProgress;
-        volatile boolean progressCancelled;
+        Start firstStart;
         private final WatchRecord record = new WatchRecord() {};
         ReportingFake() { super(false); }
 
         @Override public WatchRecord recordWatchStart(Session session, Identity identity, String id, long duration, long position,
                 java.util.function.BooleanSupplier cancelled) {
-            assertFalse(cancelled.getAsBoolean());
-            assertEquals("brand-page", identity.pageId());
-            assertEquals("ZYXWVUTSRQP", id);
-            assertTrue(position >= 0 && position < duration);
-            watchStarts.incrementAndGet();
+            if (watchStarts.incrementAndGet() == 1)
+                firstStart = new Start(identity, id, duration, position, cancelled.getAsBoolean());
             watchStarted.countDown();
             return record;
         }
 
         @Override public void recordWatchProgress(Session session, Identity identity, WatchRecord actual, long start, long end,
                 java.util.function.BooleanSupplier cancelled) {
-            assertFalse(cancelled.getAsBoolean());
-            assertEquals("brand-page", identity.pageId());
-            assertSame(record, actual);
-            assertTrue(start >= 0 && end - start >= 500);
-            if (holdProgress) SystemClock.sleep(400);
-            progressCancelled = cancelled.getAsBoolean();
-            watchFlushed.countDown();
+            int call = watchProgresses.incrementAndGet();
+            boolean cancelledOnEntry = cancelled.getAsBoolean();
+            if (holdProgress && call == 1) SystemClock.sleep(400);
+            reported.add(new Progress(identity, actual, new WatchProgress.Range(start, end), cancelledOnEntry,
+                    cancelled.getAsBoolean()));
+            var flushed = watchFlushed;
+            if (flushed != null) flushed.countDown();
+        }
+
+        Start awaitStart() throws InterruptedException {
+            assertTrue("Native playback reports start", watchStarted.await(5, TimeUnit.SECONDS));
+            assertFalse(firstStart.cancelled());
+            assertEquals("brand-page", firstStart.identity().pageId());
+            assertEquals("ZYXWVUTSRQP", firstStart.id());
+            assertTrue(firstStart.position() >= 0 && firstStart.position() < firstStart.duration());
+            return firstStart;
+        }
+
+        void assertFlushed(String action) throws InterruptedException {
+            assertTrue(action + " flushes every sampled range", watchFlushed.await(5, TimeUnit.SECONDS));
+            assertEquals("One watch start per logical playback", 1, watchStarts.get());
+            assertEquals("Each sampled range is dispatched exactly once", expectedRanges.size(), watchProgresses.get());
+            var actual = new java.util.ArrayList<WatchProgress.Range>();
+            long watched = 0;
+            for (Progress call : reported) {
+                assertFalse(action + " must not retire the admitted checkpoint", call.cancelledOnEntry());
+                assertFalse(action + " must not retire the admitted checkpoint", call.cancelledOnReturn());
+                assertSame(firstStart.identity(), call.identity());
+                assertSame(record, call.record());
+                var range = call.range();
+                assertTrue("A report has a positive, in-bounds interval", range.start() >= 0
+                        && range.end() > range.start() && range.end() <= firstStart.duration());
+                actual.add(range);
+                watched += range.end() - range.start();
+            }
+            assertEquals("Report only the original intervals, in order and without filling gaps", expectedRanges, actual);
+            assertTrue("The combined watched intervals meet the final checkpoint threshold", watched >= 500);
         }
     }
 

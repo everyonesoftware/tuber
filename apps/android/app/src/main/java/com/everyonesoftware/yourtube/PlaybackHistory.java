@@ -27,10 +27,11 @@ final class PlaybackHistory {
         this.videoId = videoId;
     }
 
-    void observe(long position, long duration, double speed) {
-        if (retired || closeDeadline != Long.MAX_VALUE || account.selected != identity) return;
+    // Return the first accepted range's start to the native fixture observer.
+    Long observe(long position, long duration, double speed) {
+        if (retired || closeDeadline != Long.MAX_VALUE || account.selected != identity) return null;
         Long start = progress.observe(position, duration, SystemClock.elapsedRealtime(), speed);
-        if (start == null) return;
+        if (start == null) return null;
         if (!startAttempted) {
             startAttempted = busy = true;
             long deadline = SystemClock.elapsedRealtime() + OPERATION_BUDGET_MS;
@@ -43,10 +44,14 @@ final class PlaybackHistory {
                         if (record == null) retire();
                         else drain();
                     });
-        } else drain();
+            return start;
+        }
+        drain();
+        return null;
     }
 
     void breakSegment() { progress.breakSegment(); }
+    java.util.List<WatchProgress.Range> finalCheckpointForTest() { return progress.finalCheckpointForTest(); }
 
     void flush() {
         progress.breakSegment();

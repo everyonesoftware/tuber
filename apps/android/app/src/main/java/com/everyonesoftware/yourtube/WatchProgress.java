@@ -76,6 +76,12 @@ final class WatchProgress {
 
     // A pause can qualify ranges for the current regular drain without starting another write.
     void flushAfterCurrentWrite() {
-        if (pendingDuration >= FINAL_FLUSH_MS) readyCount = pending.size();
+        if (hasFinalCheckpoint()) readyCount = pending.size();
+    }
+
+    private boolean hasFinalCheckpoint() { return pendingDuration >= FINAL_FLUSH_MS; }
+
+    java.util.List<Range> finalCheckpointForTest() {
+        return hasFinalCheckpoint() ? new java.util.ArrayList<>(pending) : java.util.Collections.emptyList();
     }
 }

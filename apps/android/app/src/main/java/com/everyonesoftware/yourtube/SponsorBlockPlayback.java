@@ -72,12 +72,18 @@ final class SponsorBlockPlayback {
 
     private boolean ownsPlayer() { return player != null && current.getAsBoolean() && settings.wantsLookup(); }
 
-    void positionDiscontinuity(Player owner, int reason) {
-        // The seek adjustment may arrive later for either source of seek. Only the initiating event counts.
-        if (player == owner && reason == Player.DISCONTINUITY_REASON_SEEK && !sponsorSeeking) {
-            pendingSkipEnd = -1;
-            undo = null;
-            if (displayUndo) show(null, false);
+    void positionDiscontinuity(Player owner, Player.PositionInfo before, Player.PositionInfo after, int reason) {
+        // A later adjustment isn't the start of either a user seek or our own skip.
+        if (player == owner && reason == Player.DISCONTINUITY_REASON_SEEK) {
+            if (!sponsorSeeking) {
+                pendingSkipEnd = -1;
+                undo = null;
+                if (displayUndo) show(null, false);
+            } else if (undo != null && after.positionMs == pendingSkipEnd && before.positionMs >= 0) {
+                // The playback clock can advance between segment eligibility and seek dispatch.
+                // Use the origin of this native skip, not the earlier eligibility sample.
+                undoPosition = before.positionMs;
+            }
         }
         refresh();
     }

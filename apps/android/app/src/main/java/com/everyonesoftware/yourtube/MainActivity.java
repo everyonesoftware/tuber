@@ -92,6 +92,7 @@ public final class MainActivity extends ComponentActivity {
     private boolean updateHistory = true;
     private final Handler watchClock = new Handler(Looper.getMainLooper());
     private final Runnable watchTick = this::sampleWatchHistory;
+    private java.util.function.BiConsumer<Player, WatchProgress.Range> firstWatchRangeForTest;
     private PublicVideoSource.Attempt onlineAttempt;
     private int onlineError;
     private long resumePosition;
@@ -878,13 +879,31 @@ public final class MainActivity extends ComponentActivity {
 
     private void sampleWatchHistory() {
         if (!started || player == null || !player.isPlaying() || watchHistory == null) return;
-        watchHistory.observe(player.getCurrentPosition(), player.getDuration(), player.getPlaybackParameters().speed);
+        var owner = player;
+        long position = owner.getCurrentPosition();
+        Long first = watchHistory.observe(position, owner.getDuration(), owner.getPlaybackParameters().speed);
         watchClock.postDelayed(watchTick, 200);
+        var observer = firstWatchRangeForTest;
+        if (observer != null) {
+            if (first != null) firstWatchRangeForTest = null;
+            observer.accept(owner, first == null ? null : new WatchProgress.Range(first, position));
+        }
     }
 
     private void stopWatchSampling() {
         watchClock.removeCallbacks(watchTick);
         if (watchHistory != null) watchHistory.flush();
+    }
+
+    @VisibleForTesting
+    // Invoked on the player looper, with null until the first accepted range disarms it.
+    void observeFirstWatchRangeForTest(java.util.function.BiConsumer<Player, WatchProgress.Range> observer) {
+        firstWatchRangeForTest = observer;
+    }
+
+    @VisibleForTesting
+    java.util.List<WatchProgress.Range> finalWatchCheckpointForTest() {
+        return watchHistory == null ? Collections.emptyList() : watchHistory.finalCheckpointForTest();
     }
 
     private void cancelWatchHistory() {
@@ -1041,7 +1060,7 @@ public final class MainActivity extends ComponentActivity {
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
                 if (player == attached) {
                     if (watchHistory != null) watchHistory.breakSegment();
-                    sponsorPlayback.positionDiscontinuity(attached, reason);
+                    sponsorPlayback.positionDiscontinuity(attached, oldPosition, newPosition, reason);
                     overlay.refresh();
                 }
             }

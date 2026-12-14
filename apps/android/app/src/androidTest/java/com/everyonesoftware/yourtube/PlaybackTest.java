@@ -13,6 +13,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import android.widget.RadioButton;
@@ -42,6 +43,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -164,6 +167,9 @@ public final class PlaybackTest {
         // Some checkpoints run inside the same UI-thread callback as the assertions.
         var phase = new java.util.concurrent.atomic.AtomicReference<>("chapters-fixture-ready");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            // This fixture checks touch-mode scroll restoration. Returning keyboard focus to the
+            // chapter pill intentionally scrolls it into view in this short viewport.
+            InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
             scenario.onActivity(activity -> {
                 View host = activity.findViewById(R.id.screen_host);
                 var size = (android.widget.LinearLayout.LayoutParams) host.getLayoutParams();
@@ -174,9 +180,14 @@ public final class PlaybackTest {
                         new VideoChapters.Chapter(5, "Middle"), new VideoChapters.Chapter(10, "End")));
             });
             await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "short window chapter fixture");
+            awaitDraw(scenario, activity -> {
+                View host = activity.findViewById(R.id.screen_host);
+                return laidOut(host) && host.getHeight() == PhoneTheme.dp(host, 225);
+            }, "short chapter host");
             phase.set("chapters-open");
             scenario.onActivity(activity -> assertTrue(control(activity.findViewById(R.id.root), "currentChapter").performClick()));
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            awaitDraw(scenario, activity -> laidOut(activity.findViewById(R.id.local_player))
+                    && laidOut(activity.findViewById(R.id.player_chapters)), "chapter panel layout");
             phase.set("chapters-row-viewport");
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
@@ -191,10 +202,13 @@ public final class PlaybackTest {
                 View end = control(root, "chapterRow:2");
                 assertTrue(end.getGlobalVisibleRect(new Rect()));
                 phase.set("chapters-last-row-click");
+                assertTrue("This chapter selection must use touch-mode scroll behavior", end.isInTouchMode());
                 assertTrue(end.performClick());
             });
             phase.set("chapters-seek-paused");
             await(scenario, p -> Math.abs(p.getCurrentPosition() - 10_000) < 250 && !p.getPlayWhenReady(), "short-window seek stays paused");
+            awaitDraw(scenario, activity -> laidOut(activity.findViewById(R.id.local_player))
+                    && laidOut(activity.findViewById(R.id.player_details)), "restored details layout");
             phase.set("chapters-picture-restored");
             scenario.onActivity(activity -> {
                 assertEquals("Dismissing Chapters returns to the picture", 0, activity.findViewById(R.id.local_player).getScrollY());
@@ -224,7 +238,7 @@ public final class PlaybackTest {
                 player[0] = stage(activity).getPlayer();
                 activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
             });
-            awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
+            awaitWindowedLandscape(scenario);
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
                 View overlay = activity.findViewById(R.id.player_overlay);
@@ -279,7 +293,7 @@ public final class PlaybackTest {
                 activity.openSource(fixture(), false);
                 activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
             });
-            awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
+            awaitWindowedLandscape(scenario);
             await(scenario, p -> p.getPlaybackState() == Player.STATE_READY, "short landscape fixture");
             var instrumentation = InstrumentationRegistry.getInstrumentation();
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -293,7 +307,8 @@ public final class PlaybackTest {
                 size.weight = 0;
                 host.setLayoutParams(size);
             });
-            instrumentation.waitForIdleSync();
+            awaitDraw(scenario, activity -> laidOut(activity.findViewById(R.id.screen_host))
+                    && laidOut(activity.findViewById(R.id.player_overlay)), "compact landscape layout");
             scenario.onActivity(activity -> {
                 View button = control(activity.findViewById(R.id.root), "playerAction:fullscreen");
                 assertTrue("Reflow keeps keyboard focus on Fullscreen", button.hasFocus());
@@ -326,7 +341,7 @@ public final class PlaybackTest {
                 assertTrue(control(root, "playerAction:fullscreen").performClick());
                 assertFalse(root.findViewWithTag("nowPlayingTitle").isShown());
             });
-            awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
+            awaitFullscreenLandscape(scenario);
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
                 verifyActionRow(activity);
@@ -356,7 +371,7 @@ public final class PlaybackTest {
             menu.findAccessibilityNodeInfosByText("1×").get(0).getBoundsInScreen(option);
             assertTrue("Fullscreen speed choices open above their button", option.bottom <= speed.top);
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ESCAPE);
-            instrumentation.waitForIdleSync();
+            awaitPlayerWindowFocus(scenario);
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
                 assertTrue("Closing the flyout restores keyboard focus", control(root, "playerAction:speed").hasFocus());
@@ -373,7 +388,7 @@ public final class PlaybackTest {
                 assertFalse(attached[0].getPlayWhenReady());
                 control(root, "playerAction:fullscreen").performClick();
             });
-            awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
+            awaitFullscreenLandscape(scenario);
             scenario.onActivity(activity -> control(activity.findViewById(R.id.root), "playerDockPlay").performClick());
             await(scenario, player -> player == attached[0] && player.isPlaying() && player.getCurrentPosition() > 8300,
                     "dock play resumes same fullscreen player");
@@ -410,15 +425,15 @@ public final class PlaybackTest {
                 if (fullscreen) control(activity.findViewById(R.id.root), "playerAction:fullscreen").performClick();
                 else activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
             });
-            awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE);
             phase = "fullscreen-picture-resume";
-            tapView(scenario, PlaybackTest::stage, .5f, .22f);
+            tapDockedPicture(scenario, fullscreen);
             await(scenario, p -> p == attached[0] && p.isPlaying() && p.getCurrentPosition() > 300,
                     "tap on paused docked picture resumes playback");
             phase = "fullscreen-picture-pause";
-            tapView(scenario, PlaybackTest::stage, .5f, .22f);
+            tapDockedPicture(scenario, fullscreen);
             await(scenario, p -> p == attached[0] && !p.getPlayWhenReady(), "tap on playing docked picture pauses playback");
             phase = "fullscreen-paused-controls";
+            awaitDraw(scenario, activity -> laidOut(activity.findViewById(R.id.player_overlay)), "paused dock layout");
             scenario.onActivity(activity -> {
                 View root = activity.findViewById(R.id.root);
                 Rect picture = new Rect(), back = new Rect(), play = new Rect(), forward = new Rect();
@@ -456,7 +471,11 @@ public final class PlaybackTest {
                 size.weight = 0;
                 host.setLayoutParams(size);
             });
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            awaitDraw(scenario, activity -> {
+                View picture = stage(activity);
+                return laidOut(picture) && picture.getWidth() == PhoneTheme.dp(picture, 176)
+                        && picture.getHeight() == PhoneTheme.dp(picture, 140);
+            }, "compact picture layout");
             scenario.onActivity(activity -> {
                 View picture = stage(activity);
                 assertEquals(PhoneTheme.dp(picture, 176), picture.getWidth());
@@ -856,6 +875,118 @@ public final class PlaybackTest {
         }
     }
 
+    private static void tapDockedPicture(ActivityScenario<MainActivity> scenario, boolean fullscreen) {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        int[] point = new int[2];
+        var actions = new java.util.ArrayList<Integer>();
+        awaitLandscapePresenter(scenario, fullscreen);
+        scenario.onActivity(activity -> {
+            View picture = stage(activity);
+            int x = Math.round(picture.getWidth() * .5f);
+            int y = Math.round(picture.getHeight() * .22f);
+            Rect visible = new Rect();
+            assertTrue("The docked picture contains the intended screen touch",
+                    picture.getLocalVisibleRect(visible) && visible.contains(x, y));
+            picture.getLocationOnScreen(point);
+            point[0] += x;
+            point[1] += y;
+            picture.setOnTouchListener((view, event) -> {
+                actions.add(event.getActionMasked());
+                return false;
+            });
+        });
+        try {
+            var ui = instrumentation.getUiAutomation();
+            if (android.os.Build.VERSION.SDK_INT == 29) awaitAndroid10TouchTarget(ui, point[0], point[1]);
+            long down = SystemClock.uptimeMillis();
+            for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, point[0], point[1], 0);
+                event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                try {
+                    assertTrue("Android accepts docked picture " + MotionEvent.actionToString(action)
+                                    + " at " + point[0] + "," + point[1],
+                            ui.injectInputEvent(event, true));
+                }
+                finally { event.recycle(); }
+            }
+            scenario.onActivity(activity -> assertEquals("The laid-out PlayerView receives one complete, uncanceled touch",
+                    List.of(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), actions));
+        } finally {
+            scenario.onActivity(activity -> stage(activity).setOnTouchListener(null));
+        }
+    }
+
+    private static final java.util.regex.Pattern INPUT_REGION =
+            java.util.regex.Pattern.compile("\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]");
+
+    private static void awaitAndroid10TouchTarget(android.app.UiAutomation ui, int x, int y) {
+        // On API 29 the post-rotation animation can outlive a focused, rendered landscape frame
+        // and its first input snapshot. Injection synchronizes another window transaction, so
+        // require both the rotation animation to retire and the native touch region to be ready.
+        long deadline = SystemClock.uptimeMillis() + TimeUnit.SECONDS.toMillis(10);
+        do {
+            try {
+                if (!android10RotationFinished(ui)) continue;
+                if (android10InputContains(ui, x, y)) return;
+            } catch (java.io.IOException failure) {
+                throw new AssertionError("Could not read the Android 10 rotation/input state", failure);
+            }
+        } while (SystemClock.uptimeMillis() < deadline);
+        fail("The focused landscape player did not become touchable at " + x + "," + y);
+    }
+
+    private static boolean android10RotationFinished(android.app.UiAutomation ui) throws java.io.IOException {
+        try (var reader = readCommand(ui, "dumpsys -t 2 window -a")) {
+            boolean animationFinished = false;
+            for (String line; (line = reader.readLine()) != null; ) {
+                String trimmed = line.trim();
+                if (trimmed.equals("no ScreenRotationAnimation")) animationFinished = true;
+                if (trimmed.startsWith("mDisplayFrozen=")) return animationFinished && trimmed.startsWith("mDisplayFrozen=false ");
+            }
+            return false;
+        }
+    }
+
+    private static boolean android10InputContains(android.app.UiAutomation ui, int x, int y) throws java.io.IOException {
+        try (var reader = readCommand(ui, "dumpsys -t 2 input")) {
+            boolean enabled = false, unfrozen = false;
+            for (String line; (line = reader.readLine()) != null; ) {
+                if (line.equals("  DispatchEnabled: true")) enabled = true;
+                if (line.equals("  DispatchFrozen: false")) unfrozen = true;
+                if (!enabled || !unfrozen || !line.contains("com.everyonesoftware.yourtube/" + MainActivity.class.getName())
+                        || !line.contains("displayId=0,") || !line.contains("paused=false,")
+                        || !line.contains("hasFocus=true,") || !line.contains("visible=true,")) continue;
+                int flagsStart = line.indexOf("flags=0x");
+                int frameStart = line.indexOf("frame=");
+                int regionStart = line.indexOf("touchableRegion=");
+                if (flagsStart < 0 || frameStart < 0 || regionStart < 0) continue;
+                long flags = Long.parseLong(line.substring(flagsStart + "flags=0x".length(), line.indexOf(',', flagsStart)), 16);
+                if ((flags & android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) continue;
+                var frame = INPUT_REGION.matcher(line.substring(frameStart + "frame=".length()));
+                if (!frame.lookingAt()) continue;
+                Rect frameBounds = inputRect(frame);
+                if (frameBounds.width() <= frameBounds.height()) continue;
+                var rectangles = INPUT_REGION.matcher(line.substring(regionStart).split(", inputFeatures=", 2)[0]);
+                while (rectangles.find()) {
+                    if (inputRect(rectangles).contains(x, y)) return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private static java.io.BufferedReader readCommand(android.app.UiAutomation ui, String command) {
+        // Android 10 executes this directly, not through a shell that interprets pipelines.
+        return new java.io.BufferedReader(new java.io.InputStreamReader(
+                new android.os.ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)),
+                java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static Rect inputRect(java.util.regex.Matcher match) {
+        return new Rect(Integer.parseInt(match.group(1)), Integer.parseInt(match.group(2)),
+                Integer.parseInt(match.group(3)), Integer.parseInt(match.group(4)));
+    }
+
     private static View control(View root, String tag) {
         View control = root.findViewWithTag(tag);
         assertNotNull("Missing touch overlay control: " + tag, control);
@@ -865,45 +996,110 @@ public final class PlaybackTest {
     static void swipeUpInPlayer(ActivityScenario<MainActivity> scenario) {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         int[] position = new int[2], size = new int[2];
+        int[] initialOffset = new int[1];
         scenario.onActivity(activity -> {
             View viewport = activity.findViewById(R.id.local_player);
-            viewport.getLocationOnScreen(position);
-            size[0] = viewport.getWidth();
-            size[1] = viewport.getHeight();
+            View picture = stage(activity);
+            picture.getLocationOnScreen(position);
+            size[0] = picture.getWidth();
+            size[1] = picture.getHeight();
+            initialOffset[0] = viewport.getScrollY();
             assertTrue("The page has details to scroll to", viewport.canScrollVertically(1));
         });
-        long down = SystemClock.uptimeMillis();
+        // Supply a slow gesture to the velocity tracker without sleeping between injections.
+        long down = SystemClock.uptimeMillis() - 550;
         float x = position[0] + size[0] / 2f;
         for (int step = 0; step <= 10; step++) {
             int action = step == 0 ? MotionEvent.ACTION_DOWN : step == 10 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
             float y = position[1] + size[1] * (.65f - .03f * step);
-            MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+            MotionEvent event = MotionEvent.obtain(down, down + 55L * step, action, x, y, 0);
             try { instrumentation.sendPointerSync(event); }
             finally { event.recycle(); }
-            if (step < 10) SystemClock.sleep(55);
         }
-        instrumentation.waitForIdleSync();
+        awaitDraw(scenario, activity -> activity.findViewById(R.id.local_player).getScrollY() > initialOffset[0],
+                "outer player scroll after swiping the video");
     }
 
     static void awaitOrientation(ActivityScenario<MainActivity> scenario, int orientation) {
-        AtomicBoolean ready = new AtomicBoolean();
-        for (int i = 0; i < 100; i++) {
-            scenario.onActivity(activity -> {
-                View root = activity.findViewById(R.id.root);
-                Rect visible = new Rect();
-                ready.set(activity.getResources().getConfiguration().orientation == orientation
-                        && root.getGlobalVisibleRect(visible)
-                        && visible.width() == root.getWidth() && visible.height() == root.getHeight()
-                        && (orientation == Configuration.ORIENTATION_LANDSCAPE ? visible.width() > visible.height()
-                        : visible.height() > visible.width()));
+        awaitDraw(scenario, activity -> matchesOrientation(activity, orientation), "orientation " + orientation);
+    }
+
+    static void awaitPlayerWindowFocus(ActivityScenario<MainActivity> scenario) {
+        awaitDraw(scenario, activity -> true, "player window focus");
+    }
+
+    static void awaitWindowedLandscape(ActivityScenario<MainActivity> scenario) {
+        awaitLandscapePresenter(scenario, false);
+    }
+
+    private static void awaitFullscreenLandscape(ActivityScenario<MainActivity> scenario) {
+        awaitLandscapePresenter(scenario, true);
+    }
+
+    private static void awaitLandscapePresenter(ActivityScenario<MainActivity> scenario, boolean fullscreen) {
+        awaitDraw(scenario, activity -> isLandscapePresenterReady(activity, fullscreen),
+                fullscreen ? "fullscreen landscape layout and insets" : "windowed landscape layout and insets");
+    }
+
+    private static boolean isLandscapePresenterReady(MainActivity activity, boolean fullscreen) {
+        if (!matchesOrientation(activity, Configuration.ORIENTATION_LANDSCAPE)) return false;
+        View root = activity.findViewById(R.id.root);
+        View viewport = activity.findViewById(R.id.local_player);
+        View overlay = activity.findViewById(R.id.player_overlay);
+        var insets = androidx.core.view.ViewCompat.getRootWindowInsets(root);
+        // The viewport's layout callback can request a second overlay layout after rotation.
+        return insets != null && insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars()) != fullscreen
+                && laidOut(viewport) && laidOut(overlay) && laidOut(stage(activity))
+                && stage(activity).getHeight() == viewport.getHeight();
+    }
+
+    private static boolean matchesOrientation(MainActivity activity, int orientation) {
+        View root = activity.findViewById(R.id.root);
+        Rect visible = new Rect();
+        return activity.getResources().getConfiguration().orientation == orientation
+                && root.getGlobalVisibleRect(visible)
+                && visible.width() == root.getWidth() && visible.height() == root.getHeight()
+                && (orientation == Configuration.ORIENTATION_LANDSCAPE ? visible.width() > visible.height()
+                : visible.height() > visible.width());
+    }
+
+    private static boolean laidOut(View view) {
+        return view.isShown() && view.isLaidOut() && !view.isLayoutRequested()
+                && view.getWidth() > 0 && view.getHeight() > 0;
+    }
+
+    // Main-queue idleness is not a layout/window barrier: the next traversal can still be awaiting vsync.
+    private static void awaitDraw(ActivityScenario<MainActivity> scenario, Predicate<MainActivity> ready, String stage) {
+        CountDownLatch drawn = new CountDownLatch(1);
+        var unregister = new AtomicReference<Runnable>();
+        scenario.onActivity(activity -> {
+            View root = activity.findViewById(R.id.root);
+            ViewTreeObserver observer = root.getViewTreeObserver();
+            ViewTreeObserver.OnWindowFocusChangeListener focus = focused -> {
+                if (focused) root.invalidate();
+            };
+            ViewTreeObserver.OnPreDrawListener draw = () -> {
+                if (activity.hasWindowFocus() && laidOut(root) && ready.test(activity)) drawn.countDown();
+                return true;
+            };
+            unregister.set(() -> {
+                if (observer.isAlive()) {
+                    observer.removeOnPreDrawListener(draw);
+                    observer.removeOnWindowFocusChangeListener(focus);
+                }
             });
-            if (ready.get()) {
-                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-                return;
-            }
-            SystemClock.sleep(100);
+            observer.addOnPreDrawListener(draw);
+            observer.addOnWindowFocusChangeListener(focus);
+            root.invalidate();
+        });
+        try {
+            assertTrue("No focused player frame for " + stage, drawn.await(10, TimeUnit.SECONDS));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted awaiting " + stage, interrupted);
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(unregister.get());
         }
-        fail("Player window did not reach requested orientation: " + orientation);
     }
 
     private static void verifyActionRow(MainActivity activity) {

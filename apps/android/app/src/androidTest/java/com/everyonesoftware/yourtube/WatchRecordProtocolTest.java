@@ -91,13 +91,16 @@ public final class WatchRecordProtocolTest {
         var refreshed = new YouTubeAuth.Session("fixture-rotated", "fixture-rotated-refresh", 60000);
         fixture.client.recordWatchProgress(refreshed, identity, record, 250, 10125, () -> false);
         fixture.client.recordWatchProgress(refreshed, identity, record, 175000, 180125, () -> false);
-        assertEquals(8, fixture.requests.size());
+        // The 500-ms gate qualifies a batch; an individual disjoint interval can be shorter.
+        fixture.client.recordWatchProgress(refreshed, identity, record, 11000, 11010, () -> false);
+        assertEquals(9, fixture.requests.size());
         String nonce = new JSONObject(fixture.requests.get(4).body()).getString("cpn");
         String prefix = ORIGIN + "/api/stats/watchtime?ns=yt&ver=2&docid=" + VIDEO + "&len=180.125";
         String suffix = "&cpn=" + nonce + "&ei=one%2Btwo&vm=a%26b%3Dc&of=opaque%20value";
         assertEquals(prefix + "&st=0.25&et=10.125&cmt=10.125" + suffix, fixture.requests.get(6).uri().toString());
         assertEquals(prefix + "&st=175&et=180.125&cmt=180.125" + suffix, fixture.requests.get(7).uri().toString());
-        for (Request request : fixture.requests.subList(6, 8)) {
+        assertEquals(prefix + "&st=11&et=11.01&cmt=11.01" + suffix, fixture.requests.get(8).uri().toString());
+        for (Request request : fixture.requests.subList(6, 9)) {
             assertEquals("Bearer fixture-rotated", request.headers().get("Authorization"));
             assertEquals("brand-page", request.headers().get("X-Goog-PageId"));
             assertEquals(ORIGIN + "/tv", request.headers().get("Referer"));
