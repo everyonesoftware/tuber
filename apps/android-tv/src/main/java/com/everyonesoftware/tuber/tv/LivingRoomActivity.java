@@ -177,7 +177,8 @@ public final class LivingRoomActivity extends Activity {
         homePanel = new TvHomePanel(this, accountPanel.accounts(), this::action, accountPanel::restore);
         videoFeeds = new TvVideoFeedPanel(this, accountPanel.accounts(), content, this::action, accountPanel::restore,
                 () -> accountPanel.open(getCurrentFocus()));
-        render(state == null ? R.string.home : state.getInt("focused", homeFocus));
+        // Untagged controls (such as the Search editor) restore to the current page's entry.
+        render(state == null ? R.string.home : state.getInt("focused", 0));
     }
 
     @Override protected void onStart() {
