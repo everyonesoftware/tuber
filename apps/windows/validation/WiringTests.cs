@@ -165,21 +165,22 @@ internal static class WiringTests
             channelView.Contains("ToolTipService.SetToolTip(player, action)") &&
             !channelView.Contains("player.Content ="),
             "subscription keeps the play outline and uses the shared rolling band only during a confirmed user-requested change");
-        var browseChannelView = File.ReadAllText(Path.Combine(app, "BrowseChannelSubscription.cs"));
         var cardView = File.ReadAllText(Path.Combine(app, "LibraryView.cs"));
         var homeTemplate = xml.Descendants().Single(element => (string?)element.Attribute(x + "Key") == "HomeShelfTemplate");
-        var cardHost = homeTemplate.Descendants().SingleOrDefault(element => (string?)element.Attribute(x + "Name") == "HomeCardActions")?.Parent;
-        StateTests.Verify(cardHost?.Elements().Count(element => element.Name.LocalName == "Button") == 2 &&
-            cardView.Contains("BindBrowseSubscriptionAction(") && browseChannelView.Contains("ReadVideoSubscriptionAsync(") &&
-            browseChannelView.Contains("QueueSubscriptionFeedRefresh(video") && browseChannelView.Contains("ConfirmUnsubscribeAsync(") &&
-            channelView.Contains("DefaultButton = ContentDialogButton.Close"),
-            "Home uses sibling Play and More actions; the shared feed card opens a read-first channel action with confirmation and reconciliation");
-        StateTests.Verify(browseChannelView.Contains("changing ? OwnsVisit() : OwnsCard()") &&
-            browseChannelView.Contains("bool OwnsSearch() => search.Active == fromSearch && search.Query == query;") &&
-            browseChannelView.Contains("bool OwnsCard() => OwnsRoute() && OwnsSearch()") &&
+        var homeCard = homeTemplate.Descendants().Single(element => element.Name.LocalName == "ItemsRepeater.ItemTemplate");
+        StateTests.Verify(homeCard.Descendants().Count(element => element.Name.LocalName == "Button") == 1 &&
+            !homeCard.Descendants().Any(element => element.Attributes().Any(attr => attr.Name.LocalName.EndsWith("Flyout", StringComparison.Ordinal))),
+            "Home cards have only the native playback button and no flyout");
+        var cardBinding = Regex.Match(cardView, @"private void BindLibraryCard\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;
+        StateTests.Verify(cardBinding.Contains("Play video.") && cardBinding.Contains("host.Children.Add(cover)") &&
+            cardBinding.Contains("host.Children.Add(labels)") && !cardBinding.Contains("Button") &&
+            !cardBinding.Contains("Flyout") && !cardBinding.Contains("BrowseSubscription"),
+            "the shared library/search card shows video art and labels with an accessible playback target but no overflow trigger");
+        StateTests.Verify(!names.ContainsKey("BrowseSubscriptionNotice") &&
+            channelView.Contains("ConfirmUnsubscribeAsync(channel)") && channelView.Contains("DefaultButton = ContentDialogButton.Close") &&
             channelView.Contains("await current.RefreshChangedSubscriptionsAsync(() => OwnsFeed() && ReferenceEquals(current.SelectedSubscriptionChannel, route))") &&
             channelView.Contains("bool OwnsRefresh() => OwnsFeed() && search.Query == query"),
-            "clearing search after dispatch preserves rail reconciliation but cannot restore focus into the superseded search");
+            "subscription actions retain confirmation and guarded rail reconciliation from Theater, without a browse-card notice");
         var windowClose = Regex.Match(code, @"private void OnWindowClosing\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;
         StateTests.Verify(Regex.IsMatch(windowClose, @"playerFlyoutsClosing = true;\s*RetireSubscriptionContext\(\);[\s\S]*?FinishWindowCloseAsync"),
             "window closing retires channel actions before any deferred close drain");

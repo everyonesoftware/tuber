@@ -14,8 +14,8 @@ internal static class HomeShelfLayout
     private const double TitleLineHeight = 20;
     private const double NonCaptionHeight = FullHeight - FullCaptionHeight;
     private const double ViewportAllowance = 13; // 218-DIP viewport minus its 205-DIP item slot.
-    // The 240-DIP slot minus 12 for card padding and 38 for label margins and the overflow affordance.
-    private const double TitleWidth = 190;
+    // The 240-DIP slot minus the card's 6-DIP padding and the label's 3-DIP margin on each side.
+    private const double TitleWidth = 222;
     public static double CaptionHeight(IReadOnlyList<HistoryVideo> videos, double textScale) =>
         textScale > 1 ? Math.Ceiling(FullCaptionHeight * textScale) :
         FitsOneLinePerTitle(videos) ? FullCaptionHeight - TitleLineHeight : FullCaptionHeight;

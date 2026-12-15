@@ -4,13 +4,13 @@ import android.app.Activity;
 import android.content.Context;
 import android.text.InputFilter;
 import android.text.TextWatcher;
-import android.view.Gravity;
+
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
-import android.widget.ImageView;
+
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.everyonesoftware.tuber.tv.R;
@@ -24,18 +24,21 @@ public final class TvSearchPanel {
     private final Activity host;
     private final PublicVideoSearch client = new PublicVideoSearch();
     private final VideoThumbnails thumbnails;
+    private final TvVideoCard.Publications publications;
     private final EditText editor;
     private final TextView submit, status;
     private final LinearLayout results;
     private final BiFunction<Integer, Runnable, TextView> button;
     private final List<View> choices = new ArrayList<>();
     private View back;
-    private int railId, headerId;
+    private int railId;
     private Call pending;
 
-    public TvSearchPanel(Activity host, LinearLayout parent, BiFunction<Integer, Runnable, TextView> button) {
+    public TvSearchPanel(Activity host, LinearLayout parent, BiFunction<Integer, Runnable, TextView> button,
+                         TvVideoCard.Publications publications) {
         this.host = host;
         this.button = button;
+        this.publications = publications;
         thumbnails = new VideoThumbnails(parent, R.id.image_binding);
         editor = new EditText(host) {
             @Override public boolean onKeyDown(int code, KeyEvent event) {
@@ -43,6 +46,7 @@ public final class TvSearchPanel {
                 int target = switch (code) {
                     case KeyEvent.KEYCODE_DPAD_UP -> getNextFocusUpId();
                     case KeyEvent.KEYCODE_DPAD_DOWN -> getNextFocusDownId();
+                    case KeyEvent.KEYCODE_DPAD_LEFT -> length() == 0 ? getNextFocusLeftId() : View.NO_ID;
                     default -> View.NO_ID;
                 };
                 if (target != View.NO_ID) {
@@ -86,9 +90,8 @@ public final class TvSearchPanel {
 
     public View entry() { return editor; }
 
-    public void wireFocus(int railId, int headerId, View back) {
+    public void wireFocus(int railId, View back) {
         this.railId = railId;
-        this.headerId = headerId;
         this.back = back;
         wireFocus();
     }
@@ -102,7 +105,7 @@ public final class TvSearchPanel {
         chain.add(back);
         for (int i = 0; i < chain.size(); i++) {
             View item = chain.get(i);
-            item.setNextFocusUpId(i == 0 ? headerId : chain.get(i - 1).getId());
+            item.setNextFocusUpId(i == 0 ? item.getId() : chain.get(i - 1).getId());
             item.setNextFocusDownId(i + 1 == chain.size() ? item.getId() : chain.get(i + 1).getId());
             item.setNextFocusLeftId(railId);
             item.setNextFocusRightId(item.getId());
@@ -171,29 +174,12 @@ public final class TvSearchPanel {
     }
 
     private void addResult(YouTubeAuth.Video video) {
-        LinearLayout row = new LinearLayout(host);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        var image = new ImageView(host);
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(image, new LinearLayout.LayoutParams(dp(112), dp(63)));
-        thumbnails.bind(image, video.videoId());
         var open = button.apply(R.string.playback_open, () -> TvPlaybackActivity.open(host, video));
-        var metadata = new ArrayList<String>();
-        for (String part : new String[]{video.channel(), video.publishedAge(), video.duration()}) {
-            if (part != null && !part.isBlank()) metadata.add(part);
-        }
-        open.setText(metadata.isEmpty() ? video.title() : video.title() + "\n" + String.join(" · ", metadata));
-        metadata.add(0, video.title());
-        open.setContentDescription(String.join(", ", metadata));
-        open.setMaxLines(3);
-        open.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        var action = new LinearLayout.LayoutParams(0, -1, 1);
-        action.leftMargin = dp(8);
-        row.addView(open, action);
-        var layout = new LinearLayout.LayoutParams(-1, dp(68));
+        var row = new TvVideoCard(host, thumbnails, video, open, TvVideoCard.Layout.ROW, null);
+        var layout = new LinearLayout.LayoutParams(-1, -2);
         layout.topMargin = dp(6);
         results.addView(row, layout);
+        publications.bind(row);
         choices.add(open);
     }
 

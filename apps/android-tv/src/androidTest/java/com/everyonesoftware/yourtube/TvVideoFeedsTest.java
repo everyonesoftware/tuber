@@ -122,6 +122,16 @@ public final class TvVideoFeedsTest {
             await(scenario, HISTORY, false);
             await(scenario, HISTORY + ", Fixture Channel, 42% watched", false);
             assertEquals(1, history.get());
+            await(scenario, "Refresh History", true);
+            var historyEntry = new View[1];
+            scenario.onActivity(activity -> historyEntry[0] = activity.getCurrentFocus());
+            key(KeyEvent.KEYCODE_DPAD_UP);
+            await(scenario, "Refresh History", true);
+            key(KeyEvent.KEYCODE_DPAD_LEFT);
+            await(scenario, "History", true);
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            await(scenario, "Refresh History", true);
+            scenario.onActivity(activity -> assertSame(historyEntry[0], activity.getCurrentFocus()));
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, HISTORY, true);
             key(KeyEvent.KEYCODE_DPAD_DOWN);
@@ -132,6 +142,7 @@ public final class TvVideoFeedsTest {
             long deadline = SystemClock.elapsedRealtime() + 5_000;
             while (plays.get() == 0 && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50);
             assertEquals(1, plays.get());
+            awaitPlayerRetry();
             key(KeyEvent.KEYCODE_BACK);
             await(scenario, SECOND, true);
             scenario.onActivity(activity -> assertSame(origin[0], activity.getCurrentFocus()));
@@ -149,8 +160,11 @@ public final class TvVideoFeedsTest {
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue(oldVisit.entered.await(5, TimeUnit.SECONDS));
             await(scenario, HISTORY, false);
+            assertRailLoading(scenario, "History", true);
+            assertAbsent(scenario, "Loading History…");
             open(scenario, "Subscriptions");
             await(scenario, SUBSCRIPTION, false);
+            assertRailLoading(scenario, "History", false);
             assertAbsent(scenario, "Foreign tab card");
             assertAbsent(scenario, HISTORY);
             assertEquals(1, subscriptions.get());
@@ -163,9 +177,9 @@ public final class TvVideoFeedsTest {
 
             open(scenario, "Subscriptions");
             await(scenario, SUBSCRIPTION, false);
-            await(scenario, "Refresh Subscriptions", true);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            open(scenario, "Subscriptions");
             assertTrue(signingOut.entered.await(5, TimeUnit.SECONDS));
+            assertRailLoading(scenario, "Subscriptions", true);
             open(scenario, "Switch accounts. Current YouTube profile: Fixture Brand");
             awaitDialog("Fixture Owner\nYouTube profile: Fixture Brand · Active");
             for (int i = 0; i < 3; i++) key(KeyEvent.KEYCODE_DPAD_DOWN);
@@ -177,6 +191,7 @@ public final class TvVideoFeedsTest {
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "Connect YouTube in Settings to see your subscriptions.", false);
             assertTrue(signingOut.cancelled.await(5, TimeUnit.SECONDS));
+            assertRailLoading(scenario, "Subscriptions", false);
             assertNull(TvAccounts.WORKER.submit(() -> seed.load().active()).get(5, TimeUnit.SECONDS));
             signingOut.finish();
             assertAbsent(scenario, SUBSCRIPTION);
@@ -237,6 +252,14 @@ public final class TvVideoFeedsTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER);
     }
 
+    private static void assertRailLoading(ActivityScenario<LivingRoomActivity> scenario, String label, boolean loading) {
+        scenario.onActivity(activity -> {
+            var railItem = find(activity.getWindow().getDecorView(), label, false);
+            assertNotNull(railItem);
+            assertEquals(label + " rail loading border", loading, railItem.getForeground() != null);
+        });
+    }
+
     private static void await(ActivityScenario<LivingRoomActivity> scenario, String label, boolean focus) {
         boolean[] found = {false};
         for (int i = 0; i < 80; i++) {
@@ -246,6 +269,21 @@ public final class TvVideoFeedsTest {
             SystemClock.sleep(75);
         }
         fail("Missing " + (focus ? "focused " : "visible ") + label);
+    }
+
+    private static void awaitPlayerRetry() {
+        boolean[] focused = {false};
+        var test = InstrumentationRegistry.getInstrumentation();
+        for (int i = 0; i < 80; i++) {
+            test.runOnMainSync(() -> {
+                for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                    if (window.hasWindowFocus() && find(window, "Retry playback", true) != null) focused[0] = true;
+                }
+            });
+            if (focused[0]) return;
+            SystemClock.sleep(75);
+        }
+        fail("Missing focused Retry playback action");
     }
 
     private static void awaitDialog(String label) {

@@ -77,12 +77,7 @@ const requiredMethods = [
   ['com.everyonesoftware.yourtube.TvCrossVisitResumeTest', [
     'cardFallbackCompletionAndSwitchBackRespectSelectionEpoch',
   ]],
-  ['com.everyonesoftware.yourtube.TvChannelActionsTest', [
-    'remoteChannelEditRequiresConfirmationAndReadbackWithoutReplacingCard',
-    'dismissedAdmittedWriteBlocksSameChannelUntilMatchingReadback',
-    'secondEditRefreshesCatalogReplacedWhileItsDialogWasOpen',
-    'lateOlderCatalogDoesNotRollBackTheNewerEdit',
-  ]],
+
   ['com.everyonesoftware.yourtube.TvPlaybackPlaylistTest', [
     'remotePickerKeepsUnknownAndNeverReplaysAmbiguousEdits',
     'creationDefaultsPrivateAndOnlyClaimsSuccessForVerifiedNewId',

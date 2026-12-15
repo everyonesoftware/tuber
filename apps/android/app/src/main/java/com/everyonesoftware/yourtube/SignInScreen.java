@@ -32,7 +32,6 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import java.net.URI;
 import java.util.IdentityHashMap;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
 
@@ -53,8 +52,6 @@ final class SignInScreen {
     private final SignInModel model;
     private final Consumer<URI> launchBrowser;
     private final Consumer<YouTubeAuth.Video> playVideo;
-    private final BiConsumer<View, YouTubeAuth.Video> openChannelActions;
-
 
     private final PhoneTheme theme;
     private final VideoThumbnails thumbnails;
@@ -74,8 +71,7 @@ final class SignInScreen {
     private YouTubeAuth.Identity thumbnailOwner;
 
     SignInScreen(Activity activity, SignInModel model, Consumer<URI> launchBrowser,
-            Consumer<YouTubeAuth.Video> playVideo, PhoneTheme theme, VideoPublicationDates publicationDates,
-            BiConsumer<View, YouTubeAuth.Video> openChannelActions) {
+            Consumer<YouTubeAuth.Video> playVideo, PhoneTheme theme, VideoPublicationDates publicationDates) {
         context = activity;
         scroll = activity.findViewById(R.id.account_scroll);
         refresh = activity.findViewById(R.id.account_refresh);
@@ -84,8 +80,6 @@ final class SignInScreen {
         this.model = model;
         this.launchBrowser = launchBrowser;
         this.playVideo = playVideo;
-        this.openChannelActions = openChannelActions;
-
 
         this.theme = theme;
         this.publicationDates = publicationDates;
@@ -97,7 +91,7 @@ final class SignInScreen {
                 theme, thumbnails, model::selectSubscription);
         searchToggle = activity.findViewById(R.id.browse_search_toggle);
         BrowseSearchField.styleAction(searchToggle, theme);
-        homeSearch = new HomeSearchPanel(activity, theme, publicationDates, playVideo, searchToggle, this::scheduleBottomCheck, openChannelActions);
+        homeSearch = new HomeSearchPanel(activity, theme, publicationDates, playVideo, searchToggle, this::scheduleBottomCheck);
         historySearch = new BrowseSearchField(activity, theme, R.id.history_search_bar, "historySearch",
                 R.string.auth_history_search, 256, EditorInfo.IME_ACTION_DONE);
         historySearch.onChange(this::filterHistory);
@@ -474,7 +468,6 @@ final class SignInScreen {
             if (!HistoryResults.isVideoId(video.videoId())) continue;
             var card = new BrowseVideoCard(context, theme, thumbnails, publicationDates, video, false);
             card.setTag("subscriptionVideo:" + video.videoId());
-            card.addSubscriptionOverflow(theme, video, anchor -> openChannelActions.accept(anchor, video));
             content.addView(card, params(dp(12)));
             card.setOnClickListener(v -> {
                 if (card.getParent() == content && card.isAttachedToWindow() && card.isShown()
@@ -579,7 +572,6 @@ final class SignInScreen {
         if (!HistoryResults.isVideoId(video.videoId())) return;
         var card = new BrowseVideoCard(context, theme, thumbnails, publicationDates, video, compact);
         card.setTag((compact ? "historyVideo:" : "homeVideo:") + video.videoId());
-        card.addSubscriptionOverflow(theme, video, anchor -> openChannelActions.accept(anchor, video));
         var layout = params(dp(compact ? 4 : 12));
         if (!compact) {
             layout.width = dp(240);

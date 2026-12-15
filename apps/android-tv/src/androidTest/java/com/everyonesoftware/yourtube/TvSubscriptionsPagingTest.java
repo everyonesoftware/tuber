@@ -30,7 +30,7 @@ public final class TvSubscriptionsPagingTest {
     private static final String RETRY = "Retry loading subscriptions";
     private static final String ORIGINAL = "Original upload";
     private static final String APPENDED = "Another upload";
-    private static final String REFRESH = "Refresh Subscriptions";
+    private static final String ALL = "All Subscriptions";
     private static final String NEXT = "fixture-subscriptions-next";
     private static final String NEXT_TWO = "fixture-subscriptions-next-two";
     private static final String TARGET = "fixture-subscriptions-body";
@@ -96,10 +96,10 @@ public final class TvSubscriptionsPagingTest {
             await(scenario, "No recommendations to show yet.", false);
             scenario.onActivity(activity -> assertTrue(find(activity.getWindow().getDecorView(), "Subscriptions", false).requestFocus()));
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, REFRESH, true);
+            await(scenario, ALL, true);
             View original = await(scenario, ORIGINAL, false);
             assertEquals("Subscriptions must not page automatically", 1, requests.get());
-            move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, ORIGINAL);
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, ORIGINAL);
             absent(scenario, "Channel-only upload");
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
             scenario.onActivity(activity -> {
@@ -119,11 +119,12 @@ public final class TvSubscriptionsPagingTest {
             assertEquals(2, requests.get());
 
             move(scenario, KeyEvent.KEYCODE_DPAD_UP, ORIGINAL);
-            move(scenario, KeyEvent.KEYCODE_DPAD_UP, REFRESH);
+            move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, ALL);
+            move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "Couldn’t refresh subscriptions.", false);
             assertSame(original, await(scenario, ORIGINAL, false));
-            move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, ORIGINAL);
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, ORIGINAL);
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, RETRY);
             assertEquals("Neither failure may automatically retry the continuation", 3, requests.get());
             key(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -143,12 +144,13 @@ public final class TvSubscriptionsPagingTest {
             assertSame("Player Back must restore the exact appended card", appended, await(scenario, APPENDED, true));
             assertEquals("Player return must not reload the visit", 5, requests.get());
 
-            move(scenario, KeyEvent.KEYCODE_DPAD_UP, ORIGINAL);
-            move(scenario, KeyEvent.KEYCODE_DPAD_UP, REFRESH);
+            move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, ORIGINAL);
+            move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, ALL);
+            move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "Refreshed Subscriptions row", false);
             absent(scenario, ORIGINAL, APPENDED);
-            move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, "Refreshed Subscriptions row");
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, "Refreshed Subscriptions row");
             absent(scenario, "Channel-only upload");
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -224,15 +226,16 @@ public final class TvSubscriptionsPagingTest {
             await(scenario, "No recommendations to show yet.", false);
             scenario.onActivity(activity -> assertTrue(find(activity.getWindow().getDecorView(), "Subscriptions", false).requestFocus()));
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, REFRESH, true);
+            await(scenario, ALL, true);
             await(scenario, ORIGINAL, false);
-            move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, ORIGINAL);
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, ORIGINAL);
             absent(scenario, "Channel-only upload");
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("Subscriptions continuation did not dispatch", entered.await(5, TimeUnit.SECONDS));
             await(scenario, "Loading more subscriptions…", true);
             move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
+            move(scenario, KeyEvent.KEYCODE_DPAD_UP, "Search");
             move(scenario, KeyEvent.KEYCODE_DPAD_UP, "Home");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "No recommendations to show yet.", false);

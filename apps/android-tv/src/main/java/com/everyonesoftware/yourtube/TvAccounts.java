@@ -21,7 +21,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -29,14 +31,14 @@ import org.json.JSONObject;
 /** Account admission and credential writes are serialized on WORKER; the UI never owns a provider token. */
 public final class TvAccounts {
     public static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static final ExecutorService ARTWORK = Executors.newSingleThreadExecutor();
     private static final int MAX_ACCOUNTS = 8;
     private static final int MAX_PROFILES = 100;
     private static final int MAX_GRANT_FIELD_BYTES = 16_384;
     // Worker-confined; survives Activity recreation but is never saved (Session has an access token).
     private record SlotKey(File directory, String slot) { }
     private static final HashMap<SlotKey, YouTubeAuth.Session> PENDING_REFRESH = new HashMap<>();
-    // Populated only by approval or an explicit profile lookup, never by artwork restore.
-    // Worker-confined and never written to the account store.
+    // The optional, encrypted artwork cache is separate from the credential snapshot.
     private record OwnerPhoto(String label, String source) {
         @Override public String toString() { return "OwnerPhoto[redacted]"; }
     }
@@ -58,21 +60,7 @@ public final class TvAccounts {
     static TvYouTubeAuth.Transport transportForTest;
     // Read-only account fixtures never opt into reporting by default.
     interface HistoryFixtureTransport extends TvYouTubeAuth.Transport { }
-    static okhttp3.Call.Factory channelHttpForTest;
-
-    private VideoAccountClient channelClient() throws YouTubeAuth.Failure {
-        var fixture = channelHttpForTest;
-        if (fixture != null) return new VideoAccountClient(fixture);
-        if (refreshTransport != null && refreshTransport.delegate instanceof TvYouTubeAuth.HttpTransport) {
-            return ChannelClient.INSTANCE;
-        }
-        // A synthetic account transport must never send its grants to a live channel endpoint.
-        throw new YouTubeAuth.Failure(YouTubeAuth.Problem.INVALID_RESPONSE);
-    }
-
-    private static final class ChannelClient {
-        static final VideoAccountClient INSTANCE = new VideoAccountClient();
-    }
+    interface OwnerPhotoFixtureTransport extends TvYouTubeAuth.Transport { }
 
     public TvAccounts(Context context) {
         this(new File(context.getNoBackupFilesDir(), "tv-accounts"),
@@ -116,6 +104,7 @@ public final class TvAccounts {
         private final StoreOwnership store;
         private final String slot;
         private final String route;
+        private final AtomicBoolean artworkAttempted = new AtomicBoolean();
 
         private Selection(StoreOwnership store, String slot, String route) {
             this.store = store;
@@ -280,6 +269,7 @@ public final class TvAccounts {
         }
         // Do not interrupt a dispatched rotation; after its durable write, drop a retired read.
         return retired.getAsBoolean() || !expected.isCurrent() ? null : new AccountRead(expected, sessionGeneration, active,
+                row.account().accountLabel(),
                 new YouTubeAuth.Identity(row.account().profileLabel(), null, row.pageId()));
     }
 
@@ -299,18 +289,54 @@ public final class TvAccounts {
 
     HomeRead prepareHome(Selection expected, BooleanSupplier retired) throws Failure, InterruptedException {
         var admitted = prepareRead(expected, retired);
-        return admitted == null ? null : new HomeRead(admitted);
+        if (admitted == null) return null;
+        var terminal = refreshTransport.delegate;
+        boolean artworkMissing = (terminal instanceof TvYouTubeAuth.HttpTransport || terminal instanceof OwnerPhotoFixtureTransport)
+                && ownerPhoto(expected.slot, admitted.accountLabel) == null;
+        return new HomeRead(admitted, artworkMissing);
     }
 
     final class HomeRead {
         private final AccountRead admitted;
-        private HomeRead(AccountRead admitted) { this.admitted = admitted; }
+        private final boolean artworkMissing;
+        private HomeRead(AccountRead admitted, boolean artworkMissing) {
+            this.admitted = admitted;
+            this.artworkMissing = artworkMissing;
+        }
         boolean isCurrent() { return admitted.isCurrent(); }
         YouTubeAuth.HomePage read(BooleanSupplier retired) throws Failure, InterruptedException {
             return read(null, retired);
         }
         YouTubeAuth.HomePage read(String cursor, BooleanSupplier retired) throws Failure, InterruptedException {
             return admitted.read(retired, (auth, session, identity) -> auth.homePage(session, identity, cursor));
+        }
+
+        void loadOwnerPhoto(BooleanSupplier retired, Consumer<String> ready) {
+            var expected = admitted.selection;
+            if (!artworkMissing || retired.getAsBoolean() || !isCurrent()
+                    || !expected.artworkAttempted.compareAndSet(false, true)) return;
+            BooleanSupplier cancelled = () -> retired.getAsBoolean() || !isCurrent();
+            ARTWORK.execute(() -> {
+                if (cancelled.getAsBoolean() || admitted.active.expiresAtMs() - System.currentTimeMillis() <= 60_000) return;
+                try {
+                    // This read uses the exact admitted Home session. Optional errors do not retire it.
+                    var found = refreshTransport.read(cancelled, () -> provider.identities(admitted.active));
+                    if (found.isEmpty() || found.size() > MAX_PROFILES
+                            || found.stream().filter(row -> row.pageId() == null).count() != 1) return;
+                    var owner = ownerIdentity(found);
+                    if (owner == null || !display(owner.name()).equals(admitted.accountLabel)
+                            || validOwnerSource(owner.photoUrl()) == null) return;
+                    WORKER.execute(() -> {
+                        if (cancelled.getAsBoolean() || ownerPhoto(expected.slot, admitted.accountLabel) != null) return;
+                        rememberOwnerPhoto(expected.slot, owner);
+                        ready.accept(owner.photoUrl());
+                    });
+                } catch (YouTubeAuth.Failure ignored) {
+                    // The initial stays visible if an optional lookup fails.
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            });
         }
     }
 
@@ -328,12 +354,15 @@ public final class TvAccounts {
         private final Selection selection;
         private final Object generation;
         private final YouTubeAuth.Session active;
+        private final String accountLabel;
         private final YouTubeAuth.Identity identity;
 
-        private AccountRead(Selection selection, Object generation, YouTubeAuth.Session active, YouTubeAuth.Identity identity) {
+        private AccountRead(Selection selection, Object generation, YouTubeAuth.Session active, String accountLabel,
+                            YouTubeAuth.Identity identity) {
             this.selection = selection;
             this.generation = generation;
             this.active = active;
+            this.accountLabel = accountLabel;
             this.identity = identity;
         }
 
@@ -351,22 +380,6 @@ public final class TvAccounts {
             return read(retired, (auth, session, selected) -> TvLikeAccount.request(
                     refreshTransport.delegate instanceof TvYouTubeAuth.HttpTransport, session, selected,
                     video, wanted, () -> retired.getAsBoolean() || !isCurrent(), write));
-        }
-
-        VideoAccountClient.ChannelSubscription channelStatus(String video, BooleanSupplier retired)
-                throws Failure, InterruptedException {
-            return read(retired, (auth, session, selected) -> channelClient().readSubscription(session, selected,
-                    video, () -> retired.getAsBoolean() || !isCurrent()));
-        }
-
-        VideoAccountClient.ChannelSubscription changeChannel(String video, VideoAccountClient.ChannelSubscription expected,
-                boolean wanted, VideoAccountClient.SubscriptionWrite write, BooleanSupplier visitRetired)
-                throws Failure, InterruptedException {
-            // A dismissed launcher can revoke preflight. Once admitted the write is never replayed;
-            // loss of the verified account/visit still retires readback and prevents stale delivery.
-            BooleanSupplier retired = () -> visitRetired.getAsBoolean() || write.launcherCancelled();
-            return read(retired, (auth, session, selected) -> channelClient().changeSubscription(session, selected,
-                    video, expected, wanted, () -> retired.getAsBoolean() || !isCurrent(), write));
         }
 
         List<YouTubeAuth.Video> history(BooleanSupplier retired)
@@ -443,9 +456,47 @@ public final class TvAccounts {
     }
 
     private void rememberOwnerPhoto(String id, YouTubeAuth.Identity owner) {
+        String source = owner == null ? null : validOwnerSource(owner.photoUrl());
+        if (source == null) { forgetOwnerPhoto(id); return; }
+        var photo = new OwnerPhoto(display(owner.name()), source);
+        OWNER_PHOTOS.put(new SlotKey(directory, id), photo);
+        try {
+            var data = new JSONObject().put("label", photo.label()).put("source", source);
+            ownerPhotoStore(id).save(data.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException | GeneralSecurityException | JSONException | RuntimeException ignored) {
+            // Losing optional artwork must not affect the committed account.
+        }
+    }
+
+    private OwnerPhoto ownerPhoto(String id, String label) {
         var key = new SlotKey(directory, id);
-        if (owner == null || owner.photoUrl() == null) OWNER_PHOTOS.remove(key);
-        else OWNER_PHOTOS.put(key, new OwnerPhoto(display(owner.name()), owner.photoUrl()));
+        var memory = OWNER_PHOTOS.get(key);
+        if (memory != null) return label.equals(memory.label()) ? memory : null;
+        try {
+            byte[] data = ownerPhotoStore(id).load();
+            if (data == null || data.length > 4096) return null;
+            var json = new JSONObject(new String(data, StandardCharsets.UTF_8));
+            String source = validOwnerSource(json.optString("source"));
+            if (source == null || !label.equals(json.optString("label"))) return null;
+            var photo = new OwnerPhoto(label, source);
+            OWNER_PHOTOS.put(key, photo);
+            return photo;
+        } catch (IOException | GeneralSecurityException | JSONException | RuntimeException ignored) { return null; }
+    }
+
+    private void forgetOwnerPhoto(String id) {
+        OWNER_PHOTOS.remove(new SlotKey(directory, id));
+        try { ownerPhotoStore(id).erase(); }
+        catch (IOException | RuntimeException ignored) { /* A removed slot cannot bind cached artwork. */ }
+    }
+
+    private TvAccountStore ownerPhotoStore(String id) {
+        return new TvAccountStore(new File(directory, "artwork"), aliasPrefix + ".artwork", id + ".enc");
+    }
+
+    private static String validOwnerSource(String url) {
+        String source = TvYouTubeAuth.subscriptionAvatarUrl(url);
+        return source != null && URI.create(source).getRawQuery() == null ? source : null;
     }
 
     @FunctionalInterface private interface RefreshMarker { void write() throws Failure; }
@@ -561,7 +612,7 @@ public final class TvAccounts {
         var root = directory.toPath();
         Path marker = root.resolve("sign-out-" + id);
         var key = new SlotKey(directory, id);
-        OWNER_PHOTOS.remove(key);
+        forgetOwnerPhoto(id);
         synchronized (ownership) {
             try {
                 Files.createDirectories(root);
@@ -615,8 +666,8 @@ public final class TvAccounts {
         String source = null;
         if (!accounts.isEmpty()) {
             var active = accounts.get(0);
-            var photo = OWNER_PHOTOS.get(new SlotKey(directory, active.id()));
-            if (photo != null && photo.label().equals(active.accountLabel())) source = photo.source();
+            var photo = ownerPhoto(active.id(), active.accountLabel());
+            if (photo != null) source = photo.source();
         }
         return new Directory(accounts, firstUnrecordedSignOut(), source, ownership.selection());
     }
@@ -670,7 +721,7 @@ public final class TvAccounts {
                 rows.removeIf(row -> row.account().id().equals(id));
                 var key = new SlotKey(directory, id);
                 PENDING_REFRESH.remove(key);
-                OWNER_PHOTOS.remove(key);
+                forgetOwnerPhoto(id);
                 ownership.retireSlot(id);
                 markers.add(path);
             }

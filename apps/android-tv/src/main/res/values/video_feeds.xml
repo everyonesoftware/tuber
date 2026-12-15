@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="feed_all_subscriptions">All Subscriptions</string>
     <string name="feed_refresh_subscriptions">Refresh Subscriptions</string>
     <string name="feed_refresh_history">Refresh History</string>
     <string name="feed_subscriptions_signed_out">Connect YouTube in Settings to see your subscriptions.</string>
     <string name="feed_history_signed_out">Connect YouTube in Settings to see your watch history.</string>
-    <string name="feed_loading_subscriptions">Loading subscriptions…</string>
-    <string name="feed_loading_history">Loading History…</string>
+
     <string name="feed_history_load_older">Load older videos</string>
     <string name="feed_history_loading_older">Loading older videos…</string>
     <string name="feed_history_retry_older">Retry loading older videos</string>

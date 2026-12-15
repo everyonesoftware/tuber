@@ -31,10 +31,11 @@ test('TV release inputs cover reused Android provider sources', () => {
   }
 });
 
-test('TV leaves the navigation rail free of account labels and keeps the header account action', () => {
+test('TV keeps the current-account action in the sidebar without a signed-out placeholder', () => {
   const activity = readFileSync(new URL('../apps/android-tv/src/main/java/com/everyonesoftware/tuber/tv/LivingRoomActivity.java', import.meta.url), 'utf8');
   const railLayout = activity.slice(activity.indexOf('LinearLayout nav = column()'), activity.indexOf('View divider = new View(this)'));
   assert.doesNotMatch(railLayout, /signed_out|railAccount/);
-  assert.match(activity, /R\.string\.switch_accounts/);
+  assert.match(railLayout, /R\.string\.switch_accounts/);
+  assert.match(railLayout, /nav\.addView\(avatarFrame, avatarSize\)/);
   assert.match(activity, /R\.string\.current_profile/);
 });

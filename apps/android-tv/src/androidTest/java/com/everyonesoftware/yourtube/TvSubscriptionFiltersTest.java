@@ -9,6 +9,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inspector.WindowInspector;
+import android.widget.ImageView;
 import android.widget.TextView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 import okhttp3.Response;
@@ -27,7 +29,6 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class TvSubscriptionFiltersTest {
-    private static final String FILTER = "Filter subscriptions: ";
     private static final String ALL = "All Subscriptions";
     private static final String CHANNEL = "Same channel name";
     private static final String LOAD = "Load more subscriptions";
@@ -46,6 +47,8 @@ public final class TvSubscriptionFiltersTest {
         var requests = new CopyOnWriteArrayList<String>();
         var played = new CopyOnWriteArrayList<String>();
         var player = new CountDownLatch(1);
+        var openingChannel = new CountDownLatch(1);
+        var releaseChannel = new CountDownLatch(1);
         var pending = new CountDownLatch(1);
         var cancelled = new CountDownLatch(1);
         var release = new CountDownLatch(1);
@@ -70,9 +73,12 @@ public final class TvSubscriptionFiltersTest {
                     requests.add(route);
                     yield switch (route) {
                         case "FEsubscriptions" -> catalog(requests.indexOf(route) != requests.lastIndexOf(route));
-                        case FIRST -> requests.indexOf(FIRST) == requests.lastIndexOf(FIRST)
-                                ? page("first-body", video("fixture0102", "First channel upload") + "," + cursor(CHANNEL_NEXT))
-                                : reply(503, "{}");
+                        case FIRST -> {
+                            if (requests.indexOf(FIRST) != requests.lastIndexOf(FIRST)) yield reply(503, "{}");
+                            openingChannel.countDown();
+                            assertTrue(releaseChannel.await(15, TimeUnit.SECONDS));
+                            yield page("first-body", video("fixture0102", "First channel upload") + "," + cursor(CHANNEL_NEXT));
+                        }
                         case SECOND -> page("second-body", video("fixture0103", "Second channel upload"));
                         case ALL_NEXT -> page("all-body", video("fixture0104", "Another aggregate upload"));
                         case CHANNEL_NEXT -> {
@@ -102,35 +108,125 @@ public final class TvSubscriptionFiltersTest {
         VideoThumbnails.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> new Response.Builder()
                 .request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("fixture")
                 .body(ResponseBody.create(new byte[0], null)).build()).build();
+        var appearance = context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE);
+        String priorTheme = appearance.getString("theme", null);
+        assertTrue(appearance.edit().putString("theme", "ember-yam").commit());
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             await("No recommendations to show yet.", false);
             scenario.onActivity(activity -> assertTrue(find(activity.getWindow().getDecorView(), "Subscriptions", false).requestFocus()));
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(REFRESH, true);
-            await("Aggregate upload", false);
-            move(KeyEvent.KEYCODE_DPAD_RIGHT, FILTER + ALL);
-            choose(FILTER + ALL, 1, FILTER + CHANNEL);
+            await(ALL, true);
+            View first = await("Aggregate upload", false);
+            View second = await("Second aggregate tile", false);
+            View third = await("Third aggregate tile", false);
+            View allChoice = await(ALL, true);
+            move(KeyEvent.KEYCODE_DPAD_UP, ALL);
+            move(KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertSame(allChoice, await(ALL, true));
+            scenario.onActivity(activity -> {
+                var decor = activity.getWindow().getDecorView();
+                for (String removed : new String[]{"Browse", "Subscriptions", "Latest uploads", REFRESH, "Subscribed Channels"}) {
+                    assertFalse("Unexpected visible label: " + removed, hasVisibleText(decor, removed));
+                }
+                assertNull(find(decor, REFRESH, false));
+                assertTrue(hasVisibleText(decor, ALL));
+            });
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, "Aggregate upload");
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, "Second aggregate tile");
+            key(KeyEvent.KEYCODE_DPAD_UP);
+            assertSame(second, await("Second aggregate tile", true));
+            move(KeyEvent.KEYCODE_DPAD_LEFT, "Aggregate upload");
+            move(KeyEvent.KEYCODE_DPAD_LEFT, ALL);
+            View railAll = await(ALL, true);
+            scenario.onActivity(activity -> {
+                assertTrue(railAll.isSelected());
+                assertTrue("Channel choices must be beside the first tile", left(railAll) < left(first));
+                assertTrue("Three videos must fit in the same row", left(first) < left(second) && left(second) < left(third));
+                assertEquals(top(first), top(second));
+                assertEquals(top(first), top(third));
+                var tile = (ViewGroup) first.getParent();
+                ViewGroup artwork = null;
+                for (int i = 0; i < tile.getChildCount(); i++) {
+                    var child = tile.getChildAt(i);
+                    if (child instanceof ViewGroup thumbnail) artwork = thumbnail;
+                    if (child != first) assertFalse("The video is the card’s only focus stop", child.isFocusable());
+                }
+                assertNotNull("Each tile must have artwork", artwork);
+                assertTrue("Artwork occupies the upper part of the tile", artwork.getWidth() > artwork.getHeight()
+                        && artwork.getBottom() < tile.getHeight());
+                var badge = (android.widget.TextView) artwork.getChildAt(1);
+                assertEquals("10:18", badge.getText().toString());
+                assertTrue(badge.getLeft() > 0 && badge.getTop() > 0);
+                assertEquals(artwork.getWidth() - badge.getRight(), artwork.getHeight() - badge.getBottom());
+                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, artwork.getImportantForAccessibility());
+                assertTrue(first.getContentDescription().toString().endsWith(", 10:18"));
+                assertFalse(((android.widget.TextView) first).getText().toString().contains("10:18"));
+                var secondThumbnail = (ViewGroup) ((ViewGroup) second.getParent()).getChildAt(1);
+                assertEquals("No badge without a duration", 1, secondThumbnail.getChildCount());
+                var byline = (android.widget.TextView) tile.getChildAt(2);
+                assertEquals("Fixture publisher · 3 days ago", byline.getText().toString());
+                assertTrue(byline.getTop() >= artwork.getBottom());
+            });
+            move(KeyEvent.KEYCODE_DPAD_DOWN, CHANNEL);
+            View directChoice = await(CHANNEL, true);
+            scenario.onActivity(activity -> {
+                var image = (ImageView) ((ViewGroup) directChoice.getParent()).getChildAt(1);
+                assertTrue(image.getWidth() > 0 && image.getRight() < directChoice.getPaddingStart());
+                assertNotNull(image.getBackground());
+            });
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue(openingChannel.await(5, TimeUnit.SECONDS));
+            var borderFrame = new AtomicReference<android.graphics.Bitmap>();
+            scenario.onActivity(activity -> {
+                var decor = activity.getWindow().getDecorView();
+                assertFalse(hasVisibleText(decor, "Loading subscriptions…"));
+                assertNotNull("Previous videos remain visible while the channel loads", find(decor, "Aggregate upload", false));
+                assertNotNull("Only the pending channel gets a loading border", directChoice.getForeground());
+                assertNull(railAll.getForeground());
+                assertTrue(directChoice.hasFocus());
+                borderFrame.set(drawBorder(directChoice));
+                assertTrue("Loading highlight must use the Ember Yam accent", containsColor(borderFrame.get(), 0xffffc19c));
+                if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    assertTrue("Loading track must use the Ember Yam border", containsColor(borderFrame.get(), 0xff574354));
+                }
+            });
+            android.os.SystemClock.sleep(180);
+            scenario.onActivity(activity -> {
+                var nextFrame = drawBorder(directChoice);
+                assertEquals(!android.animation.ValueAnimator.areAnimatorsEnabled(), borderFrame.get().sameAs(nextFrame));
+                borderFrame.get().recycle();
+                nextFrame.recycle();
+            });
+            releaseChannel.countDown();
             await("First channel upload", false);
+            assertSame("Direct selection must keep focus on the channel", directChoice, await(CHANNEL, true));
+            scenario.onActivity(activity -> {
+                assertTrue(directChoice.isSelected());
+                assertNull("The border stops when videos are ready", directChoice.getForeground());
+            });
             absent("Aggregate upload", "Second channel upload");
-            move(KeyEvent.KEYCODE_DPAD_LEFT, REFRESH);
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, "First channel upload");
+            move(KeyEvent.KEYCODE_DPAD_LEFT, CHANNEL);
+            move(KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await("Couldn’t refresh subscriptions.", false);
+            scenario.onActivity(activity -> assertNull(directChoice.getForeground()));
             await("First channel upload", false);
-            move(KeyEvent.KEYCODE_DPAD_DOWN, "First channel upload");
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, "First channel upload");
             move(KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue(pending.await(5, TimeUnit.SECONDS));
             move(KeyEvent.KEYCODE_DPAD_UP, "First channel upload");
-            move(KeyEvent.KEYCODE_DPAD_UP, REFRESH);
-            move(KeyEvent.KEYCODE_DPAD_RIGHT, FILTER + CHANNEL);
-            choose(FILTER + CHANNEL, 1, FILTER + CHANNEL);
+            move(KeyEvent.KEYCODE_DPAD_LEFT, CHANNEL);
+            choose(1, CHANNEL);
             await("Second channel upload", false);
             assertTrue("Changing filters must cancel the old read", cancelled.await(5, TimeUnit.SECONDS));
             release.countDown();
             absent("Retired channel upload", "First channel upload", LOAD);
-            choose(FILTER + CHANNEL, -2, FILTER + ALL);
+            choose(-2, ALL);
             await("Aggregate upload", false);
-            move(KeyEvent.KEYCODE_DPAD_DOWN, "Aggregate upload");
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, "Aggregate upload");
             move(KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             View appended = await("Another aggregate upload", true);
@@ -140,11 +236,10 @@ public final class TvSubscriptionFiltersTest {
             key(KeyEvent.KEYCODE_BACK);
             assertSame(appended, await("Another aggregate upload", true));
             move(KeyEvent.KEYCODE_DPAD_UP, "Aggregate upload");
-            move(KeyEvent.KEYCODE_DPAD_UP, REFRESH);
-            move(KeyEvent.KEYCODE_DPAD_RIGHT, FILTER + ALL);
-            choose(FILTER + ALL, 1, FILTER + CHANNEL);
+            move(KeyEvent.KEYCODE_DPAD_LEFT, ALL);
+            choose(1, CHANNEL);
             await("First channel upload", false);
-            move(KeyEvent.KEYCODE_DPAD_DOWN, "First channel upload");
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, "First channel upload");
             move(KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             View channelAppended = await("Another first channel upload", true);
@@ -155,19 +250,20 @@ public final class TvSubscriptionFiltersTest {
             assertSame(channelAppended, await("Another first channel upload", true));
             assertEquals(List.of("fixture0104", "fixture0105"), played);
 
-            move(KeyEvent.KEYCODE_DPAD_UP, "First channel upload");
-            move(KeyEvent.KEYCODE_DPAD_UP, REFRESH);
-            move(KeyEvent.KEYCODE_DPAD_RIGHT, FILTER + CHANNEL);
-            choose(FILTER + CHANNEL, -1, FILTER + ALL);
-            move(KeyEvent.KEYCODE_DPAD_LEFT, REFRESH);
+            move(KeyEvent.KEYCODE_DPAD_LEFT, "First channel upload");
+            move(KeyEvent.KEYCODE_DPAD_LEFT, CHANNEL);
+            choose(-1, ALL);
+            move(KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await("Refreshed aggregate upload", false);
-            move(KeyEvent.KEYCODE_DPAD_RIGHT, FILTER + ALL);
-            choose(FILTER + ALL, 2, FILTER + CHANNEL);
+            await(ALL, true);
+            choose(2, CHANNEL);
             await("Another first channel upload", false);
             absent("Second channel upload", "Refreshed aggregate upload", LOAD);
             assertEquals(List.of("FEsubscriptions", FIRST, FIRST, CHANNEL_NEXT, SECOND, ALL_NEXT, CHANNEL_NEXT, "FEsubscriptions"), requests);
         } finally {
+            appearance.edit().putString("theme", priorTheme).commit();
+            releaseChannel.countDown();
             release.countDown();
             TvPlaybackActivity.resolverForTest = null;
             TvAccounts.transportForTest = null;
@@ -186,14 +282,15 @@ public final class TvSubscriptionFiltersTest {
                   ]}}
                 ]}}}}}
                 """.formatted(video("fixture0101", refreshed ? "Refreshed aggregate upload" : "Aggregate upload")
+                        + "," + video("fixture0106", "Second aggregate tile") + "," + video("fixture0107", "Third aggregate tile")
                         + "," + cursor(ALL_NEXT), tab(refreshed ? SECOND : FIRST), tab(refreshed ? FIRST : SECOND)));
     }
 
     private static String tab(String reload) {
         return """
-                {"tabRenderer":{"title":"%s","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions","params":"not-the-route"}},
+                {"tabRenderer":{"title":"%s","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions","params":"params-for-%s"}},
                   "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"%s"}}}}}}
-                """.formatted(CHANNEL, reload);
+                """.formatted(CHANNEL, reload, reload);
     }
 
     private static TvYouTubeAuth.Reply page(String target, String rows) {
@@ -203,7 +300,9 @@ public final class TvSubscriptionFiltersTest {
     }
 
     private static String video(String id, String title) {
-        return "{\"videoRenderer\":{\"videoId\":\"" + id + "\",\"title\":\"" + title + "\"}}";
+        String duration = "fixture0101".equals(id) ? ",\"lengthText\":{\"simpleText\":\"10:18\"},"
+                + "\"shortBylineText\":\"Fixture publisher\",\"publishedTimeText\":\"3 days ago\"" : "";
+        return "{\"videoRenderer\":{\"videoId\":\"" + id + "\",\"title\":\"" + title + "\"" + duration + "}}";
     }
 
     private static String cursor(String token) {
@@ -212,6 +311,18 @@ public final class TvSubscriptionFiltersTest {
 
     private static TvYouTubeAuth.Reply reply(int status, String body) { return new TvYouTubeAuth.Reply(status, body); }
     private static void key(int code) { InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code); }
+
+    private static boolean hasVisibleText(View root, String label) {
+        if (!root.isShown()) return false;
+        if (root instanceof android.widget.TextView text && label.contentEquals(text.getText())) return true;
+        if (root instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
+            if (hasVisibleText(group.getChildAt(i), label)) return true;
+        }
+        return false;
+    }
+
+    private static int left(View view) { int[] xy = new int[2]; view.getLocationOnScreen(xy); return xy[0]; }
+    private static int top(View view) { int[] xy = new int[2]; view.getLocationOnScreen(xy); return xy[1]; }
 
     private static void activateCard(ActivityScenario<LivingRoomActivity> scenario, View card) {
         var automation = InstrumentationRegistry.getInstrumentation().getUiAutomation();
@@ -232,10 +343,21 @@ public final class TvSubscriptionFiltersTest {
 
     private static void move(int code, String label) { key(code); await(label, true); }
 
-    private static void choose(String from, int steps, String to) {
-        await(from, true);
-        key(KeyEvent.KEYCODE_DPAD_CENTER);
-        await("Subscription channels", false);
+    private static boolean containsColor(android.graphics.Bitmap bitmap, int color) {
+        for (int y = 0; y < bitmap.getHeight(); y++) for (int x = 0; x < bitmap.getWidth(); x++) {
+            if (bitmap.getPixel(x, y) == color) return true;
+        }
+        return false;
+    }
+
+    private static android.graphics.Bitmap drawBorder(View choice) {
+        var bitmap = android.graphics.Bitmap.createBitmap(choice.getWidth(), choice.getHeight(),
+                android.graphics.Bitmap.Config.ARGB_8888);
+        choice.getForeground().draw(new android.graphics.Canvas(bitmap));
+        return bitmap;
+    }
+
+    private static void choose(int steps, String to) {
         for (int i = 0; i < Math.abs(steps); i++) key(steps < 0 ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN);
         key(KeyEvent.KEYCODE_DPAD_CENTER);
         await(to, true);

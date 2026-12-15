@@ -302,7 +302,7 @@ esac`);
 
   const passed = run(full.replaceAll('\n','\r\n')), name = 'Tuber-android-tv-0.1.3.apk';
   assert.equal(passed.status,0,passed.error ?? passed.stderr);
-  assert.match(passed.stdout,/Android TV native instrumentation passed: 58 tests\./);
+  assert.match(passed.stdout,/Android TV native instrumentation passed: 54 tests\./);
   assert.deepEqual(commandLog(),[`${gradle} :assembleDebug :assembleDebugAndroidTest --console=plain --max-workers=2`,
     'install signed fixture','smoke',`uninstall ${packageId}`,'install debug fixture','install androidTest fixture','instrument',
     `uninstall ${packageId}.test`,`uninstall ${packageId}`]);
@@ -353,10 +353,7 @@ function instrumentationFixture() {
     ['com.everyonesoftware.yourtube.TvStartupDiagnosticsTest', 'remoteChecklistTracksHeldFailureAndFreshNativeRetry'],
     ['com.everyonesoftware.yourtube.TvSubscriptionFiltersTest', 'remoteFiltersKeepIndependentPagesAndPlayerReturn'],
     ['com.everyonesoftware.yourtube.TvCrossVisitResumeTest', 'cardFallbackCompletionAndSwitchBackRespectSelectionEpoch'],
-    ['com.everyonesoftware.yourtube.TvChannelActionsTest', 'remoteChannelEditRequiresConfirmationAndReadbackWithoutReplacingCard'],
-    ['com.everyonesoftware.yourtube.TvChannelActionsTest', 'dismissedAdmittedWriteBlocksSameChannelUntilMatchingReadback'],
-    ['com.everyonesoftware.yourtube.TvChannelActionsTest', 'secondEditRefreshesCatalogReplacedWhileItsDialogWasOpen'],
-    ['com.everyonesoftware.yourtube.TvChannelActionsTest', 'lateOlderCatalogDoesNotRollBackTheNewerEdit'],
+
     ['com.everyonesoftware.yourtube.TvPlaybackPlaylistTest', 'remotePickerKeepsUnknownAndNeverReplaysAmbiguousEdits'],
     ['com.everyonesoftware.yourtube.TvPlaybackPlaylistTest', 'creationDefaultsPrivateAndOnlyClaimsSuccessForVerifiedNewId'],
     ['com.everyonesoftware.yourtube.TvPlaybackPlaylistTest', 'delayedCreationNeedsExactIdMembershipAndVisibility'],
@@ -412,8 +409,8 @@ function instrumentationFixture() {
 
 const transcript = instrumentationFixture();
 test('TV transcript validator accepts complete LF and CRLF transcripts', () => {
-  assert.equal(validateTvInstrumentation(transcript.full),58);
-  assert.equal(validateTvInstrumentation(transcript.full.replaceAll('\n',String.fromCharCode(13,10))),58);
+  assert.equal(validateTvInstrumentation(transcript.full),54);
+  assert.equal(validateTvInstrumentation(transcript.full.replaceAll('\n',String.fromCharCode(13,10))),54);
 });
 for (const [label, output] of transcript.invalid) {
   test(`TV transcript validator rejects ${label}`, () => assert.equal(validateTvInstrumentation(output),null));

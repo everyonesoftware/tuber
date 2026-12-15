@@ -72,7 +72,7 @@
   "ignoredInputs": [
     ".github/workflows/ci.yml", ".github/release.json", ".github/workflows/live-playback.yml", ".github/workflows/windows-fixtures.yml",
     "README.md", "AGENTS.md", "THIRD-PARTY-NOTICES.md", ".gitignore", "package.json", "package-lock.json",
-    "docs/", "mockups/", "tests/", "apps/web/",
+    "docs/", "mockups/", "tests/", "apps/web/", "spikes/001-tv-home-parity/",
     "apps/windows/YourTube.Playback.NativeValidation/", "apps/windows/YourTube.Settings.NativeValidation/",
     "scripts/test-windows-playback.ps1", "scripts/test-windows-settings.ps1", "scripts/verify-owner-playback.mjs", "scripts/verify-playback-proof.mjs",
     "scripts/verify-release.sh", "scripts/build-windows-release.ps1", "scripts/prepare-android-release.mjs", "scripts/prepare-windows-release.mjs", "scripts/legacy-release-baseline.mjs",

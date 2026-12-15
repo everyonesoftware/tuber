@@ -209,6 +209,7 @@ public final class TvHistoryPagingTest {
             await(scenario, "Loading older videos…", true);
             move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, "History");
             move(scenario, KeyEvent.KEYCODE_DPAD_UP, "Subscriptions");
+            move(scenario, KeyEvent.KEYCODE_DPAD_UP, "Search");
             move(scenario, KeyEvent.KEYCODE_DPAD_UP, "Home");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "No recommendations to show yet.", false);

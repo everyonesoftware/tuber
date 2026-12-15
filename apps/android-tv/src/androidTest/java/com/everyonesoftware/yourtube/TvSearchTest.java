@@ -237,9 +237,7 @@ public class TvSearchTest {
 
     private void openFromHome(ActivityScenario<LivingRoomActivity> scenario) {
         await(scenario, "Home", true);
-        key(KeyEvent.KEYCODE_DPAD_UP);
-        await(scenario, "Settings", true);
-        key(KeyEvent.KEYCODE_DPAD_LEFT);
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
         await(scenario, "Search", true);
         key(KeyEvent.KEYCODE_DPAD_CENTER);
         await(scenario, "Search videos", true);

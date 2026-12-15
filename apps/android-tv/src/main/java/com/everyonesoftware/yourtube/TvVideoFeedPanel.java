@@ -1,16 +1,18 @@
 package com.everyonesoftware.yourtube;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.graphics.Rect;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -19,8 +21,10 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import com.everyonesoftware.tuber.tv.R;
+import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -32,24 +36,24 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
+
 import java.util.function.BiFunction;
+import java.util.function.IntSupplier;
 
 /** An activity-owned visit to one private feed with explicit continuation paging. */
 public final class TvVideoFeedPanel {
     public enum Feed {
-        HISTORY(R.string.feed_refresh_history, R.string.feed_loading_history, R.string.no_history,
+        HISTORY(R.string.feed_refresh_history, R.string.no_history,
                 R.string.feed_history_failed, R.string.feed_history_signed_out,
                 R.string.feed_history_load_older, R.string.feed_history_loading_older, R.string.feed_history_retry_older),
-        SUBSCRIPTIONS(R.string.feed_refresh_subscriptions, R.string.feed_loading_subscriptions,
+        SUBSCRIPTIONS(R.string.feed_refresh_subscriptions,
                 R.string.no_subscriptions, R.string.feed_subscriptions_failed, R.string.feed_subscriptions_signed_out,
                 R.string.feed_subscriptions_load_more, R.string.feed_subscriptions_loading_more, R.string.feed_subscriptions_retry_more);
 
-        final int refresh, loading, empty, failed, signedOut;
+        final int refresh, empty, failed, signedOut;
         final int loadMore, loadingMore, retryMore;
-        Feed(int refresh, int loading, int empty, int failed, int signedOut, int loadMore, int loadingMore, int retryMore) {
+        Feed(int refresh, int empty, int failed, int signedOut, int loadMore, int loadingMore, int retryMore) {
             this.refresh = refresh;
-            this.loading = loading;
             this.empty = empty;
             this.failed = failed;
             this.signedOut = signedOut;
@@ -61,15 +65,19 @@ public final class TvVideoFeedPanel {
 
     private static final int MATCH = -1, WRAP = -2;
     private static final int CARD_LIMIT = 250, PAGE_LIMIT = 12;
+    private static final int SUBSCRIPTION_COLUMNS = 3;
     private final Activity host;
+    private final ScrollView viewport;
     private final TvAccounts accounts;
     private final BiFunction<Integer, Runnable, TextView> action;
     private final Runnable revalidate;
     private final Runnable manageAccount;
+    private final IntSupplier accentColor, borderColor;
     private final VideoThumbnails thumbnails;
+    private final TvVideoCard.Publications publications;
     // A retired transport can still be draining when the other destination is opened.
     private final ExecutorService reads = Executors.newFixedThreadPool(2);
-    private final TvChannelActions channelActions;
+
     private Visit visit;
 
     private record Request(TvAccounts.Selection selection, YouTubeAuth.SubscriptionChannel channel,
@@ -80,12 +88,12 @@ public final class TvVideoFeedPanel {
     }
 
     private record Page(List<YouTubeAuth.Video> videos, TvAccounts.FeedCursor next,
-                        TvChannelActions.Catalog catalog) {
-        Page(List<YouTubeAuth.Video> videos, String token, String target, TvChannelActions.Catalog catalog) {
+                        List<YouTubeAuth.SubscriptionChannel> catalog) {
+        Page(List<YouTubeAuth.Video> videos, String token, String target, List<YouTubeAuth.SubscriptionChannel> catalog) {
             this(videos, token == null ? null : new TvAccounts.FeedCursor(token, target), catalog);
         }
     }
-    private record Card(YouTubeAuth.Video video, View row, View action, View channelOptions) { }
+    private record Card(YouTubeAuth.Video video, View row, View action) { }
     private record QueryDraft(String text, int start, int end) { }
 
     // Only the active filter has mounted card views; other filters retain their data and cursors.
@@ -108,16 +116,18 @@ public final class TvVideoFeedPanel {
     private final class Visit {
         final Feed feed;
         final LinearLayout root = column(), rows = column();
-        final TextView refresh, filter, footer, status = new TextView(host);
+        final LinearLayout channelColumn, channelRows;
+        final ScrollView channelScroll;
+        final List<TextView> channelChoices = new ArrayList<>();
+        List<YouTubeAuth.SubscriptionChannel> renderedChannels;
+        final TextView refresh, footer, status = new TextView(host);
         final List<Card> cards = new ArrayList<>();
         final IdentityHashMap<YouTubeAuth.SubscriptionChannel, Snapshot> channelPages = new IdentityHashMap<>();
-        final AtomicLong catalogReads = new AtomicLong(); // Shared by aggregate feed and post-edit reads.
-        long appliedCatalogRead; // Main thread only; failed reads do not advance it.
-        AtomicBoolean channelVisitRetired = new AtomicBoolean();
+
         List<YouTubeAuth.SubscriptionChannel> channels = Collections.emptyList();
         YouTubeAuth.SubscriptionChannel channel;
         Snapshot all = new Snapshot(), state = all;
-        AlertDialog picker;
+
         final EditText editor;
         final TextView noMatches;
         QueryDraft suspendedQuery;
@@ -126,24 +136,27 @@ public final class TvVideoFeedPanel {
         Request pending;
         Future<?> reading;
         View back, returnFocus;
-        int railId, headerId;
+        final View railButton;
+        View loadingChoice;
+        boolean previewRows;
+        int railId;
 
-        Visit(Feed feed) {
+        Visit(Feed feed, View railButton) {
             this.feed = feed;
-            refresh = action.apply(feed.refresh, () -> {
-                if (state.status == R.string.account_reconnect) manageAccount.run();
-                else load(this, null);
-            });
-            refresh.setVisibility(View.GONE);
-            var controls = new LinearLayout(host);
-            controls.setGravity(Gravity.CENTER_VERTICAL);
-            controls.addView(refresh, new LinearLayout.LayoutParams(WRAP, dp(44)));
+            this.railButton = railButton;
             if (feed == Feed.HISTORY) {
-                filter = null;
+                refresh = action.apply(feed.refresh, () -> refresh(this));
+                refresh.setVisibility(View.GONE);
+                var controls = new LinearLayout(host);
+                controls.setGravity(Gravity.CENTER_VERTICAL);
+                controls.addView(refresh, new LinearLayout.LayoutParams(WRAP, dp(44)));
+                channelColumn = channelRows = null;
+                channelScroll = null;
                 editor = historyEditor(this);
                 var inputSize = new LinearLayout.LayoutParams(0, dp(50), 1);
                 inputSize.setMarginStart(dp(12));
                 controls.addView(editor, inputSize);
+                root.addView(controls, new LinearLayout.LayoutParams(MATCH, WRAP));
 
                 noMatches = new TextView(host);
                 noMatches.setText(R.string.feed_history_no_matches);
@@ -152,44 +165,62 @@ public final class TvVideoFeedPanel {
                 noMatches.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                 noMatches.setVisibility(View.GONE);
             } else {
+                refresh = null;
+                channelColumn = column();
+                channelRows = column();
+                channelScroll = new ScrollView(host);
                 editor = null;
                 noMatches = null;
-                filter = action.apply(R.string.feed_subscriptions_all, () -> openFilters(this));
-                filter.setVisibility(View.GONE);
-                filter.setSingleLine(true);
-                filter.setEllipsize(TextUtils.TruncateAt.END);
-                filter.setMaxWidth(dp(490));
-                var filterSize = new LinearLayout.LayoutParams(WRAP, dp(44));
-                filterSize.setMarginStart(dp(12));
-                controls.addView(filter, filterSize);
             }
-            root.addView(controls, new LinearLayout.LayoutParams(MATCH, WRAP));
             status.setTextColor(0xffc5cbba);
             status.setTextSize(17);
             status.setPadding(0, dp(5), 0, dp(7));
             status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             root.addView(status);
             if (noMatches != null) root.addView(noMatches);
-            root.addView(rows, new LinearLayout.LayoutParams(MATCH, WRAP));
             footer = action.apply(feed.loadMore, () -> loadMore(this));
             footer.setVisibility(View.GONE);
             footer.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            root.addView(footer, new LinearLayout.LayoutParams(WRAP, dp(44)));
+            if (channelColumn == null) {
+                root.addView(rows, new LinearLayout.LayoutParams(MATCH, WRAP));
+                root.addView(footer, new LinearLayout.LayoutParams(WRAP, dp(44)));
+            } else {
+                channelScroll.setFocusable(false);
+                channelScroll.addView(channelRows, new FrameLayout.LayoutParams(MATCH, WRAP));
+                channelColumn.addView(channelScroll, new LinearLayout.LayoutParams(MATCH, 0));
+                channelColumn.setVisibility(View.GONE);
+
+                var videoColumn = column();
+                videoColumn.addView(rows, new LinearLayout.LayoutParams(MATCH, WRAP));
+                videoColumn.addView(footer, new LinearLayout.LayoutParams(WRAP, dp(44)));
+                var body = new LinearLayout(host);
+                var channelSize = new LinearLayout.LayoutParams(dp(185), WRAP);
+                channelSize.setMarginEnd(dp(14));
+                body.addView(channelColumn, channelSize);
+                body.addView(videoColumn, new LinearLayout.LayoutParams(0, WRAP, 1));
+                root.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
+                body.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> sizeChannelList(this));
+            }
 
             showStatus(this, R.string.feed_checking_account);
         }
     }
 
-    public TvVideoFeedPanel(Activity host, TvAccounts accounts, View viewport,
-                            BiFunction<Integer, Runnable, TextView> action, Runnable revalidate, Runnable manageAccount) {
+    public TvVideoFeedPanel(Activity host, TvAccounts accounts, ScrollView viewport,
+                            BiFunction<Integer, Runnable, TextView> action, Runnable revalidate, Runnable manageAccount,
+                            IntSupplier accentColor, IntSupplier borderColor, TvVideoCard.Publications publications) {
         this.host = host;
+        this.viewport = viewport;
         this.accounts = accounts;
         this.action = action;
         this.revalidate = revalidate;
         this.manageAccount = manageAccount;
-        channelActions = new TvChannelActions(host, accounts, reads);
+        this.accentColor = accentColor;
+        this.borderColor = borderColor;
+        this.publications = publications;
         thumbnails = new VideoThumbnails(viewport, R.id.image_binding);
         thumbnails.setActive(false);
+        viewport.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> sizeChannelList(visit));
         // A fast player Back may regain this window before the Activity ever stops.
         viewport.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> {
             var current = visit;
@@ -200,18 +231,30 @@ public final class TvVideoFeedPanel {
         });
     }
 
-    public void mount(LinearLayout parent, Feed feed) {
-        visit = new Visit(feed);
+    public void mount(LinearLayout parent, Feed feed, View railButton) {
+        visit = new Visit(feed, railButton);
         parent.addView(visit.root, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    private void sizeChannelList(Visit current) {
+        if (current == null || current != visit || current.channelScroll == null || !current.root.isAttachedToWindow()) return;
+        // The outer scroll measures its content without a height limit. Bound the channel list
+        // to the viewport below the feed status, regardless of how many video rows are loaded.
+        var bounds = new Rect();
+        viewport.offsetDescendantRectToMyCoords((View) current.channelColumn.getParent(), bounds);
+        int height = Math.max(0, viewport.getHeight() - bounds.top - viewport.getChildAt(0).getPaddingBottom());
+        var size = current.channelScroll.getLayoutParams();
+        if (size.height != height) {
+            size.height = height;
+            current.channelScroll.setLayoutParams(size);
+        }
     }
 
     public void unmount() {
         var old = visit;
         visit = null;
         if (old == null) return;
-        retireChannelVisit(old);
         retire(old);
-        dismissFilters(old);
         thumbnails.setActive(false);
         thumbnails.clearCache();
         old.verified = false;
@@ -237,14 +280,12 @@ public final class TvVideoFeedPanel {
             current.suspendedQuery = new QueryDraft(editor.getText().toString(), editor.getSelectionStart(), editor.getSelectionEnd());
         }
         current.verified = false;
-        retireChannelVisit(current);
         retire(current);
-        dismissFilters(current);
         thumbnails.setActive(false);
         hideEditor(current);
         current.rows.setVisibility(View.GONE);
-        current.refresh.setVisibility(View.GONE);
-        updateFilterAction(current);
+        if (current.refresh != null) current.refresh.setVisibility(View.GONE);
+        updateChannelColumn(current);
         updatePagingAction(current);
         showStatus(current, R.string.feed_checking_account);
         wireFocus(current);
@@ -255,12 +296,10 @@ public final class TvVideoFeedPanel {
         if (current == null) return;
         if (!Objects.equals(current.selection, next)) {
             boolean hadCardFocus = current.rows.hasFocus() || current.footer.hasFocus()
-                    || current.filter != null && current.filter.hasFocus()
+                    || current.channelColumn != null && current.channelColumn.hasFocus()
                     || current.editor != null && current.editor.hasFocus();
             current.verified = false;
-            retireChannelVisit(current);
             retire(current);
-            dismissFilters(current);
             current.returnFocus = null;
             clearFilters(current);
             current.selection = next;
@@ -282,7 +321,7 @@ public final class TvVideoFeedPanel {
         }
         current.verified = true;
         updateAction(current);
-        updateFilterAction(current);
+        updateChannelColumn(current);
         current.rows.setVisibility(next == null ? View.GONE : View.VISIBLE);
         presentRows(current);
         if (next != null) restoreFocus(current);
@@ -301,77 +340,136 @@ public final class TvVideoFeedPanel {
 
     public View entry(View fallback) {
         var current = visit;
-        return current != null && current.verified && current.selection != null ? current.refresh : fallback;
+        if (current == null || !current.verified || current.selection == null) return fallback;
+        return current.refresh != null ? current.refresh : selectedChannelChoice(current);
     }
 
-    private void updateFilterAction(Visit current) {
-        if (current.filter == null) return;
-        boolean show = current.verified && current.selection != null && !current.channels.isEmpty();
-        CharSequence name = show && current.channel != null ? current.channel.name() : host.getText(R.string.feed_subscriptions_all);
-        current.filter.setText(name);
-        current.filter.setContentDescription(host.getString(R.string.feed_subscriptions_filter, name));
-        if (!show && current.verified && current.filter.hasFocus()) current.refresh.requestFocus();
-        current.filter.setVisibility(show ? View.VISIBLE : View.GONE);
+    public void refreshSubscriptions() {
+        var current = visit;
+        if (current != null && current.feed == Feed.SUBSCRIPTIONS && current.verified && current.selection != null) refresh(current);
     }
 
-    private void openFilters(Visit current) {
-        if (visit != current || !current.verified || current.selection == null || host.isFinishing()
-                || current.returnFocus != null || current.picker != null || !current.filter.isShown()) return;
-        var owner = current.selection;
-        if (!owner.isCurrent()) { recheckSelection(); return; }
-        var channels = current.channels;
-        var choices = new CharSequence[channels.size() + 1];
-        choices[0] = host.getText(R.string.feed_subscriptions_all);
-        int selected = 0;
-        for (int i = 0; i < channels.size(); i++) {
-            var channel = channels.get(i);
-            choices[i + 1] = channel.name();
-            if (channel == current.channel) selected = i + 1;
-        }
-        var dialog = new AlertDialog.Builder(host).setTitle(R.string.feed_subscriptions_channels)
-                .setSingleChoiceItems(choices, selected, (window, index) -> {
-                    if (current.picker == window && visit == current && current.verified
-                            && owner.equals(current.selection) && channels == current.channels && !host.isFinishing()) {
-                        if (!owner.isCurrent()) recheckSelection();
-                        else chooseFilter(current, index == 0 ? null : channels.get(index - 1));
-                    }
-                    window.dismiss();
-                }).create();
-        current.picker = dialog;
-        dialog.setOnDismissListener(window -> {
-            if (current.picker != dialog) return;
-            current.picker = null;
-            if (visit == current && current.verified && owner.equals(current.selection) && owner.isCurrent()
-                    && !host.isFinishing()) {
-                (current.filter.isShown() ? current.filter : current.refresh).requestFocus();
-            }
-        });
-        dialog.show();
-        var list = dialog.getListView();
-        list.requestFocus();
-        list.setSelection(selected);
-    }
-
-    private void chooseFilter(Visit current, YouTubeAuth.SubscriptionChannel channel) {
-        if (channel == current.channel) return;
-        channelActions.close();
-        retire(current);
-        current.channel = channel;
-        current.state = channel == null ? current.all : current.channelPages.computeIfAbsent(channel, key -> new Snapshot());
-        current.rows.removeAllViews();
-        current.cards.clear();
-        for (var video : current.state.videos) addCard(current, current.selection, video);
-        updateAction(current);
-        updateFilterAction(current);
-        presentRows(current);
-        if (current.state.settled) showStatus(current, current.state.status);
+    private void refresh(Visit current) {
+        if (current.state.status == R.string.account_reconnect) manageAccount.run();
         else load(current, null);
     }
 
-    private boolean installCatalog(Visit current, TvChannelActions.Catalog catalog) {
-        if (catalog.order() <= current.appliedCatalogRead) return false;
+    private void updateChannelColumn(Visit current) {
+        if (current.channelColumn == null) return;
+        boolean show = current.verified && current.selection != null;
+        current.channelColumn.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        if (current.renderedChannels != current.channels) {
+            int focused = current.channelChoices.indexOf(current.channelRows.findFocus());
+            String route = focused > 0 ? current.renderedChannels.get(focused - 1).reload() : null;
+            boolean matchRoute = focused > 0 && uniqueRoutes(current.renderedChannels).containsKey(route);
+            current.channelRows.removeAllViews();
+            current.channelChoices.clear();
+            current.renderedChannels = current.channels;
+            addChannelChoice(current, null);
+            for (var channel : current.channels) addChannelChoice(current, channel);
+            if (focused >= 0) {
+                var retained = matchRoute ? uniqueRoutes(current.channels).get(route) : null;
+                current.channelChoices.get(channelChoiceIndex(current, retained)).requestFocus();
+            }
+        }
+        int selected = channelChoiceIndex(current, current.channel);
+        for (int i = 0; i < current.channelChoices.size(); i++) current.channelChoices.get(i).setSelected(i == selected);
+        if (current.loadingChoice != null && current.loadingChoice != current.railButton
+                && current.loadingChoice != current.channelChoices.get(selected)) {
+            showLoadingBorder(current, current.channelChoices.get(selected));
+        }
+    }
+
+    private void addChannelChoice(Visit current, YouTubeAuth.SubscriptionChannel channel) {
+        var catalog = current.channels;
+        var owner = current.selection;
+        var choice = action.apply(R.string.feed_subscriptions_all, () -> {});
+        if (channel != null) {
+            choice.setText(channel.name());
+            choice.setContentDescription(channel.name());
+            choice.setMaxLines(2);
+        } else {
+            choice.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_rail_subscriptions, 0, 0, 0);
+            choice.setCompoundDrawablePadding(dp(8));
+            choice.setMaxLines(1);
+            choice.setAutoSizeTextTypeUniformWithConfiguration(12, 17, 1, TypedValue.COMPLEX_UNIT_SP);
+        }
+        choice.setEllipsize(TextUtils.TruncateAt.END);
+        choice.setOnClickListener(clicked -> {
+            if (visit != current || !current.verified || current.selection != owner || current.channels != catalog
+                    || current.returnFocus != null || !clicked.isShown() || host.isFinishing()) return;
+            if (!owner.isCurrent()) { recheckSelection(); return; }
+            chooseFilter(current, channel);
+        });
+        var size = new LinearLayout.LayoutParams(MATCH, dp(49));
+        size.bottomMargin = dp(5);
+        if (channel == null) current.channelRows.addView(choice, size);
+        else {
+            var row = new FrameLayout(host);
+            choice.setPaddingRelative(dp(49), 0, dp(9), 0);
+            row.addView(choice, new FrameLayout.LayoutParams(MATCH, MATCH));
+            var image = new ImageView(host);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            image.setBackgroundResource(R.drawable.ic_channel_avatar);
+            image.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View view, android.graphics.Outline outline) {
+                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                }
+            });
+            image.setClipToOutline(true);
+            var imageSize = new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.START | Gravity.CENTER_VERTICAL);
+            imageSize.setMarginStart(dp(12));
+            row.addView(image, imageSize);
+            current.channelRows.addView(row, size);
+            thumbnails.bindAvatar(image, channel.avatarUrl());
+        }
+        current.channelChoices.add(choice);
+    }
+
+    private static int channelChoiceIndex(Visit current, YouTubeAuth.SubscriptionChannel selected) {
+        if (selected != null) for (int i = 0; i < current.channels.size(); i++) {
+            if (current.channels.get(i) == selected) return i + 1;
+        }
+        return 0;
+    }
+
+    private static View selectedChannelChoice(Visit current) {
+        return current.channelChoices.get(channelChoiceIndex(current, current.channel));
+    }
+
+    private void chooseFilter(Visit current, YouTubeAuth.SubscriptionChannel channel) {
+        if (channel == current.channel) {
+            if (current.previewRows) {
+                if (current.state.status == R.string.account_reconnect) manageAccount.run();
+                else load(current, null, selectedChannelChoice(current));
+            }
+            return;
+        }
+        retire(current);
+        current.channel = channel;
+        current.state = channel == null ? current.all : current.channelPages.computeIfAbsent(channel, key -> new Snapshot());
+        // Keep the previous grid as a non-interactive preview until the new channel replies.
+        setPreviewRows(current, !current.state.settled && !current.cards.isEmpty());
+        if (!current.previewRows) {
+            current.rows.removeAllViews();
+            current.cards.clear();
+            for (var video : current.state.videos) addCard(current, current.selection, video);
+        }
+        updateAction(current);
+        updateChannelColumn(current);
+        presentRows(current);
+        if (current.state.settled) showStatus(current, current.state.status);
+        else load(current, null, selectedChannelChoice(current));
+    }
+
+    private void installCatalog(Visit current, List<YouTubeAuth.SubscriptionChannel> catalog) {
         var channels = new ArrayList<YouTubeAuth.SubscriptionChannel>();
-        for (var tab : catalog.channels()) if (tab.reload() != null) channels.add(tab);
+        for (var tab : catalog) if (tab.reload() != null) channels.add(tab);
+        var alphabetical = Collator.getInstance(host.getResources().getConfiguration().getLocales().get(0));
+        alphabetical.setStrength(Collator.PRIMARY);
+        channels.sort((left, right) -> alphabetical.compare(left.name(), right.name()));
         // A successful aggregate refresh may replace tab objects. Retain cached pages only for a
         // one-to-one opaque route match, never for a matching display name or an ambiguous route.
         var oldRoutes = uniqueRoutes(current.channels);
@@ -383,34 +481,7 @@ public final class TvVideoFeedPanel {
         current.channelPages.clear();
         current.channelPages.putAll(retained);
         current.channels = Collections.unmodifiableList(channels);
-        current.appliedCatalogRead = catalog.order();
-        if (current.picker != null) current.picker.dismiss();
-        updateFilterAction(current);
-        return true;
-    }
-
-    private void reconcileCatalog(Visit current, TvAccounts.Selection owner, AtomicBoolean epoch,
-                                  TvChannelActions.Catalog fresh) {
-        if (visit != current || !current.verified || current.selection != owner || !owner.isCurrent()
-                || epoch.get() || current.returnFocus != null || host.isFinishing()) return;
-        var old = current.channel;
-        boolean uniquelySelected = old != null && uniqueRoutes(current.channels).get(old.reload()) == old;
-        if (!installCatalog(current, fresh) || old == null) return;
-        var retained = uniquelySelected ? uniqueRoutes(current.channels).get(old.reload()) : null;
-        if (retained != null) {
-            current.channel = retained; // Keep the current snapshot, row instances, cursor and focus.
-            updateFilterAction(current);
-        } else {
-            boolean hadFeedFocus = current.rows.hasFocus() || current.footer.hasFocus() || current.filter.hasFocus();
-            chooseFilter(current, null);
-            if (hadFeedFocus) (current.filter.isShown() ? current.filter : current.refresh).requestFocus();
-        }
-    }
-
-    private void retireChannelVisit(Visit current) {
-        current.channelVisitRetired.set(true);
-        current.channelVisitRetired = new AtomicBoolean();
-        channelActions.close();
+        updateChannelColumn(current);
     }
 
     private static HashMap<String, YouTubeAuth.SubscriptionChannel> uniqueRoutes(List<YouTubeAuth.SubscriptionChannel> channels) {
@@ -422,6 +493,12 @@ public final class TvVideoFeedPanel {
     }
 
     private static void clearFilters(Visit current) {
+        setPreviewRows(current, false);
+        if (current.channelRows != null) {
+            current.channelRows.removeAllViews();
+            current.channelChoices.clear();
+            current.renderedChannels = null;
+        }
         current.channels = Collections.emptyList();
         current.channelPages.clear();
         current.channel = null;
@@ -429,27 +506,26 @@ public final class TvVideoFeedPanel {
         current.state = current.all;
     }
 
-    private static void dismissFilters(Visit current) {
-        var dialog = current.picker;
-        current.picker = null;
-        if (dialog != null) dialog.dismiss();
-    }
 
-    public void wireFocus(View back, int railId, int headerId) {
+    public void wireFocus(View back, int railId) {
         var current = visit;
         if (current == null) return;
         current.back = back;
         current.railId = railId;
-        current.headerId = headerId;
+
         wireFocus(current);
     }
 
     private void wireFocus(Visit current) {
         if (current.back == null || !current.verified || current.selection == null) return;
+        if (current.feed == Feed.SUBSCRIPTIONS) {
+            wireSubscriptionFocus(current);
+            return;
+        }
         var editor = current.editor;
         View previous = filtering(current) ? editor : current.refresh;
         View firstRow = null;
-        current.refresh.setNextFocusUpId(current.headerId);
+        current.refresh.setNextFocusUpId(current.refresh.getId());
         for (var item : current.cards) {
             if (item.row().getVisibility() != View.VISIBLE) continue;
             View card = item.action();
@@ -457,20 +533,11 @@ public final class TvVideoFeedPanel {
             previous.setNextFocusDownId(card.getId());
             card.setNextFocusUpId(previous.getId());
             card.setNextFocusLeftId(current.railId);
-            var options = item.channelOptions();
-            card.setNextFocusRightId(options == null ? card.getId() : options.getId());
-            if (options != null) {
-                options.setNextFocusLeftId(card.getId());
-                options.setNextFocusRightId(options.getId());
-                options.setNextFocusUpId(previous.getId());
-            }
+            card.setNextFocusRightId(card.getId());
             previous = card;
         }
         current.refresh.setNextFocusLeftId(current.railId);
-        var filter = current.filter;
-        boolean hasFilter = filter != null && filter.getVisibility() == View.VISIBLE;
-        current.refresh.setNextFocusRightId(editor != null ? editor.getId()
-                : hasFilter ? filter.getId() : current.refresh.getId());
+        current.refresh.setNextFocusRightId(editor.getId());
         if (current.footer.getVisibility() == View.VISIBLE) {
             var footer = current.footer;
             if (firstRow == null) firstRow = footer;
@@ -481,24 +548,53 @@ public final class TvVideoFeedPanel {
             previous = footer;
         }
         previous.setNextFocusDownId(current.back.getId());
-        for (var item : current.cards) if (item.channelOptions() != null) {
-            item.channelOptions().setNextFocusDownId(item.action().getNextFocusDownId());
-        }
         current.back.setNextFocusUpId(previous.getId());
-        if (hasFilter) {
-            filter.setNextFocusUpId(current.headerId);
-            filter.setNextFocusDownId(firstRow == null ? current.back.getId() : firstRow.getId());
-            filter.setNextFocusLeftId(current.refresh.getId());
-            filter.setNextFocusRightId(filter.getId());
-        }
+
         if (editor != null) {
             int down = firstRow == null ? current.back.getId() : firstRow.getId();
             current.refresh.setNextFocusDownId(down);
-            editor.setNextFocusUpId(current.headerId);
+            editor.setNextFocusUpId(editor.getId());
             editor.setNextFocusDownId(down);
             editor.setNextFocusLeftId(current.refresh.getId());
             editor.setNextFocusRightId(editor.getId());
         }
+    }
+
+    private static void wireSubscriptionFocus(Visit current) {
+        var cards = current.cards;
+        var choices = current.channelChoices;
+        var selected = selectedChannelChoice(current);
+        int back = current.back.getId();
+        int footer = current.footer.getVisibility() == View.VISIBLE ? current.footer.getId() : back;
+        int firstVideo = cards.isEmpty() || current.previewRows ? footer : cards.get(0).action().getId();
+
+
+        for (int i = 0; i < choices.size(); i++) {
+            var choice = choices.get(i);
+            choice.setNextFocusUpId(i == 0 ? choice.getId() : choices.get(i - 1).getId());
+            choice.setNextFocusDownId(i + 1 < choices.size() ? choices.get(i + 1).getId() : back);
+            choice.setNextFocusLeftId(current.railId);
+            choice.setNextFocusRightId(firstVideo);
+        }
+        for (int i = 0; i < cards.size(); i++) {
+            var card = cards.get(i).action();
+            int col = i % SUBSCRIPTION_COLUMNS;
+            int up = i - SUBSCRIPTION_COLUMNS;
+            int down = i + SUBSCRIPTION_COLUMNS;
+            boolean hasNextRow = down - col < cards.size();
+            card.setNextFocusUpId(up < 0 ? card.getId() : cards.get(up).action().getId());
+            card.setNextFocusDownId(hasNextRow ? cards.get(Math.min(down, cards.size() - 1)).action().getId() : footer);
+            card.setNextFocusLeftId(col == 0 ? selected.getId() : cards.get(i - 1).action().getId());
+            card.setNextFocusRightId(col + 1 < SUBSCRIPTION_COLUMNS && i + 1 < cards.size()
+                    ? cards.get(i + 1).action().getId() : card.getId());
+        }
+        int lastRow = cards.isEmpty() || current.previewRows ? selected.getId()
+                : cards.get((cards.size() - 1) / SUBSCRIPTION_COLUMNS * SUBSCRIPTION_COLUMNS).action().getId();
+        current.footer.setNextFocusUpId(lastRow);
+        current.footer.setNextFocusDownId(back);
+        current.footer.setNextFocusLeftId(current.railId);
+        current.footer.setNextFocusRightId(current.footer.getId());
+        current.back.setNextFocusUpId(footer == back ? lastRow : footer);
     }
 
     private void loadMore(Visit current) {
@@ -506,13 +602,19 @@ public final class TvVideoFeedPanel {
     }
 
     private void load(Visit current, TvAccounts.FeedCursor cursor) {
+        load(current, cursor, current.railButton);
+    }
+
+    private void load(Visit current, TvAccounts.FeedCursor cursor, View loadingChoice) {
         if (visit != current || !current.verified || current.selection == null || current.pending != null
                 || host.isFinishing()) return;
         if (!current.selection.isCurrent()) { recheckSelection(); return; }
         var request = new Request(current.selection, current.channel, cursor);
         current.pending = request;
-        if (cursor == null) showStatus(current, current.feed.loading);
-        else updatePagingAction(current);
+        if (cursor == null) {
+            showStatus(current, 0);
+            showLoadingBorder(current, loadingChoice);
+        } else updatePagingAction(current);
         TvAccounts.WORKER.execute(() -> {
             try {
                 var admitted = accounts.prepareRead(request.selection(), request.retired()::get);
@@ -549,10 +651,9 @@ public final class TvVideoFeedPanel {
                     if (page != null) result = new Page(page.videos(), page.next(), page.target(), null);
                 } else {
                     boolean aggregate = request.channel() == null && request.cursor() == null;
-                    long order = aggregate ? current.catalogReads.incrementAndGet() : 0;
                     var page = admitted.subscriptions(request.channel(), request.cursor(), request.retired()::get);
                     if (page != null) result = new Page(page.videos(), page.next(), page.target(),
-                            aggregate ? new TvChannelActions.Catalog(order, page.channels()) : null);
+                            aggregate ? page.channels() : null);
                 }
             }
             catch (TvAccounts.Failure failure) {
@@ -571,12 +672,14 @@ public final class TvVideoFeedPanel {
     }
 
     private void updateAction(Visit current) {
+        if (current.refresh == null) return;
         int label = current.state.status == R.string.account_reconnect
                 ? R.string.manage_accounts : current.feed.refresh;
         current.refresh.setText(label);
         current.refresh.setContentDescription(host.getText(label));
         current.refresh.setVisibility(current.selection == null ? View.GONE : View.VISIBLE);
     }
+
 
     private void updatePagingAction(Visit current) {
         var state = current.state;
@@ -587,6 +690,28 @@ public final class TvVideoFeedPanel {
         current.footer.setVisibility(current.verified && state.next != null && !filtering(current) ? View.VISIBLE : View.GONE);
     }
 
+    private void showLoadingBorder(Visit current, View choice) {
+        clearLoadingBorder(current);
+        current.loadingChoice = choice;
+        SubscriptionLoadingBorder.show(choice, accentColor.getAsInt(), borderColor.getAsInt());
+        if (choice != current.railButton) current.rows.setAlpha(.55f);
+    }
+
+    private static void clearLoadingBorder(Visit current) {
+        SubscriptionLoadingBorder.hide(current.loadingChoice);
+        current.loadingChoice = null;
+        current.rows.setAlpha(current.previewRows ? .55f : 1f);
+    }
+
+    private static void setPreviewRows(Visit current, boolean preview) {
+        if (current.feed != Feed.SUBSCRIPTIONS) return;
+        current.previewRows = preview;
+        current.rows.setAlpha(preview || (current.loadingChoice != null && current.loadingChoice != current.railButton) ? .55f : 1f);
+        current.rows.setDescendantFocusability(preview ? ViewGroup.FOCUS_BLOCK_DESCENDANTS : ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        current.rows.setImportantForAccessibility(preview ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
+
     private void complete(Visit current, Request request, TvAccounts.AccountRead admitted,
                           Page page, int error) {
         if (!owns(current, request)) return;
@@ -594,6 +719,7 @@ public final class TvVideoFeedPanel {
         if (admitted != null && !admitted.isCurrent()) page = null;
         current.pending = null;
         current.reading = null;
+        clearLoadingBorder(current);
         var state = current.state;
         state.settled = true;
         boolean append = request.cursor() != null;
@@ -606,13 +732,13 @@ public final class TvVideoFeedPanel {
         } else {
             boolean footerFocused = current.footer.hasFocus();
             if (!append) {
-                channelActions.close();
                 if (filtering(current)) for (var card : current.cards) {
                     if (card.action().hasFocus()) focusVideo = card.video().videoId();
                 }
-                if (current.rows.hasFocus() || footerFocused) current.refresh.requestFocus();
+                if (current.rows.hasFocus() || footerFocused) entry(current.back).requestFocus();
                 current.rows.removeAllViews();
                 current.cards.clear();
+                setPreviewRows(current, false);
                 state.clearPage();
                 if (page.catalog() != null) installCatalog(current, page.catalog());
             } else state.consumedTokens.add(request.cursor().token());
@@ -632,7 +758,7 @@ public final class TvVideoFeedPanel {
             if (append && footerFocused) {
                 if (firstNewCard < current.cards.size()) current.cards.get(firstNewCard).action().requestFocus();
                 else if (state.next == null) {
-                    (current.cards.isEmpty() ? current.refresh : current.cards.get(current.cards.size() - 1).action()).requestFocus();
+                    (current.cards.isEmpty() ? entry(current.back) : current.cards.get(current.cards.size() - 1).action()).requestFocus();
                 }
             }
             state.status = current.cards.isEmpty() && state.next == null ? current.feed.empty : 0;
@@ -655,71 +781,59 @@ public final class TvVideoFeedPanel {
     private static void retire(Visit current) {
         if (current.pending != null) current.pending.retired().set(true);
         current.pending = null;
+        clearLoadingBorder(current);
         if (current.reading != null) current.reading.cancel(true);
         current.reading = null;
     }
 
     private void addCard(Visit current, TvAccounts.Selection owner, YouTubeAuth.Video video) {
-        var frame = new FrameLayout(host);
+        boolean tile = current.feed == Feed.SUBSCRIPTIONS;
         var card = action.apply(R.string.playback_open, () -> {});
+        var frame = new TvVideoCard(host, thumbnails, video, card, tile ? TvVideoCard.Layout.GRID : TvVideoCard.Layout.ROW,
+                current.channel == null ? null : current.channel.name());
         card.setOnClickListener(clicked -> {
             if (visit != current || !current.verified || !owner.equals(current.selection)
-                    || current.returnFocus != null || !card.isShown() || frame.getParent() != current.rows
+                    || current.returnFocus != null || current.previewRows || !card.isShown() || !ownsCard(current, frame)
                     || host.isFinishing()) return;
             if (!owner.isCurrent()) { recheckSelection(); return; }
             // Pin this row snapshot before starting Player; a pending refresh could otherwise
             // replace the originating card in the interval before the browse Activity stops.
-            channelActions.close();
             retire(current);
             updatePagingAction(current);
             showStatus(current, current.state.status);
             current.returnFocus = card;
             TvPlaybackActivity.open(host, video);
         });
-        var metadata = new ArrayList<String>();
-        for (var value : new String[]{video.channel(), video.publishedAge(), video.duration()}) {
-            if (value != null && !value.isBlank()) metadata.add(value);
+        if (tile) addSubscriptionTile(current, frame);
+        else {
+            var size = new LinearLayout.LayoutParams(MATCH, WRAP);
+            size.topMargin = dp(7);
+            current.rows.addView(frame, size);
         }
-        if (video.percentWatched() != null) {
-            metadata.add(host.getString(R.string.feed_percent_watched, video.percentWatched()));
-        }
-        card.setText(metadata.isEmpty() ? video.title() : video.title() + "\n" + String.join(" · ", metadata));
-        metadata.add(0, video.title());
-        card.setContentDescription(String.join(", ", metadata));
-        card.setMaxLines(3);
-        card.setEllipsize(TextUtils.TruncateAt.END);
-        card.setPaddingRelative(dp(134), 0, dp(12), 0);
-        var cardSize = new FrameLayout.LayoutParams(MATCH, MATCH);
-        TextView options = null;
-        if (current.feed == Feed.SUBSCRIPTIONS) {
-            cardSize.setMarginEnd(dp(64));
-            options = action.apply(R.string.tv_channel_more, () -> {});
-            options.setGravity(Gravity.CENTER);
-            options.setContentDescription(host.getString(R.string.tv_channel_options_for, video.title()));
-            options.setOnClickListener(anchor -> {
-                var epoch = current.channelVisitRetired;
-                channelActions.open(owner, video.videoId(), anchor, epoch::get,
-                        () -> visit == current && current.verified && current.selection == owner && !epoch.get()
-                                && current.returnFocus == null && !host.isFinishing() && anchor.isShown()
-                                && frame.getParent() == current.rows,
-                        current.catalogReads::incrementAndGet,
-                        (selection, catalog) -> reconcileCatalog(current, selection, epoch, catalog));
-            });
-        }
-        frame.addView(card, cardSize);
-        if (options != null) frame.addView(options, new FrameLayout.LayoutParams(dp(58), MATCH, Gravity.END));
-        var artwork = new ImageView(host);
-        artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        artwork.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        artwork.setBackgroundColor(0xff34412c);
-        var artworkSize = new FrameLayout.LayoutParams(dp(112), dp(63), Gravity.START | Gravity.CENTER_VERTICAL);
-        artworkSize.setMarginStart(dp(9));
-        frame.addView(artwork, artworkSize);
-        thumbnails.bind(artwork, video.videoId());
-        var size = new LinearLayout.LayoutParams(MATCH, dp(76));
-        size.topMargin = dp(7);
-        current.rows.addView(frame, size);
-        current.cards.add(new Card(video, frame, card, options));
+        publications.bind(frame);
+        current.cards.add(new Card(video, frame, card));
+    }
+
+    private static boolean ownsCard(Visit current, View frame) {
+        return current.feed == Feed.HISTORY ? frame.getParent() == current.rows
+                : frame.getParent() instanceof LinearLayout row && row.getParent() == current.rows;
+    }
+
+    private void addSubscriptionTile(Visit current, FrameLayout tile) {
+        int col = current.cards.size() % SUBSCRIPTION_COLUMNS;
+        LinearLayout row;
+        if (col == 0) {
+            row = new LinearLayout(host);
+            row.setBaselineAligned(false);
+            row.setWeightSum(SUBSCRIPTION_COLUMNS);
+            current.rows.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
+        } else row = (LinearLayout) current.rows.getChildAt(current.rows.getChildCount() - 1);
+        var size = new LinearLayout.LayoutParams(0, WRAP, 1);
+        // Reserve the unused gutters so partial and full rows share the same widths.
+        row.setPaddingRelative(0, 0, (SUBSCRIPTION_COLUMNS - col - 1) * dp(8), 0);
+        size.setMarginEnd(dp(8));
+        size.bottomMargin = dp(8);
+        row.addView(tile, size);
     }
 
     private EditText historyEditor(Visit current) {

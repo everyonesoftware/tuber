@@ -10,8 +10,7 @@
     <string name="recommended">Recommended</string>
 
     <string name="no_recommendations">No recommendations to show yet.</string>
-    <string name="refresh_recommendations">Refresh recommendations</string>
-    <string name="recommendations_loading">Loading recommendations…</string>
+
     <string name="recommendations_failed">Couldn’t refresh recommendations.</string>
     <string name="recommendations_reconnect">Reconnect YouTube from Settings, then try again.</string>
     <string name="no_subscriptions">No subscription videos to show yet.</string>
@@ -30,7 +29,6 @@
     <string name="playback_failed">This video could not be played.</string>
     <string name="playback_retry">Retry playback</string>
     <string name="playback_close">Close video</string>
-    <string name="latest_uploads">Latest uploads</string>
     <string name="recently_watched">Recently watched</string>
     <string name="no_history">No watch history to show yet.</string>
     <string name="back_home">Back to Home</string>

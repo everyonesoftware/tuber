@@ -104,7 +104,7 @@ public final class TvSettingsTest {
 
     private static void openSettings(ActivityScenario<LivingRoomActivity> scenario) throws Exception {
         await(scenario, "Home rail", a -> focused(a, "Home"));
-        key(KeyEvent.KEYCODE_DPAD_UP);
+        for (int i = 0; i < 4; i++) key(KeyEvent.KEYCODE_DPAD_DOWN);
         await(scenario, "Settings launcher", a -> focused(a, "Settings"));
         key(KeyEvent.KEYCODE_DPAD_CENTER);
         await(scenario, "Settings Back to Home", a -> focused(a, "Back to Home"));

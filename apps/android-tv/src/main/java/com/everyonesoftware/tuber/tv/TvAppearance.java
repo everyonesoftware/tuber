@@ -3,6 +3,9 @@ package com.everyonesoftware.tuber.tv;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.View;
@@ -70,12 +73,38 @@ final class TvAppearance {
     }
 
     static StateListDrawable actionBackground(View view, Palette p, boolean checkable) {
+        return actionBackground(view, p, checkable, shape(view, p.surface, p.border, 1));
+    }
+
+    static StateListDrawable videoCardBackground(View view, Palette p) {
+        return actionBackground(view, p, false, new ColorDrawable(Color.TRANSPARENT));
+    }
+
+    private static StateListDrawable actionBackground(View view, Palette p, boolean checkable, Drawable idle) {
         var background = new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_focused}, shape(view, p.selected, p.accent, 3));
         background.addState(new int[]{checkable ? android.R.attr.state_checked : android.R.attr.state_selected},
                 shape(view, p.selected, p.border, 1));
-        background.addState(new int[0], shape(view, p.surface, p.border, 1));
+        background.addState(new int[0], idle);
         return background;
+    }
+
+    static StateListDrawable railBackground(View view, Palette p) {
+        int focused = android.R.attr.state_focused, selected = android.R.attr.state_selected;
+        var background = new StateListDrawable();
+        background.addState(new int[]{focused, selected}, shape(view, p.selected, p.accent, 3));
+        background.addState(new int[]{focused}, shape(view, Color.TRANSPARENT, p.accent, 3));
+        // A quieter frame stays with the destination, not with keyboard focus.
+        int frame = (p.text & 0x00ffffff) | 0x60000000;
+        background.addState(new int[]{selected}, shape(view, p.selected, frame, 1));
+        background.addState(new int[0], shape(view, Color.TRANSPARENT, Color.TRANSPARENT, 0));
+        return background;
+    }
+
+    static ColorStateList railTint(Palette p) {
+        return new ColorStateList(new int[][]{
+                {android.R.attr.state_focused}, {android.R.attr.state_selected}, new int[0]
+        }, new int[]{p.text, p.text, p.muted});
     }
 
     static GradientDrawable shape(View view, int fill, int stroke, int width) {

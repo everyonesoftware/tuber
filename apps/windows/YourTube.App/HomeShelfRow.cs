@@ -16,21 +16,19 @@ internal sealed class HomeShelfRow
     private readonly ItemsRepeater cards;
     private readonly TextBlock heading;
     private readonly HorizontalShelf arrows;
-    private readonly Dictionary<Grid, HistoryVideo> realized = new();
+    private readonly Dictionary<Button, HistoryVideo> realized = new();
     private readonly Action<ScrollView, Button, Grid, HistoryVideo, double> prepareCard;
     private readonly Action<Button> clearCard;
     private readonly Action<HomeShelf, HistoryVideo> activate;
-    private readonly Action<Button, HistoryVideo>? bindActions;
     private double captionHeight = HomeShelfLayout.FullCaptionHeight;
 
     public HomeShelfRow(Grid row, ShelfScrollHost host,
         Action<ScrollView, Button, Grid, HistoryVideo, double> prepareCard,
-        Action<Button> clearCard, Action<HomeShelf, HistoryVideo> activate, Action<Button, HistoryVideo>? bindActions = null)
+        Action<Button> clearCard, Action<HomeShelf, HistoryVideo> activate)
     {
         this.prepareCard = prepareCard;
         this.clearCard = clearCard;
         this.activate = activate;
-        this.bindActions = bindActions;
         view = (ScrollView)row.Children[1];
         cards = (ItemsRepeater)view.Content;
         heading = new TextBlock
@@ -43,7 +41,7 @@ internal sealed class HomeShelfRow
         arrows.Bind(view, host);
         ((ContentControl)row.Children[0]).Content = arrows.Header;
         cards.ElementPrepared += PrepareCard;
-        cards.ElementClearing += (_, args) => ClearCard((Grid)args.Element);
+        cards.ElementClearing += (_, args) => ClearCard((Button)args.Element);
     }
 
     public HomeShelf? Shelf { get; private set; }
@@ -84,10 +82,9 @@ internal sealed class HomeShelfRow
         for (var index = 0; index < shelf.Videos.Count; index++)
         {
             if (!ReferenceEquals(shelf.Videos[index], video)) continue;
-            var element = (Grid)cards.GetOrCreateElement(index);
-            var card = (Button)element.Children[0];
+            var card = (Button)cards.GetOrCreateElement(index);
             card.UpdateLayout();
-            if (!realized.TryGetValue(element, out var current) || !ReferenceEquals(current, video)) return false;
+            if (!realized.TryGetValue(card, out var current) || !ReferenceEquals(current, video)) return false;
             card.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
             return card.Focus(FocusState.Programmatic);
         }
@@ -97,36 +94,28 @@ internal sealed class HomeShelfRow
     private void PrepareCard(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
     {
         if (Shelf is not { } shelf || args.Index < 0 || args.Index >= shelf.Videos.Count) return;
-        var element = (Grid)args.Element;
-        var button = (Button)element.Children[0];
-        ClearCard(element);
+        var button = (Button)args.Element;
+        ClearCard(button);
         var video = shelf.Videos[args.Index];
-        realized.Add(element, video);
+        realized.Add(button, video);
         prepareCard(view, button, (Grid)button.Content, video, captionHeight);
-        ResizeCard(element);
-        bindActions?.Invoke((Button)element.Children[1], video);
+        ResizeCard(button);
         AutomationProperties.SetPositionInSet(button, args.Index + 1);
         AutomationProperties.SetSizeOfSet(button, shelf.Videos.Count);
         button.IsEnabled = true;
         // Do not activate through a retired binding.
         RoutedEventHandler handler = (_, _) =>
         {
-            if (ReferenceEquals(Shelf, shelf) && realized.TryGetValue(element, out var current) && ReferenceEquals(current, video))
+            if (ReferenceEquals(Shelf, shelf) && realized.TryGetValue(button, out var current) && ReferenceEquals(current, video))
                 activate(shelf, video);
         };
         button.Tag = handler;
         button.Click += handler;
     }
 
-    private void ClearCard(Grid element)
+    private void ClearCard(Button button)
     {
-        var button = (Button)element.Children[0];
-        if (!realized.Remove(element)) return;
-        var actions = (Button)element.Children[1];
-        if (actions.Tag is Action detach) detach();
-        actions.Tag = null;
-        actions.Flyout = null;
-        actions.Visibility = Visibility.Collapsed;
+        if (!realized.Remove(button)) return;
         if (button.Tag is RoutedEventHandler handler) button.Click -= handler;
         button.Tag = null;
         button.IsEnabled = false;
@@ -139,11 +128,10 @@ internal sealed class HomeShelfRow
         content.RowDefinitions.Clear();
     }
 
-    private void ResizeCard(Grid card)
+    private void ResizeCard(Button card)
     {
         card.Height = HomeShelfLayout.ItemHeight(captionHeight);
-        ((Button)card.Children[1]).Margin = new Thickness(0, card.Height - captionHeight - 6, 6, 0);
-        var grid = (Grid)((Button)card.Children[0]).Content;
+        var grid = (Grid)card.Content;
         if (grid.RowDefinitions.Count == 2) grid.RowDefinitions[1].Height = new GridLength(captionHeight);
     }
 }

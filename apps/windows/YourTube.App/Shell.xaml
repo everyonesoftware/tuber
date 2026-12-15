@@ -144,13 +144,10 @@
             <ItemsRepeater.Layout><StackLayout Orientation="Horizontal"/></ItemsRepeater.Layout>
             <ItemsRepeater.ItemTemplate>
               <DataTemplate>
-                <Grid Width="240" Height="205">
-                  <Button Padding="0" BorderThickness="0" Background="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsEnabled="False">
-                    <Grid Padding="6"/>
-                  </Button>
-                  <Button x:Name="HomeCardActions" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"/>
-                </Grid>
+                <Button Width="240" Height="205" Padding="0" BorderThickness="0" Background="Transparent"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsEnabled="False">
+                  <Grid Padding="6"/>
+                </Button>
               </DataTemplate>
             </ItemsRepeater.ItemTemplate>
           </ItemsRepeater>
@@ -290,7 +287,7 @@
     </ScrollViewer>
     <Grid x:Name="HistoryPanel" Grid.Row="1" Visibility="Collapsed">
       <Grid x:Name="LibraryContent" RowSpacing="10">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <Grid x:Name="BrowseHeader" ColumnSpacing="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -313,7 +310,6 @@
           <TextBlock x:Name="FeedStatusText" Grid.Column="1" Foreground="{ThemeResource TuberMuted}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
           <Button x:Name="FeedCancelButton" Grid.Column="2" Content="Cancel" Visibility="Collapsed" AutomationProperties.Name="Cancel and clear session"/>
         </Grid>
-        <InfoBar x:Name="BrowseSubscriptionNotice" Grid.Row="3" Severity="Warning" IsClosable="True" Margin="0,-10,0,0"/>
         <Grid x:Name="LibraryFeeds" Grid.Row="2">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Border x:Name="SubscriptionRail" Width="214" Margin="0,0,16,0" Padding="0,0,10,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,1,0" Visibility="Collapsed">

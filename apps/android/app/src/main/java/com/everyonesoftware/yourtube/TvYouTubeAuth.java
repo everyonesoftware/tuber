@@ -12,6 +12,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -493,14 +494,27 @@ final class TvYouTubeAuth implements YouTubeAuth {
         }
         if (aggregate == null) aggregate = ordered.get(0);
         readHistory(aggregate.opt("content"), page);
+        var seenChannels = new HashSet<String>();
         for (int i = 0; i < ordered.size(); i++) {
             checkInterrupted();
             JSONObject tab = ordered.get(i);
             if (i == 0 && (tab.opt("thumbnail") == null || tab.isNull("thumbnail"))) continue;
             String name = string(tab.opt("title"));
             if (!present(name)) throw invalid();
-            channels.add(new SubscriptionChannel(name, tab == aggregate ? null : subscriptionReload(tab), subscriptionAvatar(tab)));
+            String reload = tab == aggregate ? null : subscriptionReload(tab);
+            if (reload != null && !seenChannels.add(subscriptionChannelKey(tab, reload))) continue;
+            channels.add(new SubscriptionChannel(name, reload, subscriptionAvatar(tab)));
         }
+    }
+
+    private static String subscriptionChannelKey(JSONObject tab, String reload) {
+        String browseId = string(at(tab, "endpoint", "browseEndpoint", "browseId"));
+        if (browseId != null && browseId.matches("UC[A-Za-z0-9_-]{22}")) return "channel:" + browseId;
+        // TV commonly uses the same browseId on every tab. Only matching nonempty params
+        // identify the same browse target; otherwise fall back to the exact reload route.
+        String params = string(at(tab, "endpoint", "browseEndpoint", "params"));
+        if ("FEsubscriptions".equals(browseId) && present(params)) return "browse:" + params;
+        return "reload:" + reload;
     }
 
     private static String subscriptionReload(JSONObject tab) throws Failure {

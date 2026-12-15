@@ -43,7 +43,7 @@ public class TvSponsorBlockTest {
         prefs.edit().clear().commit();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             awaitFocused("Home");
-            key(KeyEvent.KEYCODE_DPAD_UP);
+            for (int i = 0; i < 4; i++) key(KeyEvent.KEYCODE_DPAD_DOWN);
             awaitFocused("Settings");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await("signed-out Settings account action", () -> activeRoot() != null

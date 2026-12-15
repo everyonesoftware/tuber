@@ -33,12 +33,20 @@ public final class TvYouTubeAuthTest {
                   "content":{"tvSurfaceContentRenderer":{"content":{"gridRenderer":{"items":[
                     {"videoRenderer":{"videoId":"abcdefghijk","title":"Aggregate"}}
                   ]}}}}}},
-                {"tabRenderer":{"title":"Duplicate","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions"}},
+                {"tabRenderer":{"title":"Duplicate","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions","params":"route-one"}},
                   "thumbnail":{"thumbnails":[{"url":"//yt3.googleusercontent.com/avatar-fixture"}]},
                   "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"reload-one"}}}}}},
+                {"expandableTabRenderer":{"title":"Alternate label","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions","params":"route-one"}},
+                  "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"different-reload"}}}}}},
                 {"expandableTabRenderer":{"title":"Duplicate","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions"}},
                   "thumbnail":{"thumbnails":[{"url":"https://yt3.googleusercontent.com.evil.example/avatar-fixture"}]},
-                  "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"reload-two"}}}}}}
+                  "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"reload-two"}}}}}},
+                {"tabRenderer":{"title":"Repeated route",
+                  "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"reload-two"}}}}}},
+                {"tabRenderer":{"title":"Identified channel","endpoint":{"browseEndpoint":{"browseId":"UCabcdefghijklmnopqrstuv"}},
+                  "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"reload-three"}}}}}},
+                {"tabRenderer":{"title":"Renamed channel","endpoint":{"browseEndpoint":{"browseId":"UCabcdefghijklmnopqrstuv"}},
+                  "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"reload-four"}}}}}}
                 """));
         f.add(200, """
                 {"contents":{"gridRenderer":{"items":[{"videoRenderer":{"title":"Decoy","videoId":"01234567890"}}]}},
@@ -58,7 +66,8 @@ public final class TvYouTubeAuthTest {
         var brand = new YouTubeAuth.Identity("Brand", "", "page-fixture");
         var all = f.client.subscriptionsPage(session, brand, null, null);
         assertEquals(List.of(new YouTubeAuth.SubscriptionChannel("Duplicate", "reload-one", "https://yt3.googleusercontent.com/avatar-fixture"),
-                new YouTubeAuth.SubscriptionChannel("Duplicate", "reload-two")), all.channels());
+                new YouTubeAuth.SubscriptionChannel("Duplicate", "reload-two"),
+                new YouTubeAuth.SubscriptionChannel("Identified channel", "reload-three")), all.channels());
         assertEquals(List.of(new YouTubeAuth.Video("abcdefghijk", "Aggregate", "", null)), all.videos());
         var channel = f.client.subscriptionsPage(session, brand, all.channels().get(1).reload(), null);
         assertTrue(channel.channels().isEmpty());

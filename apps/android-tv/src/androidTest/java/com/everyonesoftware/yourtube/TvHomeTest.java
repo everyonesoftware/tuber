@@ -114,8 +114,6 @@ public final class TvHomeTest {
             await(scenario, "Supplied recommendation, Channel, 2 days ago", false);
             await(scenario, "Home", true);
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
-            await(scenario, "Refresh recommendations", true);
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, "Supplied recommendation, Channel, 2 days ago", true);
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             var original = new AtomicReference<View>();
@@ -131,7 +129,14 @@ public final class TvHomeTest {
             scenario.onActivity(activity -> {
                 var card = (TextView) activity.getCurrentFocus();
                 if (fallback) assertSame(original.get(), card);
-                assertTrue(card.getText().toString().contains("1 week ago"));
+                var panel = (android.view.ViewGroup) card.getParent();
+                var thumbnail = panel.getChildAt(1);
+                var byline = (TextView) panel.getChildAt(2);
+                assertEquals("Channel · 1 week ago", byline.getText().toString());
+                assertTrue(byline.getTop() >= thumbnail.getBottom());
+                assertEquals(panel.getHeight(), card.getHeight());
+                assertEquals(panel.getWidth(), card.getWidth());
+                assertFalse(byline.isFocusable());
                 assertNotNull(card.getTooltipText());
             });
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
@@ -172,6 +177,10 @@ public final class TvHomeTest {
         var seed = new TvAccounts(root, alias, new TvAccountsTest.Fixture());
         var selected = TvAccounts.WORKER.submit(() -> seed.choose(seed.profiles(seed.approve(seed.begin())), 0)).get().active();
         AtomicInteger refresh = new AtomicInteger(), browse = new AtomicInteger();
+        var refreshEntered = new CountDownLatch(1);
+        var finishRefresh = new CountDownLatch(1);
+        var refreshEnteredAgain = new CountDownLatch(1);
+        var finishRefreshAgain = new CountDownLatch(1);
         TvAccounts.transportForTest = (uri, headers, body, limit) -> switch (uri.getPath()) {
             case "/tv" -> reply(200, "<script id=\"base-js\" src=\"/s/tv/fixture/base.js\"></script>");
             case "/s/tv/fixture/base.js" -> reply(200, "clientId:\"fixture.apps.googleusercontent.com\",key:\"syntheticSecret\"");
@@ -190,7 +199,22 @@ public final class TvHomeTest {
                     assertEquals("default", request.getString("browseId"));
                     assertEquals("fixture-brand-route", request.getJSONObject("context").getJSONObject("user").getString("onBehalfOfUser"));
                 } catch (org.json.JSONException malformed) { throw new AssertionError("Unexpected Home request shape"); }
-                yield browse.incrementAndGet() == 2 ? reply(503, "{}") : reply(200, PAGE);
+                yield switch (browse.incrementAndGet()) {
+                    case 1 -> reply(200, PAGE);
+                    case 2 -> reply(503, "{}");
+                    case 3 -> {
+                        refreshEntered.countDown();
+                        assertTrue("Held refresh must be released", finishRefresh.await(10, TimeUnit.SECONDS));
+                        yield reply(200, PAGE.replace("A recommendation", "Refreshed recommendation"));
+                    }
+                    case 4 -> {
+                        refreshEnteredAgain.countDown();
+                        assertTrue("Second held refresh must be released", finishRefreshAgain.await(10, TimeUnit.SECONDS));
+                        yield reply(200, PAGE.replace("A recommendation", "Newest recommendation")
+                                .replace("A second recommendation", "Newest second recommendation"));
+                    }
+                    default -> throw new AssertionError("Unexpected Home request");
+                };
             }
             default -> throw new AssertionError("Home must not enumerate profiles or access other endpoints");
         };
@@ -211,49 +235,132 @@ public final class TvHomeTest {
                     assertFalse("Unexpected Home control: " + removed, has(decor, removed, false));
                 }
                 var heading = new android.graphics.Rect();
-                var refreshButton = new android.graphics.Rect();
                 assertTrue("Recommended heading is in the initial viewport", bounds(decor, "Recommended", heading));
-                assertTrue("Refresh remains visible", bounds(decor, "Refresh recommendations", refreshButton));
-                assertTrue("Refresh belongs beside the shelf heading, not above it",
-                        refreshButton.left >= heading.right && refreshButton.top < heading.bottom && heading.top < refreshButton.bottom);
             });
             assertEquals(1, refresh.get());
             assertEquals(1, browse.get());
             await(scenario, "Home", true);
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
-            await(scenario, "Refresh recommendations", true);
+            String avatarLabel = "Switch accounts. Current YouTube profile: Fixture Brand";
+            await(scenario, avatarLabel, false);
+            scenario.onActivity(activity -> {
+                var decor = activity.getWindow().getDecorView();
+                View home = find(decor, "Home", false);
+                var rail = (android.view.ViewGroup) home.getParent();
+                View logo = rail.getChildAt(0);
+                assertTrue(logo instanceof ViewGroup && !logo.isFocusable());
+                assertFalse(((ViewGroup) logo).getChildAt(0).isFocusable());
+                assertFalse(find(logo, "Tuber", false).isFocusable());
+                var viewport = new android.graphics.Rect();
+                var railBounds = new android.graphics.Rect();
+                var contentRoot = (android.view.ViewGroup) activity.findViewById(android.R.id.content);
+                var shell = (android.view.ViewGroup) contentRoot.getChildAt(0);
+                var body = (android.view.ViewGroup) rail.getParent();
+                assertTrue(rail.getGlobalVisibleRect(railBounds));
+                assertTrue(body.getChildAt(body.getChildCount() - 1).getGlobalVisibleRect(viewport));
+                assertEquals(railBounds.top, viewport.top);
+                assertEquals(railBounds.bottom, viewport.bottom);
+                assertEquals(shell.getHeight() - shell.getPaddingTop() - shell.getPaddingBottom(), viewport.height());
+                var settings = new android.graphics.Rect();
+                var avatar = new android.graphics.Rect();
+                assertTrue(bounds(decor, "Settings", settings));
+                var account = (TextView) find(decor, avatarLabel, false);
+                assertTrue(account.getGlobalVisibleRect(avatar));
+                assertEquals("Fixture Owner", account.getText().toString());
+                assertTrue("Settings sits immediately above the account button",
+                        settings.bottom <= avatar.top && avatar.top - settings.bottom < avatar.height());
+                assertEquals(railBounds.bottom, avatar.bottom);
+            });
+            assertRail(scenario, true);
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            await(scenario, "Search", true);
+            assertRail(scenario, true);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            await(scenario, "Home", true);
+            assertRail(scenario, true);
+            assertVideoTile(scenario, "A recommendation", false);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+            await(scenario, "A recommendation", true);
+            assertVideoTile(scenario, "A recommendation", true);
+            assertVideoTile(scenario, "A second recommendation", false);
+            assertRail(scenario, false);
+            scenario.onActivity(activity -> {
+                var decor = activity.getWindow().getDecorView();
+                assertFalse(has(decor, "Tuber", false));
+                assertEquals("", ((TextView) find(decor, avatarLabel, false)).getText().toString());
+            });
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            await(scenario, "A recommendation", true);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
+            await(scenario, "Home", true);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER);
+            await(scenario, "Couldn’t refresh recommendations.", false);
+            await(scenario, "A recommendation", true);
+            assertEquals(2, browse.get());
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
+            await(scenario, "Home", true);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             await(scenario, "A recommendation", true);
             View[] origin = new View[1];
             scenario.onActivity(activity -> origin[0] = activity.getCurrentFocus());
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("Home card did not open the native player", player.await(5, TimeUnit.SECONDS));
-            assertEquals("Playing must not refresh recommendations", 1, browse.get());
+            assertEquals("Playing must not refresh recommendations", 2, browse.get());
             awaitPlaybackWindow();
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             await(scenario, "A recommendation", true);
             scenario.onActivity(activity -> assertSame(origin[0], activity.getCurrentFocus()));
             TvAccounts.WORKER.submit(() -> {}).get(5, TimeUnit.SECONDS);
             device.waitForIdleSync();
-            assertEquals("Returning from playback must not refresh Home", 1, browse.get());
+            assertEquals("Returning from playback must not refresh Home", 2, browse.get());
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             await(scenario, "A second recommendation", true);
+            assertVideoTile(scenario, "A recommendation", false);
+            assertVideoTile(scenario, "A second recommendation", true);
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, "A short", true);
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
-            await(scenario, "Refresh recommendations", true);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
+            await(scenario, "Home", true);
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, "Couldn’t refresh recommendations.", false);
-            await(scenario, "A recommendation", false);
+            assertTrue("Home did not request a fresh first page", refreshEntered.await(5, TimeUnit.SECONDS));
+            await(scenario, "Home", true);
+            assertSame(origin[0], visibleCard(scenario, "A recommendation"));
+            View[] loadingHome = new View[1];
+            scenario.onActivity(activity -> {
+                loadingHome[0] = activity.getCurrentFocus();
+                assertFalse("Pending Home refresh must not add loading text",
+                        has(activity.getWindow().getDecorView(), "Loading recommendations…", false));
+                assertNotNull("The Home rail item must show the loading border", loadingHome[0].getForeground());
+            });
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER);
+            finishRefresh.countDown();
+            await(scenario, "Refreshed recommendation", true);
+            scenario.onActivity(activity -> {
+                var decor = activity.getWindow().getDecorView();
+                assertNull("The Home border must clear when the new cards arrive", loadingHome[0].getForeground());
+                assertFalse("The standalone refresh button must be gone", has(decor, "Refresh recommendations", false));
+                assertFalse("The successful refresh must replace the old cards", has(decor, "A recommendation", false));
+            });
             assertEquals(1, refresh.get());
-            assertEquals(2, browse.get());
+            assertEquals(3, browse.get());
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
+            await(scenario, "Home", true);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER);
+            assertTrue("Second refresh did not dispatch", refreshEnteredAgain.await(5, TimeUnit.SECONDS));
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+            await(scenario, "Refreshed recommendation", true);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+            await(scenario, "A second recommendation", true);
+            finishRefreshAgain.countDown();
+            await(scenario, "Newest second recommendation", true);
+            assertEquals(4, browse.get());
             scenario.moveToState(Lifecycle.State.CREATED);
             TvAccounts.WORKER.submit(() -> seed.signOut(selected.id())).get();
             scenario.moveToState(Lifecycle.State.RESUMED);
             await(scenario, "Home", true);
-            scenario.onActivity(activity -> assertFalse(has(activity.getWindow().getDecorView(), "A recommendation", false)));
+            scenario.onActivity(activity -> assertFalse(has(activity.getWindow().getDecorView(), "Newest recommendation", false)));
         } finally {
+            finishRefresh.countDown();
+            finishRefreshAgain.countDown();
             TvPlaybackActivity.resolverForTest = null;
             TvAccounts.transportForTest = null;
             VideoThumbnails.httpForTest = null;
@@ -306,10 +413,9 @@ public final class TvHomeTest {
                 .request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("fixture")
                 .body(ResponseBody.create(new byte[0], null)).build()).build();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
-            await(scenario, "Refresh recommendations", false);
+            await(scenario, "Home", true);
             assertTrue(entered.await(8, java.util.concurrent.TimeUnit.SECONDS));
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            for (int i = 0; i < 5; i++) device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, "Switch accounts. Current YouTube profile: Fixture Brand", true);
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
             awaitDialog("Fixture Owner\nYouTube profile: Fixture Brand · Active");
@@ -393,10 +499,9 @@ public final class TvHomeTest {
             openWithRemote(scenario, "Home");
             await(scenario, "A recommendation", false);
             scenario.onActivity(activity -> assertFalse(has(activity.getWindow().getDecorView(), "Retired Home recommendation", false)));
-            openWithRemote(scenario, "Home");
-            await(scenario, "A recommendation", false);
+            await(scenario, "A recommendation", true);
             settleAccounts();
-            assertEquals("Reselecting the active rail entry is not another visit", 2, browse.get());
+            assertEquals("Entering Home with the rail must not add a duplicate automatic read", 2, browse.get());
         } finally {
             release.countDown();
             TvAccounts.WORKER.submit(() -> {
@@ -480,13 +585,75 @@ public final class TvHomeTest {
     }
 
     private static boolean has(View root, String label, boolean focus) {
-        if (!root.isShown()) return false;
+        return find(root, label, focus) != null;
+    }
+
+    private static void assertVideoTile(ActivityScenario<LivingRoomActivity> scenario, String title, boolean focused) {
+        scenario.onActivity(activity -> {
+            View card = find(activity.getWindow().getDecorView(), title, false);
+            assertNotNull(card);
+            assertEquals(focused, card.isFocused());
+            var pixels = android.graphics.Bitmap.createBitmap(card.getWidth(), card.getHeight(),
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            try {
+                card.getBackground().draw(new android.graphics.Canvas(pixels));
+                int center = pixels.getPixel(card.getWidth() / 2, card.getHeight() / 2);
+                int edge = pixels.getPixel(card.getWidth() / 2, 0);
+                assertEquals("Only the focused video has a tile fill", focused, android.graphics.Color.alpha(center) != 0);
+                assertEquals("Only the focused video has a frame", focused, android.graphics.Color.alpha(edge) != 0);
+                if (focused) assertTrue("Focus outline must stand apart from the fill", center != edge);
+            } finally {
+                pixels.recycle();
+            }
+        });
+    }
+
+    private static void assertRail(ActivityScenario<LivingRoomActivity> scenario, boolean expanded) {
+        scenario.onActivity(activity -> {
+            var decor = activity.getWindow().getDecorView();
+            for (String label : new String[]{"Home", "Subscriptions", "History"}) {
+                var button = (TextView) find(decor, label, false);
+                assertNotNull("Rail actions keep their accessible labels", button);
+                var icon = button.getCompoundDrawablesRelative()[0];
+                assertNotNull("Every rail action has an icon", icon);
+                assertEquals(expanded ? label : "", button.getText().toString());
+                int iconButtonWidth = icon.getBounds().width() + button.getPaddingStart() + button.getPaddingEnd();
+                if (expanded) assertTrue(button.getWidth() > iconButtonWidth);
+                else assertTrue(Math.abs(iconButtonWidth - button.getWidth()) <= 1);
+                assertEquals("Focus must not change the active destination", label.equals("Home"), button.isSelected());
+                var frame = android.graphics.Bitmap.createBitmap(button.getWidth(), button.getHeight(),
+                        android.graphics.Bitmap.Config.ARGB_8888);
+                try {
+                    button.getBackground().draw(new android.graphics.Canvas(frame));
+                    int center = frame.getPixel(frame.getWidth() / 2, frame.getHeight() / 2);
+                    int edge = frame.getPixel(frame.getWidth() / 2, 0);
+                    assertEquals(label + ": only the active page has a tile", button.isSelected(),
+                            android.graphics.Color.alpha(center) != 0);
+                    assertEquals(label + ": only the active or focused page has a frame",
+                            button.isSelected() || button.isFocused(), android.graphics.Color.alpha(edge) != 0);
+                    if (button.isFocused()) assertTrue("Focus outline must stand apart from the fill", edge != center);
+                } finally {
+                    frame.recycle();
+                }
+            }
+        });
+    }
+
+    private static View visibleCard(ActivityScenario<LivingRoomActivity> scenario, String label) {
+        var found = new AtomicReference<View>();
+        scenario.onActivity(activity -> found.set(find(activity.getWindow().getDecorView(), label, false)));
+        return found.get();
+    }
+
+    private static View find(View root, String label, boolean focus) {
+        if (!root.isShown()) return null;
         if ((!focus || root.isFocused()) && (label.equals(root.getContentDescription())
-                || root instanceof TextView text && label.contentEquals(text.getText()))) return true;
+                || root instanceof TextView text && label.contentEquals(text.getText()))) return root;
         if (root instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
-            if (has(group.getChildAt(i), label, focus)) return true;
+            var child = find(group.getChildAt(i), label, focus);
+            if (child != null) return child;
         }
-        return false;
+        return null;
     }
 
     private static boolean bounds(View root, String label, android.graphics.Rect area) {

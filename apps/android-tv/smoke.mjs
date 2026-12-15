@@ -39,7 +39,7 @@ function cleanHome(nodes) {
     assert.ok(!nodes.some(node => node.includes(`text="${label}"`) ||
       node.includes(`content-desc="${label}"`)), `Unexpected signed-out Home control: ${label}`);
   }
-  assert.equal(nodes.filter(node => node.includes('text="Home"')).length, 1, 'Only the Home rail button should be named Home');
+  assert.equal(nodes.filter(node => node.includes('content-desc="Home"')).length, 1, 'Only the Home rail button should be named Home');
 }
 async function waitForKeyboard(visible) {
   const deadline = Date.now() + 8000;
@@ -53,28 +53,42 @@ const key = name => run('shell','input','keyevent',`KEYCODE_${name}`);
 try {
   const home = await screen('Home','Subscriptions','History');
   cleanHome(home);
+  const wordmark = home.find(node => node.includes('text="Tuber"'));
+  assert.ok(wordmark?.includes('focusable="false"'), 'Expanded rail must show a non-focusable Tuber label');
   const searchButtons = home.filter(node => node.includes('content-desc="Search"'));
-  assert.equal(searchButtons.length, 1, 'Search must not also appear in the rail');
-  assert.ok(searchButtons[0].includes('text=""'), 'Search must be an icon-only button');
+  assert.equal(searchButtons.length, 1, 'Search must have one sidebar entry');
   const gear = home.find(node => node.includes('content-desc="Settings"'));
-  const origin = node => node.match(/bounds="\[(\d+),(\d+)\]/).slice(1).map(Number);
-  const [searchX, searchY] = origin(searchButtons[0]);
-  const [settingsX, settingsY] = origin(gear);
-  assert.ok(searchX < settingsX && searchY === settingsY, 'Search must be beside and left of Settings');
-  key('DPAD_UP'); await screen('Settings');
-  key('DPAD_LEFT'); await screen('Search');
-  key('DPAD_CENTER'); await screen('Search videos','Search YouTube');
+  const bounds = node => node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/).slice(1).map(Number);
+  const homeButton = home.find(node => node.includes('content-desc="Home"'));
+  const history = home.find(node => node.includes('content-desc="History"'));
+  const [homeX, , , homeBottom] = bounds(homeButton);
+  const [searchX, searchY] = bounds(searchButtons[0]);
+  const [settingsX, settingsY] = bounds(gear);
+  const [, , , historyBottom] = bounds(history);
+  assert.ok(searchX === homeX && searchY >= homeBottom, 'Search must be below Home in the sidebar');
+  assert.ok(settingsX === homeX && settingsY > historyBottom, 'Settings must be at the bottom of the sidebar');
+  key('DPAD_UP'); await screen('Home');
+  key('DPAD_DOWN'); await screen('Search');
+  key('DPAD_CENTER');
+  const searchScreen = await screen('Search videos','Search YouTube');
+  assert.ok(!searchScreen.some(node => node.includes('text="Tuber"')), 'Collapsed rail must hide the Tuber label');
   key('BACK'); cleanHome(await screen('Search'));
-  key('DPAD_DOWN'); await screen('Home');
   key('DPAD_DOWN'); await screen('Subscriptions');
-  key('DPAD_CENTER'); await screen('Back to Home','Latest uploads');
+  key('DPAD_CENTER');
+  const subscriptions = await screen('Back to Home');
+  for (const label of ['Browse', 'Subscriptions', 'All Subscriptions', 'Latest uploads', 'Refresh Subscriptions', 'Subscribed Channels']) {
+    assert.ok(!subscriptions.some(node => node.includes(`text="${label}"`)), `Unexpected Subscriptions label: ${label}`);
+  }
   key('BACK'); cleanHome(await screen('Subscriptions'));
   key('DPAD_DOWN'); key('DPAD_CENTER'); await screen('Back to Home','Recently watched');
-  key('DPAD_UP'); await screen('Settings');
-  key('DPAD_LEFT'); await screen('Search');
+  key('DPAD_LEFT'); await screen('History');
+  key('DPAD_UP'); await screen('Subscriptions');
+  key('DPAD_UP'); await screen('Search');
   key('DPAD_CENTER'); await screen('Search videos','Search YouTube');
+  key('DPAD_UP'); await screen('Search videos');
+  key('DPAD_LEFT'); await screen('Search');
+  key('DPAD_RIGHT'); await screen('Search videos');
   key('BACK'); await screen('Search','Recently watched');
-  key('DPAD_DOWN'); await screen('Back to Home');
   key('BACK'); await screen('History');
   key('DPAD_DOWN'); await screen('Settings');
   key('DPAD_CENTER'); await screen('Back to Home');
@@ -94,7 +108,9 @@ try {
   key('DPAD_DOWN'); await screen('Connect YouTube');
   key('DPAD_DOWN'); await screen('Back to Home');
   key('BACK'); cleanHome(await screen('Settings'));
-  key('DPAD_LEFT'); await screen('Search');
+  for (const label of ['History', 'Subscriptions', 'Search']) {
+    key('DPAD_UP'); await screen(label);
+  }
   key('DPAD_CENTER'); await screen('Search videos','Search YouTube');
   key('DPAD_CENTER'); await waitForKeyboard(true);
   run('shell','input','text','fixture');
@@ -104,7 +120,7 @@ try {
   key('DPAD_DOWN'); await screen('Submit search');
   key('DPAD_DOWN'); await screen('Back to Home');
   key('DPAD_CENTER'); cleanHome(await screen('Search'));
-  key('DPAD_DOWN'); await screen('Home');
+  key('DPAD_UP'); await screen('Home');
   key('DPAD_RIGHT'); await screen('Home');
   console.log('Passed: Android TV launcher, simplified Home, destinations, signed-out account panel, D-pad and Back focus restoration.');
 } finally {

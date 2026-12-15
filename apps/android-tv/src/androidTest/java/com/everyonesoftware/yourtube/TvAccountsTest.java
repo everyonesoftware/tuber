@@ -298,21 +298,26 @@ public final class TvAccountsTest {
             String avatar = "Switch accounts. Current YouTube profile: Fixture Brand";
             awaitNode(avatar, false);
             awaitNode("Home", true);
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
-            awaitNode(avatar, true);
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
-            awaitNode("Search", true);
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
-            awaitNode("Settings", true);
+            moveToAccount(test, avatar);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
-            awaitNode("Refresh recommendations", true);
+            awaitNode(avatar, true);
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            awaitNode("Settings", true);
         } finally {
             TvAccounts.transportForTest = null;
             accounts.signOut(account.id());
         }
     }
 
-    @Test public void headerAvatarSwitchesWithTheRemoteAndReceivesFocusBack() throws Exception {
+    private static void moveToAccount(android.app.Instrumentation test, String avatar) throws Exception {
+        awaitNode("Home", true);
+        for (String label : new String[]{"Search", "Subscriptions", "History", "Settings", avatar}) {
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            awaitNode(label, true);
+        }
+    }
+
+    @Test public void sidebarAvatarSwitchesWithTheRemoteAndReceivesFocusBack() throws Exception {
         var test = InstrumentationRegistry.getInstrumentation();
         var context = test.getTargetContext();
         Fixture fixture = new Fixture();
@@ -327,8 +332,7 @@ public final class TvAccountsTest {
             accounts.switchTo(first.id());
             try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
                 awaitNode("Switch accounts. Current YouTube profile: Fixture Brand", false);
-                test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
-                awaitNode("Switch accounts. Current YouTube profile: Fixture Brand", true);
+                moveToAccount(test, "Switch accounts. Current YouTube profile: Fixture Brand");
                 test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
                 awaitNode("Fixture Owner\nYouTube profile: Fixture Brand · Active", true);
                 test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
@@ -356,7 +360,7 @@ public final class TvAccountsTest {
         stubHomeBootstrap();
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             awaitNode("Switch accounts. Current YouTube profile: Fixture Brand", false);
-            test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            moveToAccount(test, "Switch accounts. Current YouTube profile: Fixture Brand");
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
             awaitNode("Fixture Owner\nYouTube profile: Fixture Brand · Active", true);
             for (int i = 0; i < 3; i++) test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);

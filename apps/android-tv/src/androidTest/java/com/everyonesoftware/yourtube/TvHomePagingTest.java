@@ -79,8 +79,7 @@ public final class TvHomePagingTest {
             assertEquals("No page before reaching the end", 1, requests.get());
             await(scenario, "Home", true);
             key(KeyEvent.KEYCODE_DPAD_RIGHT);
-            await(scenario, "Refresh recommendations", true);
-            downTo(scenario, "Original recommendation");
+            await(scenario, "Original recommendation", true);
             downTo(scenario, "Load more recommendations");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "Retry loading recommendations", true);
@@ -89,11 +88,20 @@ public final class TvHomePagingTest {
             assertEquals("Failed append must not retry on its own", 2, requests.get());
 
             upTo(scenario, "Original recommendation");
-            upTo(scenario, "Refresh recommendations");
+            key(KeyEvent.KEYCODE_DPAD_LEFT);
+            await(scenario, "Home", true);
+            downToSettings(scenario);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await(scenario, "Back to Home", true);
+            key(KeyEvent.KEYCODE_DPAD_LEFT);
+            await(scenario, "Settings", true);
+            upTo(scenario, "History");
+            upTo(scenario, "Subscriptions");
+            upTo(scenario, "Search");
+            upTo(scenario, "Home");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "Couldn’t refresh recommendations.", false);
-            assertSame(original, await(scenario, "Original recommendation", false));
-            downTo(scenario, "Original recommendation");
+            assertSame(original, await(scenario, "Original recommendation", true));
             downTo(scenario, "Retry loading recommendations");
             assertEquals(3, requests.get());
             key(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -110,9 +118,10 @@ public final class TvHomePagingTest {
             assertEquals("A returned, already used cursor must terminate paging", 5, requests.get());
 
             upTo(scenario, "Original recommendation");
-            upTo(scenario, "Refresh recommendations");
+            key(KeyEvent.KEYCODE_DPAD_LEFT);
+            await(scenario, "Home", true);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, "Refreshed recommendation", false);
+            await(scenario, "Refreshed recommendation", true);
             absent(scenario, "Original recommendation");
             absent(scenario, "Appended recommendation");
             assertEquals(6, requests.get());
@@ -189,8 +198,7 @@ public final class TvHomePagingTest {
             await(scenario, "Original recommendation", false);
             await(scenario, "Home", true);
             key(KeyEvent.KEYCODE_DPAD_RIGHT);
-            await(scenario, "Refresh recommendations", true);
-            downTo(scenario, "Original recommendation");
+            await(scenario, "Original recommendation", true);
             downTo(scenario, "Load more recommendations");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("Continuation did not dispatch", entered.await(5, TimeUnit.SECONDS));
@@ -199,9 +207,9 @@ public final class TvHomePagingTest {
             assertEquals("A pending page cannot dispatch twice", 2, requests.get());
             key(KeyEvent.KEYCODE_DPAD_LEFT);
             await(scenario, "Home", true);
-            key(KeyEvent.KEYCODE_DPAD_UP);
-            await(scenario, "Switch accounts. Current YouTube profile: Fixture Brand", true);
+            downToSettings(scenario);
             if (switchAccount) {
+                downTo(scenario, "Switch accounts. Current YouTube profile: Fixture Brand");
                 key(KeyEvent.KEYCODE_DPAD_CENTER);
                 awaitDialogFocus("Fixture Owner\nYouTube profile: Fixture Brand · Active");
                 key(KeyEvent.KEYCODE_DPAD_DOWN);
@@ -209,10 +217,6 @@ public final class TvHomePagingTest {
                 key(KeyEvent.KEYCODE_DPAD_CENTER);
                 await(scenario, "Switch accounts. Current YouTube profile: Fixture Second", true);
             } else {
-                key(KeyEvent.KEYCODE_DPAD_RIGHT);
-                await(scenario, "Search", true);
-                key(KeyEvent.KEYCODE_DPAD_RIGHT);
-                await(scenario, "Settings", true);
                 key(KeyEvent.KEYCODE_DPAD_CENTER);
                 await(scenario, "Manage YouTube accounts", false);
             }
@@ -251,6 +255,10 @@ public final class TvHomePagingTest {
     private static TvYouTubeAuth.Reply reply(int status, String body) { return new TvYouTubeAuth.Reply(status, body); }
 
     private static void key(int code) { InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code); }
+
+    private static void downToSettings(ActivityScenario<LivingRoomActivity> scenario) {
+        for (String label : new String[]{"Search", "Subscriptions", "History", "Settings"}) downTo(scenario, label);
+    }
 
     private static void downTo(ActivityScenario<LivingRoomActivity> scenario, String label) {
         key(KeyEvent.KEYCODE_DPAD_DOWN);

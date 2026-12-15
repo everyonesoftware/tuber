@@ -688,6 +688,7 @@ public final class SignInFlowTest {
                     assertNull(requested.get().header("X-Goog-PageId"));
                     assertEquals(0, provider.historyReads.get());
                     scenario.onActivity(activity -> assertFalse(shelf.get().isShown()));
+                    assertVideoCardWithoutMenu(scenario, "homeSearchVideo:abcdefghijk", "Apollo mission");
                     tap(scenario, "homeSearchVideo:abcdefghijk");
                     awaitOnlinePlayback(scenario);
                     tap(scenario, "closePlayer");
@@ -830,26 +831,37 @@ public final class SignInFlowTest {
         enterBrowseQuery(scenario, "homeSearch", query);
     }
 
-    @Test public void signedInHomeCardHasIndependentSubscriptionOverflow() throws Exception {
+    @Test public void signedInHomeAndShortsCardsOpenPlaybackWithoutAMenu() throws Exception {
         withFixture(new Fake(false), store -> {
             store.save(new YouTubeLoginStore.Saved("refresh-fixture", true, "brand-page"));
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-                waitFor(scenario, a -> a.findViewById(android.R.id.content).findViewWithTag("homeVideo:ZYXWVUTSRQP") != null,
-                        "Home fixture card loaded");
-                scenario.onActivity(a -> {
-                    View root = a.findViewById(android.R.id.content);
-                    View more = root.findViewWithTag("subscriptionMore:ZYXWVUTSRQP");
-                    assertNotNull("Home video must have an independent channel subscription overflow", more);
-                    assertTrue(more.isShown() && more.performClick());
-                    assertFalse(a.findViewById(R.id.player).isShown());
-                });
+                assertVideoCardWithoutMenu(scenario, "homeVideo:ZYXWVUTSRQP", "A recommendation");
+                assertVideoCardWithoutMenu(scenario, "homeVideo:QWERTYUIOPA", "A short");
+                tap(scenario, "homeVideo:ZYXWVUTSRQP");
+                awaitOnlinePlayback(scenario);
+                tap(scenario, "closePlayer");
+                tap(scenario, "homeVideo:QWERTYUIOPA");
+                awaitOnlinePlayback(scenario);
             }
         });
     }
 
+    private static void assertVideoCardWithoutMenu(ActivityScenario<MainActivity> scenario, String tag, String title) {
+        waitFor(scenario, a -> {
+            View card = a.findViewById(R.id.root).findViewWithTag(tag);
+            return card != null && visible(card, title);
+        }, "video card: " + title);
+        scenario.onActivity(a -> {
+            View card = a.findViewById(R.id.root).findViewWithTag(tag);
+            assertTrue("Card remains actionable: " + title, card.isClickable());
+            assertNull("Card must have no subscription overflow: " + title,
+                    card.findViewWithTag("subscriptionMore:" + tag.substring(tag.indexOf(':') + 1)));
+        });
+    }
+
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
-    @Test public void channelActionsReadOnOpenAndRefreshSubscriptionsAfterConfirmedRemoval() throws Exception {
-        String home = "ZYXWVUTSRQP", history = "01234567890", upload = "CHANNEL0001";
+    @Test public void playerSubscriptionActionsRefreshSubscriptionsAfterConfirmedRemoval() throws Exception {
+        String home = "ZYXWVUTSRQP", upload = "CHANNEL0001";
         var member = new java.util.concurrent.atomic.AtomicBoolean();
         var reads = new AtomicInteger();
         var writes = new AtomicInteger();
@@ -880,7 +892,7 @@ public final class SignInFlowTest {
                     switch (request.url().encodedPath()) {
                         case "/youtubei/v1/next" -> {
                             String video = json.getString("videoId");
-                            assertTrue(List.of(home, history, upload).contains(video));
+                            assertTrue(List.of(home, upload).contains(video));
                             reads.incrementAndGet();
                             body = VideoAccountClientTest.subscriptionNext(video, member.get());
                         }
@@ -899,15 +911,14 @@ public final class SignInFlowTest {
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 await(scenario, "A recommendation");
                 assertEquals(0, reads.get());
-                openChannelMenu(scenario, home, "Subscribe");
-                assertEquals(1, reads.get());
-                assertEquals(0, writes.get());
-                scenario.onActivity(a -> assertTrue(dialogTag("cardSubscriptionAction").performClick()));
-                waitFor(scenario, a -> reads.get() == 3 && member.get(), "explicit Home subscribe readback");
-                scenario.onActivity(a -> assertFalse(a.findViewById(R.id.player).isShown()));
-
                 tap(scenario, "homeVideo:" + home);
                 awaitOnlinePlayback(scenario);
+                awaitPlayerSubscription(scenario, "Subscribe to Verified Studio");
+                assertEquals(1, reads.get());
+                assertEquals(0, writes.get());
+                tap(scenario, "portraitSubscribe");
+                waitFor(scenario, a -> reads.get() == 3 && member.get(), "explicit Home subscribe readback");
+                awaitPlayerSubscription(scenario, "Unsubscribe from Verified Studio");
                 var instrumentation = InstrumentationRegistry.getInstrumentation();
                 instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_TAB);
                 scenario.onActivity(a -> {
@@ -928,23 +939,20 @@ public final class SignInFlowTest {
                 assertEquals(1, writes.get());
                 tap(scenario, "closePlayer");
 
-                tap(scenario, "tab:History");
-                openChannelMenu(scenario, history, "Unsubscribe");
-                scenario.onActivity(a -> assertTrue(dialogTag("cardSubscriptionAction").performClick()));
-                waitFor(scenario, a -> dialogTag("cancelChannelUnsubscribe") != null, "History unsubscribe confirmation");
-                scenario.onActivity(a -> assertTrue(dialogTag("cancelChannelUnsubscribe").performClick()));
-                waitFor(scenario, a -> dialogTag("cancelChannelUnsubscribe") == null, "canceled History confirmation");
-                assertEquals(1, writes.get());
                 int historyReads = provider.historyReads.get();
 
                 tap(scenario, "tab:Subscriptions");
                 await(scenario, "Aggregate upload");
                 tap(scenario, "subscriptionChannel:0");
                 await(scenario, "Selected upload");
-                openChannelMenu(scenario, upload, "Unsubscribe");
-                scenario.onActivity(a -> assertTrue(dialogTag("cardSubscriptionAction").performClick()));
+                tap(scenario, "subscriptionVideo:" + upload);
+                awaitOnlinePlayback(scenario);
+                awaitPlayerSubscription(scenario, "Unsubscribe from Verified Studio");
+                tap(scenario, "portraitSubscribe");
                 waitFor(scenario, a -> dialogTag("confirmChannelUnsubscribe") != null, "Subscriptions unsubscribe confirmation");
                 scenario.onActivity(a -> assertTrue(dialogTag("confirmChannelUnsubscribe").performClick()));
+                awaitPlayerSubscription(scenario, "Subscribe to Verified Studio");
+                tap(scenario, "closePlayer");
                 await(scenario, "Aggregate upload");
                 scenario.onActivity(a -> {
                     var root = a.findViewById(R.id.root);
@@ -1230,21 +1238,21 @@ public final class SignInFlowTest {
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
-    @Test public void admittedChannelWriteReconcilesAfterItsCardDetaches() throws Exception {
-        heldChannelRemovalAfterFilterChange(false, false);
+    @Test public void admittedChannelWriteReconcilesAfterPlayerCloses() throws Exception {
+        heldChannelRemovalAfterPlayerClose(false, false);
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
-    @Test public void possiblyCommittedChannelWriteRefreshesAfterDetachWithoutReplay() throws Exception {
-        heldChannelRemovalAfterFilterChange(true, false);
+    @Test public void possiblyCommittedChannelWriteRefreshesAfterPlayerClosesWithoutReplay() throws Exception {
+        heldChannelRemovalAfterPlayerClose(true, false);
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
-    @Test public void queuedChannelWriteIsRejectedWhenItsCardDetachesBeforeAdmission() throws Exception {
-        heldChannelRemovalAfterFilterChange(false, true);
+    @Test public void queuedChannelWriteIsRejectedWhenPlayerClosesBeforeAdmission() throws Exception {
+        heldChannelRemovalAfterPlayerClose(false, true);
     }
 
-    private static void heldChannelRemovalAfterFilterChange(boolean ambiguous, boolean holdBeforeAdmission) throws Exception {
+    private static void heldChannelRemovalAfterPlayerClose(boolean ambiguous, boolean holdBeforeAdmission) throws Exception {
         String upload = "CHANNEL0001";
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
@@ -1301,11 +1309,14 @@ public final class SignInFlowTest {
                 await(scenario, "Old aggregate");
                 tap(scenario, "subscriptionChannel:0");
                 await(scenario, "Selected upload");
-                openChannelMenu(scenario, upload, "Unsubscribe");
-                scenario.onActivity(a -> assertTrue(dialogTag("cardSubscriptionAction").performClick()));
+                tap(scenario, "subscriptionVideo:" + upload);
+                awaitOnlinePlayback(scenario);
+                awaitPlayerSubscription(scenario, "Unsubscribe from Verified Studio");
+                tap(scenario, "portraitSubscribe");
                 waitFor(scenario, a -> dialogTag("confirmChannelUnsubscribe") != null, "unsubscribe confirmation");
                 scenario.onActivity(a -> assertTrue(dialogTag("confirmChannelUnsubscribe").performClick()));
                 assertTrue("Write reached its held transport stage", entered.await(5, TimeUnit.SECONDS));
+                tap(scenario, "closePlayer");
                 tap(scenario, "subscriptionChannel:all");
                 await(scenario, "Old aggregate");
                 scenario.onActivity(a -> assertNull(a.findViewById(R.id.root).findViewWithTag("subscriptionVideo:" + upload)));
@@ -1332,31 +1343,11 @@ public final class SignInFlowTest {
         } catch (InterruptedException e) { throw new java.io.IOException("fixture interrupted"); }
     }
 
-    private static void openChannelMenu(ActivityScenario<MainActivity> scenario, String id, String action) {
-        var target = new android.graphics.Rect();
+    private static void awaitPlayerSubscription(ActivityScenario<MainActivity> scenario, String action) {
         waitFor(scenario, a -> {
-            View overflow = a.findViewById(R.id.root).findViewWithTag("subscriptionMore:" + id);
-            if (overflow == null || !overflow.isShown() || overflow.getWidth() == 0) return false;
-            overflow.requestRectangleOnScreen(new android.graphics.Rect(0, 0, overflow.getWidth(), overflow.getHeight()), true);
-            if (!overflow.getGlobalVisibleRect(target) || target.width() < PhoneTheme.dp(overflow, 48)
-                    || target.height() < PhoneTheme.dp(overflow, 48)) return false;
-            int[] position = new int[2];
-            overflow.getLocationOnScreen(position);
-            target.offsetTo(position[0], position[1]);
-            return true;
-        }, "visible 48dp overflow target");
-        var instrumentation = InstrumentationRegistry.getInstrumentation();
-        long down = SystemClock.uptimeMillis();
-        for (int kind : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
-            var event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), kind, target.centerX(), target.centerY(), 0);
-            event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-            try { instrumentation.sendPointerSync(event); } finally { event.recycle(); }
-        }
-        waitFor(scenario, a -> buttonText(dialogTag("cardSubscriptionAction"), action), "channel menu: " + action);
-    }
-
-    private static boolean buttonText(View view, String text) {
-        return view instanceof TextView label && view.isShown() && text.contentEquals(label.getText());
+            View subscribe = a.findViewById(R.id.root).findViewWithTag("portraitSubscribe");
+            return subscribe != null && subscribe.isShown() && action.equals(subscribe.getContentDescription());
+        }, "player subscription action: " + action);
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
@@ -3041,6 +3032,7 @@ public final class SignInFlowTest {
                 await(scenario, "Recommended");
                 tap(scenario, "tab:History");
                 await(scenario, "Brand history");
+                assertVideoCardWithoutMenu(scenario, "historyVideo:01234567890", "Brand history");
                 tap(scenario, "historyVideo:01234567890");
                 awaitOnlinePlayback(scenario);
                 scenario.onActivity(activity -> assertFalse(activity.findViewById(R.id.settings_button).isShown()));
@@ -3090,6 +3082,7 @@ public final class SignInFlowTest {
                 assertEquals(0, reads.get());
                 tap(scenario, "tab:Subscriptions");
                 await(scenario, "Latest upload");
+                assertVideoCardWithoutMenu(scenario, "subscriptionVideo:" + aggregate, "Latest upload");
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(R.id.root);
                     assertTrue(root.findViewWithTag("subscriptionChannel:all").isSelected());
@@ -3099,6 +3092,7 @@ public final class SignInFlowTest {
                 tap(scenario, "subscriptionChannel:1");
                 waitFor(scenario, activity -> activity.findViewById(R.id.root).findViewWithTag("subscriptionVideo:" + second) != null,
                         "video from the second identically named channel");
+                assertVideoCardWithoutMenu(scenario, "subscriptionVideo:" + second, "Studio upload");
                 scenario.onActivity(activity -> {
                     View root = activity.findViewById(R.id.root);
                     assertNull(root.findViewWithTag("subscriptionVideo:" + first));

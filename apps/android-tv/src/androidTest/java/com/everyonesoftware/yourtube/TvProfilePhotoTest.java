@@ -125,7 +125,7 @@ public final class TvProfilePhotoTest {
                     View avatar = described(activity.getWindow().getDecorView(), "Current YouTube profile: Fixture Brand");
                     if (avatar == null) return;
                     headerSeen.set(true);
-                    var photo = (ImageView) ((ViewGroup) avatar.getParent()).getChildAt(1);
+                    var photo = (ImageView) ((ViewGroup) avatar.getParent()).getChildAt(2);
                     rendered.set(photo.getDrawable() instanceof android.graphics.drawable.BitmapDrawable bitmap
                             && bitmap.getBitmap().getPixel(0, 0) == Color.GREEN);
                 });
@@ -181,6 +181,65 @@ public final class TvProfilePhotoTest {
             TvAccounts.WORKER.submit(() -> {}).get(10, TimeUnit.SECONDS);
             assertEquals("Switching to another uncached account must not contact the OAuth provider", 0, requests.get());
         } finally { clean(accounts); }
+    }
+
+    @Test public void homeLoadsMissingOwnerPictureUsingOnlyItsExistingSession() throws Exception {
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var root = new File(context.getNoBackupFilesDir(), "tv-accounts");
+        String alias = context.getPackageName() + ".youtube-sign-in.v1";
+        String slot = java.util.UUID.randomUUID().toString();
+        var renewals = new AtomicInteger();
+        var lookups = new AtomicInteger();
+        TvAccounts.transportForTest = (TvAccounts.OwnerPhotoFixtureTransport) (uri, headers, body, limit) ->
+                new TvYouTubeAuth.Reply(200, switch (uri.getPath()) {
+                    case "/tv" -> "<script id=\"base-js\" src=\"/s/tv/fixture/base.js\"></script>";
+                    case "/s/tv/fixture/base.js" -> "clientId:\"fixture.apps.googleusercontent.com\",key:\"syntheticSecret\"";
+                    case "/o/oauth2/token" -> {
+                        renewals.incrementAndGet();
+                        yield "{\"access_token\":\"fixture-access\",\"refresh_token\":\"fixture-rotated\",\"expires_in\":3600}";
+                    }
+                    case "/youtubei/v1/browse" -> """
+                            {"contents":{"tvBrowseRenderer":{"content":{"tvSurfaceContentRenderer":{"content":{
+                              "sectionListRenderer":{"contents":[]}}}}}}}
+                            """;
+                    case "/youtubei/v1/account/accounts_list" -> {
+                        assertEquals(1, renewals.get());
+                        assertEquals("Bearer fixture-access", headers.get("Authorization"));
+                        lookups.incrementAndGet();
+                        yield """
+                                {"contents":[{"accountItemSectionRenderer":{"contents":[{"accountItem":{
+                                  "accountName":"Cold owner","accountPhoto":{"thumbnails":[{"url":"%s"}]}
+                                }}]}}]}
+                                """.formatted(OWNER);
+                    }
+                    default -> throw new AssertionError("Unexpected provider request");
+                });
+        var accounts = new TvAccounts(context);
+        var photos = useGreenArtwork();
+        try {
+            TvAccounts.WORKER.submit(() -> {
+                assertNull(accounts.load().active());
+                var row = new org.json.JSONObject().put("slot", slot).put("account", "Cold owner")
+                        .put("profile", "Cold owner").put("grant", "fixture-cold-grant")
+                        .put("route", org.json.JSONObject.NULL).put("refreshing", false);
+                new TvAccountStore(root, alias).save(new org.json.JSONArray().put(row).toString()
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                return null;
+            }).get(10, TimeUnit.SECONDS);
+            try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+                awaitHeader(scenario, "Cold owner", true);
+                assertEquals(1, renewals.get());
+                assertEquals(1, lookups.get());
+                assertEquals(List.of(OWNER), photos);
+                assertEquals(OWNER, TvAccounts.WORKER.submit(() -> accounts.load().activePhoto()).get(10, TimeUnit.SECONDS));
+                var store = new TvAccountStore(new File(root, "artwork"), alias + ".artwork", slot + ".enc");
+                var cached = new org.json.JSONObject(new String(store.load(), java.nio.charset.StandardCharsets.UTF_8));
+                assertEquals(OWNER, cached.getString("source"));
+            }
+        } finally {
+            TvAccounts.transportForTest = null;
+            clean(accounts);
+        }
     }
 
     @Test public void signOutRebindsTheRemainingAccountsArtwork() throws Exception {
@@ -319,7 +378,7 @@ public final class TvProfilePhotoTest {
             scenario.onActivity(activity -> {
                 View avatar = described(activity.getWindow().getDecorView(), "Current YouTube profile: " + name);
                 if (avatar == null) return;
-                var image = (ImageView) ((ViewGroup) avatar.getParent()).getChildAt(1);
+                var image = (ImageView) ((ViewGroup) avatar.getParent()).getChildAt(2);
                 ready.set((image.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) == bitmap);
             });
             if (ready.get()) return;

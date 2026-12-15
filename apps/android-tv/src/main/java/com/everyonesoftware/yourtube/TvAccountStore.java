@@ -37,9 +37,18 @@ final class TvAccountStore {
     private final Path temporary;
 
     TvAccountStore(File root, String aliasPrefix) {
+        this(root, aliasPrefix, "accounts.enc");
+    }
+
+    TvAccountStore(File root, String aliasPrefix, String name) {
         alias = aliasPrefix + KEY_SUFFIX;
-        file = root.toPath().resolve("accounts.enc");
-        temporary = file.resolveSibling("accounts.enc.new");
+        file = root.toPath().resolve(name);
+        temporary = file.resolveSibling(name + ".new");
+    }
+
+    void erase() throws IOException {
+        Files.deleteIfExists(temporary);
+        Files.deleteIfExists(file);
     }
 
     byte[] load() throws IOException, GeneralSecurityException {
