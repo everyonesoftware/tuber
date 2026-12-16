@@ -14,7 +14,7 @@ Select a result to open the native TV player. It uses the phone app’s credenti
 
 ## History
 
-The **History** page keeps its name in the side rail only. Press **Right** to enter **Search loaded History**, then **Down** to reach the video list. Each row puts the channel and available publication age beside the thumbnail, below the title. To refresh, press **Enter** or **OK** on **History** in the side rail while the page is already open. Use **Load older videos** to page beyond the current results.
+The **History** page keeps its name in the side rail only. Press **Right** to enter **Search loaded History**, then **Down** to reach the video list. Each row puts the channel and available publication age beside the thumbnail, below the title. To refresh, press **Enter** or **OK** on **History** in the side rail while the page is already open. Use **Load older videos** to page beyond the current results. To return to Home, press **Back** on the remote or select **Home** in the side rail.
 
 ## Likes and Playlists
 

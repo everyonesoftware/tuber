@@ -96,12 +96,11 @@ try {
   const historyPage = await screen('History','Connect YouTube in Settings to see your watch history.');
   assert.equal(historyPage.filter(node => node.includes('text="History"')).length, 1,
     'Only the expanded rail should show the History label');
-  for (const label of ['Browse', 'Recently watched', 'Refresh History']) {
+  for (const label of ['Browse', 'Recently watched', 'Refresh History', 'Back to Home']) {
     assert.ok(!historyPage.some(node => node.includes(`text="${label}"`) || node.includes(`content-desc="${label}"`)),
       `Unexpected History label: ${label}`);
   }
-  key('DPAD_RIGHT'); await screen('Back to Home');
-  key('DPAD_LEFT'); await screen('History');
+  key('DPAD_RIGHT'); await screen('History','Connect YouTube in Settings to see your watch history.');
   key('DPAD_UP'); await screen('Subscriptions');
   key('DPAD_UP'); await screen('Search');
   key('DPAD_CENTER'); cleanSearch(await screen('Search'));
@@ -110,7 +109,11 @@ try {
   key('DPAD_LEFT'); await screen('Search');
   key('DPAD_RIGHT'); await screen('Search videos');
   key('BACK'); await screen('Search','Connect YouTube in Settings to see your watch history.');
-  key('BACK'); await screen('History');
+  key('BACK');
+  const fromHistory = await screen('History');
+  cleanHome(fromHistory);
+  assert.ok(fromHistory.some(node => node.includes('content-desc="Home"') && node.includes('selected="true"')),
+    'Remote Back from History must select Home');
   for (const [label, message] of [
     ['Likes', 'Connect YouTube in Settings to see your liked videos.'],
     ['Playlists', 'Connect YouTube in Settings to see your playlists.'],

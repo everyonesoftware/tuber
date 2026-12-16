@@ -43,6 +43,7 @@ public final class TvHistorySearchTest {
             fixture.open(scenario);
             View original = await(scenario, MATCH, false);
             View older = await(scenario, OLDER, false);
+            absent(scenario, "Back to Home");
             View editor = getEditorWithRemote(scenario);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             eventually("TV keyboard did not open", () -> keyboardVisible(scenario));
@@ -102,6 +103,8 @@ public final class TvHistorySearchTest {
             await(scenario, OTHER, true);
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, OLDER, true);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            assertSame(older, await(scenario, OLDER, true));
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "An older walk", true);
             assertEquals(1, fixture.pages.get());

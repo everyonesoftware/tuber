@@ -586,14 +586,9 @@ public final class LivingRoomActivity extends Activity {
                 version.setText(TvSettings.installedVersion(this));
                 add(versionCard, version, WRAP, 0);
                 add(content, versionCard, WRAP, 10);
+                first = action(R.string.back_home, () -> select(Destination.HOME, homeFocus));
+                content.addView(first, new LinearLayout.LayoutParams(WRAP, dp(43)));
             }
-        }
-        if (!isLibrary() && destination != Destination.HOME && destination != Destination.SUBSCRIPTIONS
-                && destination != Destination.SEARCH) {
-            first = action(R.string.back_home, () -> select(Destination.HOME, homeFocus));
-            var backSize = new LinearLayout.LayoutParams(WRAP, dp(43));
-            if (destination == Destination.HISTORY) backSize.topMargin = dp(10);
-            content.addView(first, backSize);
         }
         if (settingsPanel != null) {
             LinearLayout updateCard = card(0);
@@ -645,10 +640,10 @@ public final class LivingRoomActivity extends Activity {
         if (destination == Destination.HOME) {
             return homePanel.entry(destinationActions[Destination.HOME.ordinal()]);
         }
-        if (destination == Destination.SUBSCRIPTIONS) {
-            return videoFeeds.entry(destinationActions[Destination.SUBSCRIPTIONS.ordinal()]);
+        if (destination == Destination.SUBSCRIPTIONS || destination == Destination.HISTORY) {
+            return videoFeeds.entry(destinationActions[destination.ordinal()]);
         }
-        return videoFeeds.entry(first);
+        return first;
     }
 
     private View railReturn() {
@@ -697,7 +692,6 @@ public final class LivingRoomActivity extends Activity {
         }
         if (destination == Destination.SEARCH) searchPanel.wireFocus(contentLeft.getId());
         if (destination == Destination.HOME && accountCheck == AccountCheck.READY) homePanel.wireFocus(contentLeft);
-        if (first != null || destination == Destination.SUBSCRIPTIONS) videoFeeds.wireFocus(first, contentLeft.getId());
         if (destination != Destination.SEARCH && accountCheck == AccountCheck.FAILED) {
             accountCheckRetry.setNextFocusLeftId(contentLeft.getId());
             accountCheckRetry.setNextFocusUpId(accountCheckRetry.getId());

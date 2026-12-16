@@ -131,12 +131,11 @@ public final class TvVideoFeedPanel {
         boolean verified;
         Request pending;
         Future<?> reading;
-        View back, returnFocus, lastChannelChoice;
+        View returnFocus, lastChannelChoice;
         final View railButton;
         View loadingChoice, pagingOrigin;
         boolean previewRows;
         boolean channelsCompact;
-        int railId;
 
         Visit(Feed feed, View railButton) {
             this.feed = feed;
@@ -310,7 +309,7 @@ public final class TvVideoFeedPanel {
             current.returnFocus = null;
             clearFilters(current);
             current.selection = next;
-            if (hadCardFocus) fallback(current).requestFocus();
+            if (hadCardFocus) current.railButton.requestFocus();
             clearQuery(current);
             current.rows.removeAllViews();
             current.cards.clear();
@@ -343,10 +342,6 @@ public final class TvVideoFeedPanel {
         var target = current.returnFocus;
         current.returnFocus = null;
         if (target != null && target.isShown()) target.requestFocus();
-    }
-
-    private static View fallback(Visit current) {
-        return current.back == null ? current.railButton : current.back;
     }
 
     public View entry(View fallback) {
@@ -571,23 +566,13 @@ public final class TvVideoFeedPanel {
         current.state = current.all;
     }
 
-
-    public void wireFocus(View back, int railId) {
-        var current = visit;
-        if (current == null) return;
-        current.back = back;
-        current.railId = railId;
-
-        wireFocus(current);
-    }
-
     private void wireFocus(Visit current) {
         if (!current.verified || current.selection == null) return;
         if (current.feed == Feed.SUBSCRIPTIONS) {
             wireSubscriptionFocus(current);
             return;
         }
-        if (current.back == null) return;
+        int railId = current.railButton.getId();
         var editor = current.editor;
         View previous = editor;
         for (var item : current.cards) {
@@ -596,7 +581,7 @@ public final class TvVideoFeedPanel {
 
             previous.setNextFocusDownId(card.getId());
             card.setNextFocusUpId(previous.getId());
-            card.setNextFocusLeftId(current.railId);
+            card.setNextFocusLeftId(railId);
             card.setNextFocusRightId(card.getId());
             previous = card;
         }
@@ -606,20 +591,19 @@ public final class TvVideoFeedPanel {
 
             previous.setNextFocusDownId(footer.getId());
             footer.setNextFocusUpId(previous.getId());
-            footer.setNextFocusLeftId(current.railId);
+            footer.setNextFocusLeftId(railId);
             footer.setNextFocusRightId(footer.getId());
             previous = footer;
         }
-        previous.setNextFocusDownId(current.back.getId());
-        current.back.setNextFocusUpId(previous.getId());
+        previous.setNextFocusDownId(previous.getId());
 
         var reconnect = current.reconnect;
-        reconnect.setNextFocusLeftId(current.railId);
+        reconnect.setNextFocusLeftId(railId);
         reconnect.setNextFocusRightId(editor.getId());
         reconnect.setNextFocusUpId(reconnect.getId());
         reconnect.setNextFocusDownId(editor.getNextFocusDownId());
         editor.setNextFocusUpId(editor.getId());
-        editor.setNextFocusLeftId(reconnect.isShown() ? reconnect.getId() : current.railId);
+        editor.setNextFocusLeftId(reconnect.isShown() ? reconnect.getId() : railId);
         editor.setNextFocusRightId(editor.getId());
     }
 
@@ -641,7 +625,7 @@ public final class TvVideoFeedPanel {
             var choice = choices.get(i);
             choice.setNextFocusUpId(i == 0 ? choice.getId() : choices.get(i - 1).getId());
             choice.setNextFocusDownId(i + 1 < choices.size() ? choices.get(i + 1).getId() : choice.getId());
-            choice.setNextFocusLeftId(current.railId);
+            choice.setNextFocusLeftId(current.railButton.getId());
             choice.setNextFocusRightId(videoEntry == View.NO_ID ? choice.getId() : videoEntry);
         }
         for (int i = 0; i < cards.size(); i++) {
@@ -816,7 +800,7 @@ public final class TvVideoFeedPanel {
                 if (filtering(current)) for (var card : current.cards) {
                     if (card.action().hasFocus()) focusVideo = card.video().videoId();
                 }
-                if (current.rows.hasFocus() || footerFocused) entry(fallback(current)).requestFocus();
+                if (current.rows.hasFocus() || footerFocused) entry(current.railButton).requestFocus();
                 current.rows.removeAllViews();
                 current.cards.clear();
                 setPreviewRows(current, false);
@@ -839,7 +823,7 @@ public final class TvVideoFeedPanel {
             if (append && footerFocused) {
                 if (firstNewCard < current.cards.size()) current.cards.get(firstNewCard).action().requestFocus();
                 else if (state.next == null) {
-                    (current.cards.isEmpty() ? entry(fallback(current)) : current.cards.get(current.cards.size() - 1).action()).requestFocus();
+                    (current.cards.isEmpty() ? entry(current.railButton) : current.cards.get(current.cards.size() - 1).action()).requestFocus();
                 }
             } else if (append && pagingOrigin != null && pagingOrigin.isFocused() && pagingOrigin.hasWindowFocus()
                     && firstNewCard < current.cards.size()) {
