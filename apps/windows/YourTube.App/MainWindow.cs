@@ -216,6 +216,7 @@ internal sealed partial class MainWindow : Window
         };
         AppWindow.Closing += (sender, args) =>
         {
+            search.PauseHistoryPaging();
             OnWindowClosing(sender, args);
             if (!args.Cancel) ClearTaskbarRelaunch();
         };
@@ -368,7 +369,8 @@ internal sealed partial class MainWindow : Window
         var browsing = current.Phase == SessionPhase.SignedIn && !settingsVisible && !downloadsVisible && playback.Selected is null;
         var busy = current.Busy;
         var show = busy || !string.IsNullOrWhiteSpace(current.Status);
-        C<Grid>("FeedStatus").Visibility = ToVisibility(browsing && show);
+        var historySearch = search.Active && current.View == BrowseView.History;
+        C<Grid>("FeedStatus").Visibility = ToVisibility(browsing && show && !historySearch);
         C<TextBlock>("FeedStatusText").Text = browsing ? current.Status : "";
         C<ProgressRing>("FeedBusyRing").IsActive = browsing && busy;
         C<ProgressRing>("FeedBusyRing").Visibility = ToVisibility(browsing && busy);

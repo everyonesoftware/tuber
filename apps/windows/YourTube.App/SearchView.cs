@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -11,6 +12,8 @@ internal sealed partial class MainWindow
 {
     private readonly PublicVideoSearch publicSearch = new();
     private ScopedSearch search = null!;
+    private readonly ObservableCollection<HistoryVideo> searchResults = new();
+    private Action? checkHistorySearchLayout;
 
     private void WireSearch()
     {
@@ -28,6 +31,8 @@ internal sealed partial class MainWindow
         C<Button>("BrowseSearchSubmit").Click += async (_, _) => await SubmitSearchAsync(box.Text);
         C<Button>("BrowseSearchClear").Click += (_, _) => ClearSearch();
         var feed = C<GridView>("SearchResultsList");
+        feed.ItemsSource = searchResults;
+        WireHistorySearchPaging(feed);
         feed.SizeChanged += (_, _) => SizeLibraryCards(feed);
         feed.Loaded += (_, _) => SizeLibraryCards(feed);
         feed.ContainerContentChanging += (_, args) => RenderLibraryCard(feed, args);
@@ -42,7 +47,61 @@ internal sealed partial class MainWindow
 
     private static bool IsSearchRoute(BrowseView view) => view is BrowseView.Home or BrowseView.Subscriptions or BrowseView.History;
 
-    private bool CanSearch() => !closed && !settingsVisible && !downloadsVisible && playback.Selected is null &&
+    private void WireHistorySearchPaging(GridView feed)
+    {
+        bool queued = false;
+        void CheckLayout() => QueueHistorySearchPage(true);
+        checkHistorySearchLayout = CheckLayout;
+        feed.LayoutUpdated += (_, _) => CheckLayout();
+        ObservePagingInput(feed, QueueHistorySearchPage);
+        C<Button>("HistorySearchRetryButton").Click += (_, _) => QueuePage(false, retry: true);
+
+        void QueueHistorySearchPage(bool layoutOnly) => QueuePage(layoutOnly, retry: false);
+
+        void QueuePage(bool layoutOnly, bool retry)
+        {
+            if (queued || !CanSearch() || !search.Active || controller is not
+                { View: BrowseView.History, Busy: false, Continuation: { } cursor, SelectedAccount: { } account } current ||
+                current.AppendFailed != retry || (layoutOnly && !search.HasHistoryDemand) ||
+                FindFeedScroller(feed) is not { ViewportHeight: > 0 } scroller) return;
+            var remaining = scroller.ScrollableHeight - scroller.VerticalOffset;
+            if (!layoutOnly && !retry && remaining > 1) return;
+            var extent = SearchCardExtent(feed, scroller);
+            if (!layoutOnly && !search.NeedHistoryPage(scroller.ViewportHeight, Math.Max(0, extent), retry ? 0 : remaining, edgeInput: true) && !retry) return;
+            var token = search.HistoryPagingToken;
+            queued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+            {
+                if (CanSearch() && !token.IsCancellationRequested && ReferenceEquals(current, controller) &&
+                    current.View == BrowseView.History && !current.Busy && current.Continuation == cursor &&
+                    current.AppendFailed == retry && ReferenceEquals(account, current.SelectedAccount) &&
+                    ReferenceEquals(scroller, FindFeedScroller(feed)))
+                {
+                    feed.UpdateLayout();
+                    var cardExtent = SearchCardExtent(feed, scroller);
+                    var needed = retry || (cardExtent >= 0 && search.NeedHistoryPage(scroller.ViewportHeight,
+                        cardExtent, scroller.ScrollableHeight - scroller.VerticalOffset, edgeInput: false));
+                    queued = false;
+                    if (!needed) return;
+                    await current.LoadHistoryAsync(append: true, historySearch: token);
+                }
+                else queued = false;
+                // A cursor can advance without adding any items or invalidating layout.
+                QueueHistorySearchPage(true);
+            });
+        }
+    }
+
+    private double SearchCardExtent(GridView feed, ScrollViewer scroller)
+    {
+        if (searchResults.Count == 0) return 0;
+        // The scroller can include empty space or the retry footer, not just cards.
+        if (feed.ItemsPanelRoot is ItemsWrapGrid panel &&
+            feed.ContainerFromIndex(searchResults.Count - 1) is FrameworkElement last && last.ActualHeight > 0)
+            return last.TransformToVisual(panel).TransformPoint(default).Y + panel.ItemHeight;
+        return scroller.ScrollableHeight > 0 ? scroller.ExtentHeight : -1;
+    }
+
+    private bool CanSearch() => !closed && !drainingWindowWatch && !settingsVisible && !downloadsVisible && playback.Selected is null &&
         controller is { CanPlayFeed: true, SelectedAccount: not null } current && IsSearchRoute(current.View);
 
     private void ArrangeSearch(double width)
@@ -59,6 +118,7 @@ internal sealed partial class MainWindow
 
     private void BindSearch()
     {
+        if (playback.Selected is not null) search.PauseHistoryPaging();
         var current = controller;
         var view = current?.View ?? BrowseView.Home;
         if (search.Bind(current is { Phase: SessionPhase.SignedIn } ? current.SelectedAccount : null,
@@ -89,12 +149,19 @@ internal sealed partial class MainWindow
         UpdateSearchButtons();
         C<Grid>("SearchResultsPanel").Visibility = ToVisibility(search.Active);
         var feed = C<GridView>("SearchResultsList");
-        if (!ReferenceEquals(feed.ItemsSource, search.Videos))
+        var keepsPrefix = searchResults.Count <= search.Videos.Count &&
+            searchResults.Select((video, i) => ReferenceEquals(video, search.Videos[i])).All(same => same);
+        if (!keepsPrefix)
         {
             CancelLibraryImages(feed);
-            feed.ItemsSource = search.Videos;
+            searchResults.Clear();
             FindFeedScroller(feed)?.ChangeView(null, 0, null, disableAnimation: true);
         }
+        for (var i = searchResults.Count; i < search.Videos.Count; i++) searchResults.Add(search.Videos[i]);
+        var historySearch = search.Active && controller?.View == BrowseView.History;
+        var retry = C<Button>("HistorySearchRetryButton");
+        retry.Visibility = ToVisibility(historySearch && controller is { AppendFailed: true, Continuation: not null });
+        retry.IsEnabled = controller is { Busy: false };
         var scope = controller?.View switch
         {
             BrowseView.History => "loaded history",
@@ -105,7 +172,18 @@ internal sealed partial class MainWindow
             "Couldn’t search YouTube. Try again." : controller is { Busy: true, Appending: false } && controller.View != BrowseView.Home ?
             $"Loading {scope}…" : search.Videos.Count == 0 ? $"No matches in {scope}." :
             $"{search.Videos.Count} {(search.Videos.Count == 1 ? "result" : "results")} in {scope}";
-        C<TextBlock>("SearchResultsStatus").Text = status;
+        if (historySearch && controller is { } current)
+        {
+            var count = search.Videos.Count;
+            var results = $"{count} {(count == 1 ? "result" : "results")}";
+            status = current.Busy && current.Appending ? (count == 0 ? "Searching older history…" : $"{results} · Searching older history…") :
+                !current.Busy && !string.IsNullOrWhiteSpace(current.Status) ? $"{results} · {current.Status}" :
+                count > 0 ? results : current.Busy || (current.Continuation is not null && search.HasHistoryDemand) ? "Searching history…" :
+                "No matches in the history YouTube returned.";
+        }
+        var statusText = C<TextBlock>("SearchResultsStatus");
+        if (statusText.Text != status) statusText.Text = status;
+        checkHistorySearchLayout?.Invoke();
     }
 
     private void UpdateSearchButtons()
@@ -120,6 +198,7 @@ internal sealed partial class MainWindow
         if (!CanSearch()) return;
         var operation = search.SubmitAsync(text);
         Render();
+        FindFeedScroller(C<GridView>("SearchResultsList"))?.ChangeView(null, 0, null, disableAnimation: true);
         await operation;
         Render();
     }

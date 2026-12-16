@@ -333,10 +333,11 @@ internal sealed partial class SessionController
         restoringToken = null;
     }
 
-    public Task LoadHistoryAsync(bool append = false)
+    public Task LoadHistoryAsync(bool append = false, CancellationToken historySearch = default)
     {
         if (View == BrowseView.Settings || Busy || Phase != SessionPhase.SignedIn || SelectedAccount is null || (append && Continuation is null)) return Task.CompletedTask;
-        return FetchHistoryAsync(SelectedAccount, append, switching: false);
+        if (historySearch.CanBeCanceled && (!append || View != BrowseView.History || historySearch.IsCancellationRequested)) return Task.CompletedTask;
+        return FetchHistoryAsync(SelectedAccount, append, switching: false, historySearch: historySearch);
     }
 
     public Task SelectSubscriptionChannelAsync(SubscribedChannel? channel)
@@ -376,7 +377,8 @@ internal sealed partial class SessionController
 
     private async Task FetchHistoryAsync(YouTubeAccount account, bool append, bool switching,
         (long Id, CancellationToken Token)? restoring = null, bool changingSubscription = false, SubscribedChannel? subscriptionChoice = null,
-        bool propagateRestoreFailure = false, Action<SubscriptionFeedRefresh>? onSubscriptionsReconciled = null)
+        bool propagateRestoreFailure = false, Action<SubscriptionFeedRefresh>? onSubscriptionsReconciled = null,
+        CancellationToken historySearch = default)
     {
         var op = restoring ?? epoch.Begin();
         YouTubeSession? captured = null;
@@ -385,6 +387,7 @@ internal sealed partial class SessionController
         SavedListSummary? savedList = null;
         IReadOnlyDictionary<string, int>? progress = null;
         var view = View;
+        var previousStatus = Status;
         epoch.Commit(op.Id, () =>
         {
             captured = session;
@@ -429,6 +432,7 @@ internal sealed partial class SessionController
             if (captured is null) return;
             captured = await EnsureFreshAsync(op);
             if (captured is null) return;
+            historySearch.ThrowIfCancellationRequested();
             if (view == BrowseView.Home)
             {
                 var home = await api.GetHomeAsync(captured, account, continuation, op.Token);
@@ -505,16 +509,18 @@ internal sealed partial class SessionController
                 });
                 return;
             }
+            using var searchPage = historySearch.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(op.Token, historySearch) : null;
             var page = view switch
             {
                 BrowseView.Likes => await api.GetLikedVideosAsync(captured, account, continuation, op.Token),
                 BrowseView.SavedLists when savedList is not null => await api.GetSavedListVideosAsync(captured, account, savedList, continuation, op.Token),
-                _ => await api.GetHistoryAsync(captured, account, continuation, op.Token)
+                _ => await api.GetHistoryAsync(captured, account, continuation, searchPage?.Token ?? op.Token)
             };
             epoch.Commit(op.Id, () =>
             {
+                historySearch.ThrowIfCancellationRequested();
                 var added = UpdateVideos(page.Videos, append);
-                var stopped = SetContinuation(continuation, page.Continuation, added);
+                var stopped = SetContinuation(continuation, page.Continuation, added || historySearch.CanBeCanceled);
                 Status = stopped ? "YouTube repeated a video page. Refresh to try again." : page.Message ?? (Videos.Count > 0 ? "" : view switch
                 {
                     BrowseView.Likes => "No liked videos yet.",
@@ -525,6 +531,11 @@ internal sealed partial class SessionController
         }
         catch (Exception error) when (!propagateRestoreFailure)
         {
+            if (historySearch.IsCancellationRequested && error is not YouTubeException { Code: "refresh_grant_rejected" })
+            {
+                epoch.Commit(op.Id, () => Status = previousStatus);
+                return;
+            }
             if (append) epoch.Commit(op.Id, () => AppendFailed = true);
             Fail(op.Id, error);
         }

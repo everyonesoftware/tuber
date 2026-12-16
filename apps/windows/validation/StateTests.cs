@@ -320,5 +320,10 @@ internal sealed class TestApi : IYouTubeApi
     public Func<YouTubeSession, YouTubeAccount, string?, CancellationToken, Task<HomePage>>? HomeBySession;
     public Task<HomePage> GetHomeAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => HomeBySession?.Invoke(session, account, continuation, token) ?? Home(account, continuation);
     public Func<YouTubeAccount, string?, Task<HistoryPage>> History = (_, _) => Task.FromResult(new HistoryPage([], null, null));
-    public Task<HistoryPage> GetHistoryAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token) => History(account, continuation);
+    public Action<CancellationToken>? ObserveHistoryToken;
+    public Task<HistoryPage> GetHistoryAsync(YouTubeSession session, YouTubeAccount account, string? continuation, CancellationToken token)
+    {
+        ObserveHistoryToken?.Invoke(token);
+        return History(account, continuation);
+    }
 }

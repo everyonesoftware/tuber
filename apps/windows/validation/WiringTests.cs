@@ -971,6 +971,12 @@ internal static class WiringTests
             Named("SearchResultsPanel").Parent == library.Parent &&
             (string?)Named("SearchResultsList").Attribute("ItemTemplate") == (string?)library.Attribute("ItemTemplate"),
             "search is beside the browse title and reuses native cards in the finite feed viewport");
+        StateTests.Verify(names.ContainsKey("HistorySearchRetryButton") &&
+            Named("HistorySearchRetryButton").Parent?.Name.LocalName == "GridView.Footer" &&
+            searchCode.Contains("ObservePagingInput(feed, QueueHistorySearchPage)") &&
+            searchCode.Contains("current.LoadHistoryAsync(append: true, historySearch:") &&
+            searchCode.Contains("feed.ItemsSource = searchResults"),
+            "History search pages from its own viewport, keeps its live collection and exposes a native retry footer");
         StateTests.Verify(!names.ContainsKey("HomeLoadMoreButton") &&
             Named("HomeRetryButton").Parent == homeRows?.Parent && Named("HomeRetryButton").ElementsBeforeSelf().Contains(homeRows) &&
             code.Contains("ToVisibility(home && controller.AppendFailed)"),

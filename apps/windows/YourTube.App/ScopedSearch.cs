@@ -9,6 +9,11 @@ internal sealed class ScopedSearch(Func<string, CancellationToken, Task<IReadOnl
     private BrowseView view;
     private IReadOnlyList<HistoryVideo> source = [];
     private CancellationTokenSource? pending;
+    private CancellationTokenSource? historyPaging;
+    // -1 fills the initial viewport. An edge gesture asks for content beyond the old extent.
+    private double? historyEdge;
+    public bool HasHistoryDemand => historyEdge.HasValue;
+    public CancellationToken HistoryPagingToken => historyPaging?.Token ?? new CancellationToken(canceled: true);
     public string Query { get; private set; } = "";
     public bool Active => Query.Length != 0;
     public bool Busy => pending is not null;
@@ -35,7 +40,16 @@ internal sealed class ScopedSearch(Func<string, CancellationToken, Task<IReadOnl
         Clear();
         Query = text.Trim();
         if (!Active) return;
-        if (view != BrowseView.Home) { Project(); return; }
+        if (view != BrowseView.Home)
+        {
+            if (view == BrowseView.History)
+            {
+                historyPaging = new();
+                historyEdge = -1;
+            }
+            Project();
+            return;
+        }
         using var request = new CancellationTokenSource();
         pending = request;
         try
@@ -62,8 +76,31 @@ internal sealed class ScopedSearch(Func<string, CancellationToken, Task<IReadOnl
         if (!Videos.SequenceEqual(matches, ReferenceEqualityComparer.Instance)) Videos = matches;
     }
 
+    public bool NeedHistoryPage(double viewport, double extent, double remaining, bool edgeInput)
+    {
+        if (!Active || view != BrowseView.History || viewport <= 0) return false;
+        if (edgeInput && remaining <= 1 && historyEdge is null)
+        {
+            historyPaging ??= new();
+            historyEdge = extent;
+        }
+        if (historyEdge is not double edge) return false;
+        if (extent >= viewport - 1 && (edge < 0 || extent > edge + 1)) historyEdge = null;
+        return historyEdge.HasValue;
+    }
+
+    public void PauseHistoryPaging()
+    {
+        var obsolete = historyPaging;
+        historyPaging = null;
+        historyEdge = null;
+        obsolete?.Cancel();
+        obsolete?.Dispose();
+    }
+
     public void Clear()
     {
+        PauseHistoryPaging();
         var obsolete = pending;
         pending = null;
         Query = "";

@@ -52,7 +52,62 @@ internal static class SearchStateTests
         Check(search.Active && search.Videos.SequenceEqual([third]), "current public results are usable and not limited to Home feed");
         search.Clear();
         Check(!search.Active && search.Videos.Count == 0, "clear restores browse mode");
+        await HistorySearchPaging();
         Console.WriteLine("PASS: scoped search matches membership, never sends private-feed queries, and rejects late results.");
+    }
+
+    private static async Task HistorySearchPaging()
+    {
+        var recent = new HistoryVideo("abcdefghijk", "Recent Taylor", "Channel", "1:00", 42);
+        var older = recent with { VideoId = "abcdefghij0", Title = "Older Taylor" };
+        var api = new TestApi();
+        var controller = new SessionController(api, new TestStore(), "fixture-device");
+        var held = new TaskCompletionSource<HistoryPage>();
+        var cursors = new List<string?>();
+        CancellationToken request = default;
+        api.ObserveHistoryToken = token => request = token;
+        api.History = (account, cursor) =>
+        {
+            Check(ReferenceEquals(account, TestApi.A), "search pages under the selected identity");
+            cursors.Add(cursor);
+            return cursor switch
+            {
+                null => Task.FromResult(new HistoryPage([recent], "empty", null)),
+                "empty" => Task.FromResult(new HistoryPage([], "older", null)),
+                "older" => Task.FromResult(new HistoryPage([older], "held", null)),
+                _ => held.Task
+            };
+        };
+        using var search = new ScopedSearch((_, _) => throw new InvalidOperationException("History query escaped local filtering"));
+        void Bind() => search.Bind(controller.SelectedAccount, controller.View, controller.Videos);
+        controller.Changed += Bind;
+        await controller.SignInAsync();
+        await controller.SelectAccountAsync(TestApi.A);
+        await controller.NavigateAsync(BrowseView.History);
+        await search.SubmitAsync("Taylor");
+        Check(search.NeedHistoryPage(400, 200, 0, false), "a short initial search viewport requests an older page");
+        await controller.LoadHistoryAsync(append: true, historySearch: search.HistoryPagingToken);
+        Check(!controller.AppendFailed && search.NeedHistoryPage(400, 200, 0, false), "an empty page with a fresh cursor does not end an underfilled search");
+        await controller.LoadHistoryAsync(append: true, historySearch: search.HistoryPagingToken);
+        Check(!search.NeedHistoryPage(400, 400, 0, false) && search.Videos.SequenceEqual([recent, older]), "an exactly full screen pauses and retains original results");
+        Check(!search.NeedHistoryPage(400, 400, 20, true) && !search.NeedHistoryPage(400, 400, 0, false), "scrolling short of the edge or layout at the edge does not page");
+        Check(search.NeedHistoryPage(400, 400, 0, true) && search.NeedHistoryPage(400, 400, 0, false), "only edge input resumes, and filling the same row does not satisfy it");
+        Check(!search.NeedHistoryPage(400, 600, 200, false), "another row satisfies resumed demand");
+        Check(search.NeedHistoryPage(400, 600, 0, true), "a later bottom gesture requests again");
+        var pending = controller.LoadHistoryAsync(append: true, historySearch: search.HistoryPagingToken);
+        Check(controller.Appending && controller.CanPlayFeed, "existing results are interactive during a held read");
+        search.Clear();
+        Check(request.IsCancellationRequested, "clearing the query cancels the actual browse request");
+        held.SetResult(new([older with { VideoId = "abcdefghij1" }], null, null));
+        await pending;
+        Check(!controller.Busy && !controller.AppendFailed && controller.Continuation == "held" &&
+            controller.Videos.SequenceEqual([recent, older]) && cursors.SequenceEqual([null, "empty", "older", "held"]),
+            "canceled provider reply cannot commit, consume its cursor or enqueue another read");
+        await search.SubmitAsync("Taylor");
+        var departed = search.HistoryPagingToken;
+        await controller.NavigateAsync(BrowseView.Settings);
+        Check(departed.IsCancellationRequested && !search.Active, "leaving History retires the query and its paging token");
+        Console.WriteLine("PASS: History search fills one viewport, pauses, resumes at the edge, and rejects canceled replies.");
     }
 
     private sealed class SearchPlayback : IDisposable { public void Dispose() { } }

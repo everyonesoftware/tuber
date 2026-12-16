@@ -347,6 +347,7 @@
           <TextBlock x:Name="SearchResultsStatus" TextWrapping="Wrap" Foreground="{ThemeResource TuberMuted}" AutomationProperties.LiveSetting="Polite"/>
           <GridView x:Name="SearchResultsList" Grid.Row="1" Padding="0,0,8,0" ItemTemplate="{StaticResource LibraryCardTemplate}" ItemContainerStyle="{StaticResource LibraryCardContainer}" IsItemClickEnabled="True" SelectionMode="None" ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Search results">
             <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" ItemWidth="230" ItemHeight="212"/></ItemsPanelTemplate></GridView.ItemsPanel>
+            <GridView.Footer><Button x:Name="HistorySearchRetryButton" Content="Retry searching older history" HorizontalAlignment="Center" Visibility="Collapsed"/></GridView.Footer>
           </GridView>
         </Grid>
         </Grid>
