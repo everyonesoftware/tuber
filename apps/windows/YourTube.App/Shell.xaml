@@ -482,7 +482,11 @@
                   AutomationProperties.AccessibilityView="Raw">
             <FontIcon x:Name="PlayerTapIcon" FontSize="30" Foreground="White" AutomationProperties.AccessibilityView="Raw"/>
           </Border>
-          <ProgressRing x:Name="PlayerBusyRing" Width="36" Height="36" Visibility="Collapsed" IsHitTestVisible="False"/>
+          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16,0" Spacing="8" IsHitTestVisible="False">
+            <ProgressRing x:Name="PlayerBusyRing" Width="36" Height="36" Visibility="Collapsed"/>
+            <TextBlock x:Name="PlayerStartupRecovery" Visibility="Collapsed" Foreground="White" TextWrapping="Wrap"
+                       TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+          </StackPanel>
           <Border x:Name="PlayerCaptionOverlay" Visibility="Collapsed" IsHitTestVisible="False"
                   HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="760"
                   Margin="16,0,16,8" Padding="10,4" CornerRadius="4" Background="#E6000000">

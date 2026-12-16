@@ -34,17 +34,25 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
                 timing?.Mark(PlaybackTimingStage.ResolveFailed);
                 throw new StreamLoadFailure(error is PlaybackException { Code: "unsupported_media" }
                     ? "No compatible stream was found for native playback. Retry, or open it on YouTube."
-                    : "Couldn’t load the video stream. Retry, or open it on YouTube.");
+                    : "Couldn’t load the video stream. Retry, or open it on YouTube.", IsRetryable(error));
             }
             if (media.ExpiresAt <= DateTimeOffset.UtcNow)
-                throw new StreamLoadFailure("The video stream expired. Retry, or open it on YouTube.");
+                throw new StreamLoadFailure("The video stream expired. Retry, or open it on YouTube.", true);
             return await attach(media, ct, timing);
         }, startTiming) { }
 
-    private sealed class StreamLoadFailure(string message) : Exception(message);
+    private sealed class StreamLoadFailure(string message, bool retryable) : Exception(message)
+    {
+        public bool Retryable { get; } = retryable;
+    }
+
+    private static bool IsRetryable(Exception error) => error is
+        StreamLoadFailure { Retryable: true } or HttpRequestException or TimeoutException or OperationCanceledException or
+        PlaybackException { Code: "unavailable" or "network_error" or "media_unavailable" or "expired" or "source_expired" or "native_source" };
 
     public HistoryVideo? Selected { get; private set; }
     public Func<string, CancellationToken, Task<int?>>? FindRecentProgressAsync { get; init; }
+    public Func<TimeSpan, CancellationToken, Task>? StartupRetryDelay { get; init; }
     public TimeSpan? HistoryResumePosition(TimeSpan duration)
     {
         if (!resumeHistory || duration <= TimeSpan.Zero || Active is null || Selected is not { } video) return null;
@@ -65,6 +73,11 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     public bool Busy { get; private set; }
     public PlaybackTiming? StartupTiming { get; private set; }
     public int StartupRetryCount { get; private set; }
+    public bool StartupAttemptIsAutomatic { get; private set; }
+    public const int MaxAutomaticStartupRetries = 2;
+    public int AutomaticStartupRetryNumber { get; private set; }
+    public bool RetryingStartup => AutomaticStartupRetryNumber > 0 && Error is null &&
+        (Busy || StartupTiming?.ReadStartup() is { IsFinal: false });
     public PlaybackStartupSnapshot? PreviousStartup { get; private set; }
     public string? Error { get; private set; }
     public bool QualityBusy => qualityCancellation is not null;
@@ -80,6 +93,7 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     private int? recentProgress;
     private readonly Dictionary<string, TimeSpan> resumePositions = new(StringComparer.Ordinal);
     private bool disposed;
+    private bool windowClosing;
     private long generation;
     private CancellationTokenSource? cancellation;
     private CancellationTokenSource? qualityCancellation;
@@ -103,15 +117,17 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
         return true;
     }
 
-    private bool CanSelect(HistoryVideo video) => !disposed && eligible && feed.Any(v => ReferenceEquals(v, video)) && BrowserPolicy.VideoUri(video.VideoId) is not null;
+    private bool CanSelect(HistoryVideo video) => !disposed && !windowClosing && eligible && feed.Any(v => ReferenceEquals(v, video)) && BrowserPolicy.VideoUri(video.VideoId) is not null;
     public Task SelectAsync(HistoryVideo video) => SelectAsync(video, resume: true);
 
-    private async Task SelectAsync(HistoryVideo video, bool resume, bool retry = false)
+    private async Task SelectAsync(HistoryVideo video, bool resume, bool retry = false, bool automatic = false)
     {
         if (!CanSelect(video)) return;
         var previousStartup = retry ? StartupTiming?.ReadStartup() : null;
         Stop();
+        if (!automatic) AutomaticStartupRetryNumber = 0;
         StartupRetryCount = retry ? StartupRetryCount + 1 : 0;
+        StartupAttemptIsAutomatic = automatic;
         PreviousStartup = previousStartup;
         Selected = video; Busy = true; Error = null; resumeHistory = resume; recentProgress = null;
         var timing = StartupTiming = startTiming();
@@ -143,6 +159,11 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
             if (id == generation)
             {
                 timing?.FailStartup();
+                if (IsRetryable(error) && ScheduleStartupRetry(video, resume) is { } recovery)
+                {
+                    await recovery;
+                    return;
+                }
                 Error = error is StreamLoadFailure streamError ? streamError.Message
                     : "Couldn’t start native playback. Retry, or open it on YouTube.";
             }
@@ -154,6 +175,26 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     }
     public Task RetryAsync() => Selected is { } video && !Busy ? SelectAsync(video, resumeHistory, retry: true) : Task.CompletedTask;
     public Task NextAsync() => Queue.FirstOrDefault() is { } video ? SelectAsync(video) : Task.CompletedTask;
+
+    private Task? ScheduleStartupRetry(HistoryVideo video, bool resume)
+    {
+        if (StartupRetryDelay is not { } delay || AutomaticStartupRetryNumber >= MaxAutomaticStartupRetries || !CanSelect(video)) return null;
+        Stop(); // Invalidate native callbacks and release the failed source before notifying the view.
+        Busy = true;
+        var number = ++AutomaticStartupRetryNumber;
+        var token = (cancellation = new CancellationTokenSource()).Token;
+        var owner = generation;
+        Changed?.Invoke();
+        return RetryWhenCurrentAsync();
+
+        async Task RetryWhenCurrentAsync()
+        {
+            try { await delay(TimeSpan.FromMilliseconds(number == 1 ? 500 : 1500), token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            if (owner == generation && !token.IsCancellationRequested && ReferenceEquals(Selected, video))
+                await SelectAsync(video, resume, retry: true, automatic: true);
+        }
+    }
 
     internal sealed class QualityRollbackException : Exception;
 
@@ -247,7 +288,23 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
 
     public void FailHistoryResume(T source) => Fail(source, historyResume: true);
 
-    private void Fail(T source, bool historyResume)
+    public Task FailInitialPlaybackAsync(T source, bool historyResume = false, bool canRetry = true)
+    {
+        if (!ReferenceEquals(source, Active)) return Task.CompletedTask;
+        if (StartupTiming?.ReadStartup() is { Completed: < PlaybackStartupSnapshot.StepCount, EndedUnconfirmed: false, SourceReplaced: false } &&
+            Selected is { } video)
+        {
+            StartupTiming.FailStartup();
+            if (historyResume) resumeHistory = false;
+            if (canRetry && ScheduleStartupRetry(video, resumeHistory) is { } recovery) return recovery;
+            Fail(source, historyResume, duringStartup: true);
+            return Task.CompletedTask;
+        }
+        Fail(source, historyResume);
+        return Task.CompletedTask;
+    }
+
+    private void Fail(T source, bool historyResume, bool duringStartup = false)
     {
         if (!ReferenceEquals(source, Active)) return;
         StartupTiming?.FailStartup();
@@ -255,6 +312,7 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
         if (historyResume) resumeHistory = false;
         Error = historyResume
             ? "Couldn’t resume playback. Retry to start from the beginning, or open YouTube."
+            : duringStartup ? "Couldn’t start native playback. Retry, or open it on YouTube."
             : "Playback stopped or its source expired. Retry to request a fresh source, or open YouTube.";
         Changed?.Invoke();
     }
@@ -282,10 +340,18 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
         try { source?.Cancel(); }
         finally { source?.Dispose(); }
     }
+    public void BeginWindowClose()
+    {
+        if (windowClosing) return;
+        windowClosing = true;
+        // Established playback remains available for the final History drain; pending startup cannot commit.
+        if (Busy || StartupTiming?.ReadStartup() is { IsFinal: false }) StopForClose();
+    }
+
     // Keep the selected card (and its History reporting owner) until the close drain ends.
     public void StopForClose()
     {
-        Stop(); Busy = false;
+        Stop(); Busy = false; AutomaticStartupRetryNumber = 0;
         Changed?.Invoke();
     }
 
@@ -293,7 +359,7 @@ internal sealed class PlaybackController<T>(Func<string, CancellationToken, Play
     {
         var notify = Selected is not null || Active is not null || Busy || Error is not null;
         Stop(); Selected = null; Busy = false; Error = null; StartupTiming = null;
-        StartupRetryCount = 0; PreviousStartup = null;
+        StartupRetryCount = 0; StartupAttemptIsAutomatic = false; AutomaticStartupRetryNumber = 0; PreviousStartup = null;
         if (notify) Changed?.Invoke();
     }
     public void Dispose()

@@ -105,13 +105,15 @@ internal static class PlaybackProgressSummary
         state.IsFinal ? "Playback started" : FormattableString.Invariant($"{state.Completed} of {PlaybackStartupSnapshot.StepCount} steps complete");
 
     public static string Format(PlaybackStartupSnapshot state, int autoHeight, Version version,
-        string? videoId = null, int retryCount = 0, PlaybackStartupSnapshot? previous = null)
+        string? videoId = null, int retryCount = 0, PlaybackStartupSnapshot? previous = null, bool automatic = false)
     {
         var lines = new List<string> { $"Tuber {version.ToString(3)} — Playback progress" };
         if (videoId is not null && BrowserPolicy.VideoUri(videoId) is not null)
         {
             lines.Add($"YouTube video ID: {videoId}");
-            lines.Add(retryCount > 0 ? FormattableString.Invariant($"Playback attempt: Retry {retryCount}") : "Playback attempt: Initial");
+            lines.Add(retryCount > 0
+                ? FormattableString.Invariant($"Playback attempt: {(automatic ? "Automatic retry" : "Retry")} {retryCount}")
+                : "Playback attempt: Initial");
             if (retryCount > 0 && previous is not null)
                 lines.Add($"Previous startup: {Result(previous)} ({Seconds(previous.ElapsedMs)})");
             lines.Add("CPU load before/after retry (if known): [add here]");

@@ -30,6 +30,7 @@ internal sealed class NativePlaybackSession(NativePlaybackSource source, MediaPl
     public MediaPlaybackItem Item { get; private set; } = null!;
     public bool HasFailed => source.HasFailed || (Volatile.Read(ref state) & FailedBit) != 0;
     public bool CallbackFailed => source.HasFailed;
+    public bool StartupRetryAllowed => source.StartupRetryAllowed;
     public int OutstandingDownloads => source.OutstandingDownloads;
     public int SuccessfulDownloads => source.SuccessfulDownloads;
     private bool playerClosedCleanly;

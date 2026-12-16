@@ -182,7 +182,7 @@ internal static class WiringTests
             channelView.Contains("bool OwnsRefresh() => OwnsFeed() && search.Query == query"),
             "subscription actions retain confirmation and guarded rail reconciliation from Theater, without a browse-card notice");
         var windowClose = Regex.Match(code, @"private void OnWindowClosing\([^\r\n]*\)[\s\S]*?\r?\n    \}").Value;
-        StateTests.Verify(Regex.IsMatch(windowClose, @"playerFlyoutsClosing = true;\s*RetireSubscriptionContext\(\);[\s\S]*?FinishWindowCloseAsync"),
+        StateTests.Verify(Regex.IsMatch(windowClose, @"playerFlyoutsClosing = true;\s*playback\.BeginWindowClose\(\);\s*RetireSubscriptionContext\(\);[\s\S]*?FinishWindowCloseAsync"),
             "window closing retires channel actions before any deferred close drain");
         var overlayUpdate = Regex.Match(code, @"private void UpdatePlayerOverlay\(\)[\s\S]*?\r?\n    \}").Value;
         StateTests.Verify(Regex.IsMatch(overlayUpdate,
@@ -428,7 +428,7 @@ internal static class WiringTests
             code.Contains("ResizePlayerTransport(args.NewSize.Width);") && code.Contains("var slotWidth = compact ? 48d : 78d;") &&
             code.Contains("((RectangleGeometry)slot.Clip).Rect = new Windows.Foundation.Rect(0, 0, slotWidth, slot.Height);") &&
             code.Contains("transform.X = timeTransform.X = volumeRevealed ? 0 : -slotWidth;") &&
-            Regex.IsMatch(windowClose, @"if \(allowWindowClose\) return;\s*playerFlyoutsClosing = true;\s*RetireSubscriptionContext\(\);\s*HidePlayerFlyouts\(\);") &&
+            Regex.IsMatch(windowClose, @"if \(allowWindowClose\) return;\s*playerFlyoutsClosing = true;\s*playback\.BeginWindowClose\(\);\s*RetireSubscriptionContext\(\);\s*HidePlayerFlyouts\(\);") &&
             code.Contains("InteractivePlayer => !closed && !playerFlyoutsClosing"),
             "direct icons fit their slots, compact transport reflows the reserved volume slot, and startup of window close retires the flyouts");
         StateTests.Verify(code.Contains("RefreshCaptionCatalog(showTheater ? source?.Catalog : null);") &&
@@ -438,7 +438,7 @@ internal static class WiringTests
         StateTests.Verify(Regex.IsMatch(captionCode, @"captionRequest = null;\s*previous\?\.Cancel\(\);") &&
             Regex.IsMatch(captionCode, @"await playbackResolver\.GetCaptionCuesAsync\(catalog, track, request.Token\)[\s\S]*?!ReferenceEquals\(captionRequest, request\)[\s\S]*?!OwnsCaptionCatalog\(catalog\)[\s\S]*?captionTimeline = timeline;"),
             "a superseded language, Off, or video replacement cannot render delayed caption data");
-        StateTests.Verify(Regex.IsMatch(code, @"private void OnWindowClosing\([^\r\n]*\)\s*\{\s*if \(allowWindowClose\) return;[\s\S]*?RetireCaptionsForClose\(\);\s*if \(drainingWindowWatch\)") &&
+        StateTests.Verify(Regex.IsMatch(code, @"private void OnWindowClosing\([^\r\n]*\)\s*\{\s*if \(allowWindowClose\) return;\s*playerFlyoutsClosing = true;\s*playback\.BeginWindowClose\(\);[\s\S]*?RetireCaptionsForClose\(\);\s*if \(drainingWindowWatch\)") &&
             Regex.IsMatch(captionCode, @"void RetireCaptionsForClose\(\)\s*\{\s*captionsClosing = true;\s*RefreshCaptionCatalog\(null\);") &&
             Regex.IsMatch(captionCode, @"bool OwnsCaptionCatalog\(PlaybackMedia catalog\) => !closed && !captionsClosing") &&
             captionCode.Contains("|| !OwnsCaptionCatalog(catalog)) return;"),
@@ -577,7 +577,7 @@ internal static class WiringTests
         StateTests.Verify(Regex.IsMatch(progressCode, @"progressCopy\.Click \+= \(_, _\) => CopyPlaybackSummary\(\);") &&
             Regex.IsMatch(progressCode, @"void CopyPlaybackSummary\(\)\s*\{\s*if \(closed \|\| !playerProgressOpen \|\| settingsVisible[^;]+return;") &&
             progressCode.Contains("PlaybackProgressSummary.Format(state, startupAutoHeight, AppVersion,") &&
-            progressCode.Contains("selected.VideoId, playback.StartupRetryCount, playback.PreviousStartup)") &&
+            progressCode.Contains("selected.VideoId, playback.StartupRetryCount, playback.PreviousStartup, playback.StartupAttemptIsAutomatic)") &&
             progressCode.Contains("Includes the YouTube video ID. Review before sharing an unlisted video.") &&
             Regex.Matches(progressCode, @"\bClipboard\.").Count == 1 &&
             progressCode.Contains("IsAllowedInHistory = false, IsRoamable = false") &&
@@ -590,10 +590,19 @@ internal static class WiringTests
             Named("StartupQualityChooser").Parent == Named("WatchHistorySync").Parent,
             "Playback Settings keeps Auto startup quality and history reporting, with no reachability preference");
         StateTests.Verify(Regex.IsMatch(code, @"StartStartupTiming\(\)\s*\{\s*startupAutoHeight = startupQuality;\s*return PlaybackTiming\.StartForStartup\(\);") &&
-            Regex.IsMatch(code, @"StartStartupTiming\)\s*\{\s*FindRecentProgressAsync = \(id, ct\) => controller\?\.FindRecentProgressAsync\(id, ct\)") &&
+            Regex.IsMatch(code, @"StartStartupTiming\)\s*\{\s*StartupRetryDelay = Task\.Delay,\s*FindRecentProgressAsync = \(id, ct\) => controller\?\.FindRecentProgressAsync\(id, ct\)") &&
             code.Contains("CreateAsync(playbackResolver, media, ct, timing, startupAutoHeight)") &&
             Regex.IsMatch(progressCode, @"displayedStartup = timing;\s*discoveryToggle\.IsChecked = false;\s*playerReadyToggle\.IsChecked = false;\s*SetCopyFeedback\(string\.Empty\);"),
             "each new attempt, including Retry, captures its settings and clears the previous disclosure and clipboard feedback");
+        var recoveryStatus = Named("PlayerStartupRecovery");
+        StateTests.Verify(recoveryStatus.Parent?.Parent == Named("PlayerStage") &&
+            (string?)recoveryStatus.Attribute("Visibility") == "Collapsed" &&
+            (string?)recoveryStatus.Attribute("TextWrapping") == "Wrap" &&
+            (string?)recoveryStatus.Attribute("AutomationProperties.LiveSetting") == "Polite" &&
+            (string?)recoveryStatus.Parent?.Attribute("IsHitTestVisible") == "False" &&
+            code.Contains("UpdateStartupRecovery();") && progressCode.Contains("status.Visibility = ToVisibility(message.Length > 0);") &&
+            progressCode.Contains("Still trying to start playback"),
+            "automatic retry status is visible directly on the common stage, accessible, and never blocks the close action");
         StateTests.Verify(!progressCode.Contains("Timing is for this startup attempt", StringComparison.Ordinal) &&
             progressCode.Contains("progressNote.Visibility = ToVisibility(note.Length > 0);") &&
             progressCode.Contains("Playback started, then stopped. You can retry."),
@@ -826,8 +835,8 @@ internal static class WiringTests
             code.Contains("await active.StartFromPositionAsync(resumePosition, OwnsStartup)") &&
             code.Contains("playerAudio.ToggleMute()"),
             "new videos inherit window volume and mute before they can play");
-        StateTests.Verify(Regex.IsMatch(code, @"active\.Failed \+= \(\) =>\s*\{\s*if \(active\.StartingFromPosition\) playback\.FailHistoryResume\(active\);\s*else playback\.Fail\(active\);") &&
-            code.Contains("!await active.StartFromPositionAsync(resumePosition, OwnsStartup) && OwnsStartup())"),
+        StateTests.Verify(code.Contains("active.Failed += () => _ = playback.FailInitialPlaybackAsync(active, active.StartingFromPosition, active.StartupRetryAllowed);") &&
+            Regex.IsMatch(code, @"!await active\.StartFromPositionAsync\(resumePosition, OwnsStartup\) && OwnsStartup\(\)\)\s*await playback\.FailInitialPlaybackAsync\(active, historyResume: true, canRetry: active\.StartupRetryAllowed\);"),
             "either native failure callback order during startup preserves Retry from the beginning");
         StateTests.Verify(code.Contains("ChangeQualityAsync(active, height") && code.Contains("playbackResolver.ForQuality(active.Catalog, height)"), "native quality menu drives the validated manifest switch");
         StateTests.Verify(!names.ContainsKey("PlayerOverlayNext") && !names.ContainsKey("PlayerNextButton") &&

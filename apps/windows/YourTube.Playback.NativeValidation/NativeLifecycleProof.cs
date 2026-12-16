@@ -9,6 +9,65 @@ namespace YourTube.Playback.NativeValidation;
 
 internal static class NativeLifecycleProof
 {
+    public static async Task<object> CheckStartupRecoveryAsync(MediaPlayerElement element, FixtureResolver resolver, bool rejectResource = false)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = deadline.Token;
+        var heldRead = new HeldReadResolver(resolver);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var card = new HistoryVideo(FixtureResolver.PrimaryId, "Startup retry fixture", "YouTube validation", "", null);
+        int resolves = 0;
+        NativePlaybackSession? opened = null;
+        using var controller = new PlaybackController<NativePlaybackSession>(async (id, lifetime, timing) =>
+        {
+            IPlaybackResolver transport = ++resolves == 1 ? heldRead : resolver;
+            var media = await transport.ResolveAsync(id, lifetime);
+            timing!.Mark(PlaybackTimingStage.CompatibleStreamsFound);
+            timing.Mark(PlaybackTimingStage.DashAssemblyCompleted);
+            return new(await NativePlaybackSource.CreateAsync(transport, media, lifetime, timing), element);
+        }, PlaybackTiming.StartForStartup) { StartupRetryDelay = (_, lifetime) => release.Task.WaitAsync(lifetime) };
+        controller.Changed += () =>
+        {
+            if (controller.Active is not { } active || ReferenceEquals(active, opened)) return;
+            opened = active;
+            active.Failed += () => _ = controller.FailInitialPlaybackAsync(active, canRetry: active.StartupRetryAllowed);
+            active.Prepare(muted: true);
+            active.Open();
+            if (!active.HasFailed) active.Play();
+        };
+        controller.SetContext(true, new object(), BrowseView.History, new[] { card });
+        try
+        {
+            await controller.SelectAsync(card).WaitAsync(token);
+            var first = controller.Active!;
+            await Until(() => heldRead.Ready, first, token);
+            heldRead.Fail(rejectResource ? new PlaybackException("unsafe_resource", "Controlled resource rejection.") : null);
+            await Until(() => (controller.RetryingStartup || controller.Error is not null) && first.OutstandingDownloads == 0, null, token);
+            if (rejectResource)
+            {
+                Require(first.CallbackFailed && first.TeardownCompleted && !controller.RetryingStartup &&
+                    controller.Error is not null && controller.Active is null && resolves == 1);
+                return new { stoppedAtPolicyRejection = true, resolvedAttempts = resolves };
+            }
+            Require(first.CallbackFailed && first.TeardownCompleted && element.MediaPlayer is null && controller.Error is null && resolves == 1);
+            release.SetResult();
+            await Until(() => controller.Active is not null, null, token);
+            var recovered = controller.Active!;
+            await Until(() =>
+            {
+                var playback = recovered.Player.PlaybackSession;
+                var position = playback.PlaybackState == MediaPlaybackState.Playing ? playback.Position : (TimeSpan?)null;
+                controller.StartupTiming!.ObserveStartupClock(position);
+                return !controller.RetryingStartup && position > TimeSpan.FromMilliseconds(500) &&
+                    playback.NaturalVideoHeight > 0 && recovered.Item.AudioTracks.Count > 0;
+            }, recovered, token);
+            Require(resolves == 2 && controller.StartupRetryCount == 1 && controller.PreviousStartup is { Failed: true } &&
+                controller.StartupTiming?.ReadStartup() is { Completed: PlaybackStartupSnapshot.StepCount } && controller.Error is null);
+            return new { retiredFailedSource = true, recoveredWithoutClick = true, resolvedAttempts = resolves, retryStatusCleared = true };
+        }
+        finally { heldRead.Cancel(); }
+    }
+
     public static async Task<object> CheckQualityHandoffAsync(MediaPlayerElement element, FixtureResolver resolver, Action<string> stage)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -163,7 +222,7 @@ internal static class NativeLifecycleProof
         public bool Released => completion.Task.IsCompleted;
         public bool CompletedSuccessfully => completion.Task.IsCompletedSuccessfully;
         public void Release() => completion.SetResult(ready.Task.Result);
-        public void Fail() => completion.SetException(new InvalidOperationException("Injected native download failure."));
+        public void Fail(Exception? error = null) => completion.SetException(error ?? new InvalidOperationException("Injected native download failure."));
         public void Cancel() => completion.TrySetCanceled();
         public Task<PlaybackMedia> ResolveAsync(string id, CancellationToken ct = default) => inner.ResolveAsync(id, ct);
         public Task<PlaybackResource> ReadResourceAsync(PlaybackMedia media, Uri uri, ulong? offset, ulong? length, CancellationToken ct = default)

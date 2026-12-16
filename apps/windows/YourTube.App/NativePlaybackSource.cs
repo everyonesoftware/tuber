@@ -27,12 +27,15 @@ internal sealed class NativePlaybackSource : IDisposable
     private int firstReadRequested;
     private int deferralCompletionFailures;
     private int failed;
+    private const int RetryableReadFailure = 1;
+    private const int RejectedRead = 2;
     public PlaybackMedia Media { get; }
     public PlaybackTiming? Timing { get; }
     public MediaSource Source { get; private set; } = null!;
     // Stable notification only: never forward WinRT errors, URLs or provider responses.
     public event Action? Failed;
     public bool HasFailed => Volatile.Read(ref failed) != 0;
+    public bool StartupRetryAllowed => Volatile.Read(ref failed) != RejectedRead;
     public int OutstandingDownloads => Volatile.Read(ref outstandingDownloads);
     public int SuccessfulDownloads => Volatile.Read(ref successfulDownloads);
     public bool TeardownCompleted => closedCleanly && Volatile.Read(ref deferralCompletionFailures) == 0;
@@ -171,13 +174,15 @@ internal sealed class NativePlaybackSource : IDisposable
                 if (Interlocked.Increment(ref successfulDownloads) == 1) Timing?.Mark(PlaybackTimingStage.NativeFirstSuccessfulRead);
             }
         }
-        catch
+        catch (Exception error)
         {
             lock (downloadGate)
             {
                 if (!stopping && !token.IsCancellationRequested && !HasFailed)
                 {
-                    Volatile.Write(ref failed, 1);
+                    // Carry only the retry eligibility across the native callback boundary.
+                    Volatile.Write(ref failed, error is PlaybackException { Code: "unsafe_resource" or "invalid_range" or "unsupported_media" }
+                        ? RejectedRead : RetryableReadFailure);
                     Timing?.FailStartup();
                     notify = true;
                 }

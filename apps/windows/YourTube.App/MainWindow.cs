@@ -127,6 +127,7 @@ internal sealed partial class MainWindow : Window
             async (media, ct, timing) => new NativePlaybackSession(await NativePlaybackSource.CreateAsync(playbackResolver, media, ct, timing, startupAutoHeight), theater),
             StartStartupTiming)
         {
+            StartupRetryDelay = Task.Delay,
             FindRecentProgressAsync = (id, ct) => controller?.FindRecentProgressAsync(id, ct) ?? Task.FromResult<int?>(null)
         };
         playback.Changed += RenderPlayback;
@@ -702,11 +703,7 @@ internal sealed partial class MainWindow : Window
                 var active = source;
                 try
                 {
-                    active.Failed += () =>
-                    {
-                        if (active.StartingFromPosition) playback.FailHistoryResume(active);
-                        else playback.Fail(active);
-                    };
+                    active.Failed += () => _ = playback.FailInitialPlaybackAsync(active, active.StartingFromPosition, active.StartupRetryAllowed);
                     active.Ready += () => { if (ReferenceEquals(playback.Active, active)) RenderPlayback(); };
                     WireStartupEnd(active);
                     active.Prepare();
@@ -720,7 +717,7 @@ internal sealed partial class MainWindow : Window
                     }
                     source = playback.Active;
                 }
-                catch { playback.Fail(active); source = playback.Active; }
+                catch { _ = playback.FailInitialPlaybackAsync(active, canRetry: active.StartupRetryAllowed); source = playback.Active; }
             }
         }
         C<TextBlock>("PlayerTitle").Text = source?.Media.Title ?? selected?.Title ?? "";
@@ -746,8 +743,7 @@ internal sealed partial class MainWindow : Window
         C<Button>("PlayerRetryButton").Visibility = ToVisibility(playback.Error is not null);
         C<Button>("PlayerRetryButton").IsEnabled = selected is not null && !playback.Busy;
         C<Button>("PlayerOpenYouTubeButton").IsEnabled = selected is not null;
-        C<ProgressRing>("PlayerBusyRing").IsActive = playback.Busy;
-        C<ProgressRing>("PlayerBusyRing").Visibility = ToVisibility(playback.Busy);
+        UpdateStartupRecovery();
         UpdateVideoAccountContext(showTheater && !showChannelDetails ? selected : null);
         UpdatePlayerOverlay();
         if (playerProgressOpen) RenderPlaybackProgress();
@@ -785,9 +781,9 @@ internal sealed partial class MainWindow : Window
         try
         {
             if (!await active.StartFromPositionAsync(resumePosition, OwnsStartup) && OwnsStartup())
-                playback.FailHistoryResume(active);
+                await playback.FailInitialPlaybackAsync(active, historyResume: true, canRetry: active.StartupRetryAllowed);
         }
-        catch { if (OwnsStartup()) playback.FailHistoryResume(active); }
+        catch { if (OwnsStartup()) await playback.FailInitialPlaybackAsync(active, historyResume: true, canRetry: active.StartupRetryAllowed); }
         if (OwnsStartup() && !active.HasFailed) RenderPlayback();
     }
 
@@ -1437,6 +1433,7 @@ internal sealed partial class MainWindow : Window
                 UpdateCaptionText(view.Position);
                 playback.StartupTiming?.ObserveStartupClock(!playback.QualityBusy &&
                     view.PlaybackState == MediaPlaybackState.Playing ? view.Position : null, view.PlaybackRate);
+                if (C<TextBlock>("PlayerStartupRecovery").Visibility == Visibility.Visible) UpdateStartupRecovery();
                 ObserveWatchProgress(view);
                 UpdateSponsorPlayback(session, view);
                 var seek = C<Slider>("PlayerSeek");
@@ -1556,6 +1553,7 @@ internal sealed partial class MainWindow : Window
     {
         if (allowWindowClose) return;
         playerFlyoutsClosing = true;
+        playback.BeginWindowClose();
         RetireSubscriptionContext();
         HidePlayerFlyouts();
         RetireVideoAccountContext();

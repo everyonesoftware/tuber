@@ -41,8 +41,28 @@ internal sealed partial class MainWindow
     private void WireStartupEnd(NativePlaybackSession session) => session.Ended += () =>
     {
         if (closed || !ReferenceEquals(playback.Active, session)) return;
+        UpdateStartupRecovery();
         if (playerProgressOpen) RenderPlaybackProgress();
     };
+
+    private string StartupRecoveryText => playback.RetryingStartup
+        ? $"Still trying to start playback… Retry {playback.AutomaticStartupRetryNumber} of {PlaybackController<NativePlaybackSession>.MaxAutomaticStartupRetries}"
+        : string.Empty;
+
+    private void UpdateStartupRecovery()
+    {
+        string message = StartupRecoveryText;
+        var status = C<TextBlock>("PlayerStartupRecovery");
+        bool changed = status.Text != message;
+        SetText(status, message);
+        status.Visibility = ToVisibility(message.Length > 0);
+        var ring = C<ProgressRing>("PlayerBusyRing");
+        bool busy = playback.Busy || message.Length > 0;
+        ring.IsActive = busy;
+        ring.Visibility = ToVisibility(busy);
+        if (changed && message.Length > 0 && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            FrameworkElementAutomationPeer.CreatePeerForElement(status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
 
     private void WirePlaybackProgress()
     {
@@ -149,7 +169,7 @@ internal sealed partial class MainWindow
             timing.ReadStartup() is not { } state) return;
         var package = new DataPackage();
         package.SetText(PlaybackProgressSummary.Format(state, startupAutoHeight, AppVersion,
-            selected.VideoId, playback.StartupRetryCount, playback.PreviousStartup));
+            selected.VideoId, playback.StartupRetryCount, playback.PreviousStartup, playback.StartupAttemptIsAutomatic));
         bool copied;
         try
         {
@@ -183,12 +203,13 @@ internal sealed partial class MainWindow
         }
         progressCopy.IsEnabled = true;
         bool started = state.Completed == PlaybackStartupSnapshot.StepCount;
-        SetText(progressSummary, state.Failed ? "Couldn’t start playback" : started ? "Playback started" :
+        string recovery = StartupRecoveryText;
+        SetText(progressSummary, recovery.Length > 0 ? recovery : state.Failed ? "Couldn’t start playback" : started ? "Playback started" :
             state.EndedUnconfirmed ? "Video ended" : state.SourceReplaced ? "Original player source replaced" :
             $"{state.Completed} of {PlaybackStartupSnapshot.StepCount} steps complete");
         SetText(progressTotal, Seconds(state.ElapsedMs) + (started ? " to start" : " elapsed"));
         bool canRetry = playback.Error is not null && !playback.Busy;
-        string note = state.Failed ? playback.Error ?? "Try loading this video again." : started
+        string note = state.Failed ? recovery.Length > 0 ? "Reloading the video with a fresh stream." : playback.Error ?? "Try loading this video again." : started
             ? (canRetry ? "Playback started, then stopped. You can retry." : string.Empty)
             : state.EndedUnconfirmed ? "The video ended before startup timing could be confirmed." :
             state.SourceReplaced ? "The original source changed before startup timing could be confirmed." : StartupNotes[state.Completed];

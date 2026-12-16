@@ -168,6 +168,11 @@ public sealed partial class ProofApplication : Application, Microsoft.UI.Xaml.Ma
                 stage = "player-ready-diagnostics";
                 var playerReady = await PlayerReadyProof.RunAsync(element);
                 Write(evidence, "player-ready.json", new { sourceSha, playerReady });
+                stage = "automatic-startup-recovery";
+                var startupRecovery = await NativeLifecycleProof.CheckStartupRecoveryAsync(element, (FixtureResolver)resolver);
+                stage = "startup-resource-rejection";
+                var policyRejection = await NativeLifecycleProof.CheckStartupRecoveryAsync(element, (FixtureResolver)resolver, rejectResource: true);
+                Write(evidence, "startup-recovery.json", new { sourceSha, startupRecovery, policyRejection });
                 stage = "history-resume";
                 await CheckHistoryResumeAsync(element, resolver, mediaById[FixtureResolver.PrimaryId]);
                 stage = "quality-handoff";

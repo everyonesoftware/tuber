@@ -29,6 +29,9 @@ internal static class PlaybackStateTests
         await RecentHistoryRefreshTimeout();
         await RecentHistoryFallback();
         await SubscriptionPlaybackRetriesFailedPrefetch();
+        await AutomaticRetryRecoversStreamPreparation();
+        await AutomaticRetryRetiresNativeFailure();
+        await AutomaticRetryStopsOrCancels();
         await StartupTracksOnlyTheCurrentAttempt();
         await QualitySwitchCommitsOnlyWhenPrepared();
         await QualityFailuresPreserveCommittedPlayback();
@@ -39,6 +42,119 @@ internal static class PlaybackStateTests
         await QualityDeadline();
         Console.WriteLine("PASS: quality commit, rollback, lifetime transfer and stale completion rejection.");
     }
+    private static async Task AutomaticRetryRecoversStreamPreparation()
+    {
+        int attempts = 0, attached = 0;
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var proceed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var media = new PlaybackMedia(A.VideoId, A.Title, A.Channel, "", TimeSpan.FromMinutes(1), DateTimeOffset.UtcNow.AddHours(1), [], new("https://www.youtube.com/fixture.mpd"), []);
+        using var player = new PlaybackController<Handle>((_, _, timing) =>
+        {
+            timing?.Mark(PlaybackTimingStage.CompatibleStreamsFound);
+            return ++attempts == 1
+                ? Task.FromException<PlaybackMedia>(new PlaybackException("media_unavailable", "fixture"))
+                : Task.FromResult(media);
+        }, (_, _, _) =>
+        {
+            attached++;
+            return Task.FromResult(new Handle());
+        }, PlaybackTiming.StartForStartup)
+        {
+            StartupRetryDelay = (_, token) => { waiting.SetResult(); return proceed.Task.WaitAsync(token); }
+        };
+        player.SetContext(true, new object(), BrowseView.History, [A]);
+        var startup = player.SelectAsync(A);
+        await Task.WhenAny(startup, waiting.Task);
+        StateTests.Verify(waiting.Task.IsCompletedSuccessfully && player.Busy && player.RetryingStartup && player.Error is null && attached == 0,
+            "a failed media preparation enters visible retry wait instead of showing the terminal error");
+        proceed.SetResult();
+        await startup;
+        StateTests.Verify(attempts == 2 && attached == 1 && player.Active is not null && player.Error is null &&
+            player.StartupRetryCount == 1 && player.StartupAttemptIsAutomatic && player.PreviousStartup is { Failed: true, Completed: 1 },
+            "automatic retry resolves fresh media and retains the failed preparation timing");
+        Console.WriteLine("PASS: failed stream preparation retries automatically with fresh media and scoped diagnostics.");
+    }
+
+    private static async Task AutomaticRetryRetiresNativeFailure()
+    {
+        var proceed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var partial = A with { PercentWatched = 25 };
+        using var player = new PlaybackController<Handle>((_, _, timing) =>
+        {
+            timing!.Mark(PlaybackTimingStage.CompatibleStreamsFound);
+            timing.Mark(PlaybackTimingStage.DashAssemblyCompleted);
+            timing.Mark(PlaybackTimingStage.NativePlayRequested);
+            return Task.FromResult(new Handle());
+        }, PlaybackTiming.StartForStartup) { StartupRetryDelay = (_, token) => proceed.Task.WaitAsync(token) };
+        player.SetContext(true, new object(), BrowseView.History, [partial]);
+        await player.SelectAsync(partial);
+        var failed = player.Active!;
+        var recovery = player.FailInitialPlaybackAsync(failed, historyResume: true);
+        StateTests.Verify(failed.Disposed && player.Active is null && player.RetryingStartup && player.Error is null,
+            "native startup failure retires the player before entering retry");
+        await player.FailInitialPlaybackAsync(failed, historyResume: true);
+        proceed.SetResult();
+        await recovery;
+        var active = player.Active!;
+        StateTests.Verify(active is not null && !ReferenceEquals(failed, active) && player.StartupRetryCount == 1 &&
+            player.HistoryResumePosition(TimeSpan.FromMinutes(1)) is null && player.RetryingStartup,
+            "stale callbacks do not schedule another retry and the replacement starts at zero after a failed resume");
+        player.StartupTiming!.Mark(PlaybackTimingStage.NativePlaybackEnded);
+        await player.FailInitialPlaybackAsync(active!);
+        StateTests.Verify(!player.RetryingStartup && player.Error is not null && player.StartupRetryCount == 1,
+            "native errors after startup has ended do not reopen the video");
+        Console.WriteLine("PASS: native startup retry retires the failed source, ignores stale callbacks and preserves resume fallback.");
+    }
+
+    private static async Task AutomaticRetryStopsOrCancels()
+    {
+        foreach (var code in new[] { "network_error", "unsupported_media", "unsafe_resource" })
+        {
+            var delays = new List<TimeSpan>();
+            int attempts = 0;
+            using var player = new PlaybackController<Handle>((_, _, _) =>
+            {
+                attempts++;
+                return Task.FromException<Handle>(new PlaybackException(code, "fixture"));
+            }, PlaybackTiming.StartForStartup)
+            {
+                StartupRetryDelay = (duration, _) => { delays.Add(duration); return Task.CompletedTask; }
+            };
+            player.SetContext(true, new object(), BrowseView.History, [A]);
+            await player.SelectAsync(A);
+            StateTests.Verify(player.Error is not null && !player.RetryingStartup && !player.Busy,
+                "permanent or exhausted startup failure offers manual action instead of spinning");
+            StateTests.Verify(code == "network_error" ? attempts == 3 && delays.Count == 2 && delays[1] > delays[0]
+                : attempts == 1 && delays.Count == 0, "startup retry backoff is bounded and never retries unsupported or unsafe sources");
+        }
+        foreach (var close in new[] { false, true })
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken backoff = default;
+            var requests = new List<string>();
+            using var player = new PlaybackController<Handle>((id, _, _) =>
+            {
+                requests.Add(id);
+                return id == A.VideoId ? Task.FromException<Handle>(new PlaybackException("network_error", "fixture")) : Task.FromResult(new Handle());
+            }, PlaybackTiming.StartForStartup) { StartupRetryDelay = (_, token) => { backoff = token; return release.Task; } };
+            player.SetContext(true, new object(), BrowseView.History, [A, B]);
+            var pending = player.SelectAsync(A);
+            StateTests.Verify(player.RetryingStartup, "a held automatic retry is visible");
+            if (close)
+            {
+                player.BeginWindowClose();
+                await player.SelectAsync(B); // The window can remain open while its History/export drain runs.
+            }
+            else await player.SelectAsync(B);
+            release.SetResult();
+            await pending;
+            StateTests.Verify(backoff.IsCancellationRequested && requests.Count(id => id == A.VideoId) == 1 && !player.RetryingStartup &&
+                (close ? player.Active is null && requests.Count == 1 : player.Selected == B && player.Active is not null),
+                "retired retry cannot reopen a closed or superseded video even if backoff ignores cancellation");
+        }
+        Console.WriteLine("PASS: automatic retry is bounded, skips terminal sources, and is canceled on close or replacement.");
+    }
+
     private static async Task HistoryResume()
     {
         var account = new object();

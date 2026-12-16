@@ -80,6 +80,9 @@ internal static class PlaybackProgressSummaryTests
                 "Previous startup: Couldn’t start playback (0.890 s)\n" +
                 "CPU load before/after retry (if known): [add here]\nStartup: Playback started"),
                 "a successful retry copies both startup outcomes without copying arbitrary diagnostics from the prior attempt");
+            Equal(retry.Replace("Playback attempt: Retry 2", "Playback attempt: Automatic retry 2", StringComparison.Ordinal),
+                PlaybackProgressSummary.Format(success, autoHeight, version, videoId, 2, failed, automatic: true),
+                "automatic recovery is distinguishable without losing the immediate prior outcome");
             foreach (var invalidId in new[] { videoId + "\n", "https://www.youtube.com/watch?v=" + videoId, "aaaaaaaaaaé" })
                 Equal(partial, PlaybackProgressSummary.Format(failed, 0, version, invalidId), "no arbitrary source identity or raw URL in the copy");
             Check(partial.Contains("Startup: Couldn’t start playback\nTotal startup time: 0.890 s") &&
