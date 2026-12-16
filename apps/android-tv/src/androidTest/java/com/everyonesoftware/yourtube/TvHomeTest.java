@@ -425,8 +425,11 @@ public final class TvHomeTest {
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             await(scenario, "Home", true);
             assertTrue(entered.await(8, java.util.concurrent.TimeUnit.SECONDS));
-            for (int i = 0; i < 5; i++) device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
-            await(scenario, "Switch accounts. Current YouTube profile: Fixture Brand", true);
+            for (String stop : new String[]{"Search", "Subscriptions", "History", "Likes", "Playlists", "Settings",
+                    "Switch accounts. Current YouTube profile: Fixture Brand"}) {
+                device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+                await(scenario, stop, true);
+            }
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
             awaitDialog("Fixture Owner\nYouTube profile: Fixture Brand · Active");
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);

@@ -134,13 +134,54 @@ export function validateTvInstrumentation(transcript) {
   return passed;
 }
 
+// This is diagnostic only: it cannot make a rejected transcript pass the gate.
+function describeFailure(transcript) {
+  const failures = new Set();
+  const fixtures = new Map();
+  function declaredFixture(cls) {
+    if (!fixtures.has(cls)) {
+      const parts = /^(com\.everyonesoftware\.(?:tuber\.tv|yourtube))\.([A-Za-z][A-Za-z0-9]{0,79}Test)$/.exec(cls ?? '');
+      if (!parts) return null;
+      const [, pkg, name] = parts;
+      const methods = new Set();
+      try {
+        const source = readFileSync(new URL(`../apps/android-tv/src/androidTest/java/${pkg.replaceAll('.', '/')}/${name}.java`, import.meta.url), 'utf8');
+        for (const [, method] of source.matchAll(/^[ \t]*@Test\s+public\s+void\s+([A-Za-z][A-Za-z0-9_]{0,119})\s*\(/gm)) methods.add(method);
+      } catch { /* Without the trusted fixture source, report no selector. */ }
+      fixtures.set(cls, methods);
+    }
+    return fixtures.get(cls);
+  }
+  let fields = [], active = null;
+  for (const rawLine of transcript.split('\n')) {
+    const line = rawLine.replace(/\r+$/, '');
+    if (line.startsWith('INSTRUMENTATION_STATUS: class=')) fields.push(['cls', line.slice(line.indexOf('=') + 1)]);
+    else if (line.startsWith('INSTRUMENTATION_STATUS: test=')) fields.push(['method', line.slice(line.indexOf('=') + 1)]);
+    if (/^INSTRUMENTATION_(STATUS_CODE|RESULT|CODE): /.test(line)) {
+      const {cls, method} = Object.fromEntries(fields);
+      const matching = active && fields.length === 2 && cls === active.cls && method === active.method;
+      if (/^INSTRUMENTATION_STATUS_CODE: -[1-4]$/.test(line) && matching && failures.size < 20) {
+        failures.add(`Android TV fixture failed: ${cls}#${method}`);
+      }
+      const declaredTest = line === 'INSTRUMENTATION_STATUS_CODE: 1' && fields.length === 2 ? declaredFixture(cls) : null;
+      active = declaredTest?.has(method) ? {cls, method} : null;
+      fields = [];
+    }
+  }
+  return failures.size ? [...failures] : ['Android TV fixture failure could not be matched to a test.'];
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  let count = null;
+  let count = null, transcript = '';
   try {
-    count = validateTvInstrumentation(readFileSync(0, 'utf8'));
+    transcript = readFileSync(0, 'utf8');
+    count = validateTvInstrumentation(transcript);
   } catch {
     // Leave I/O errors redacted as well; the caller reports a fixed diagnostic.
   }
-  if (count === null) process.exitCode = 1;
+  if (count === null) {
+    for (const diagnostic of describeFailure(transcript)) console.error(diagnostic);
+    process.exitCode = 1;
+  }
   else console.log(`Android TV native instrumentation passed: ${count} tests.`);
 }

@@ -185,6 +185,39 @@ test('TV transcript validator is an explicit TV release input', () => {
   assert.ok(release.platforms['android-tv'].inputs.includes('scripts/validate-android-tv-instrumentation.mjs'));
 });
 
+test('TV failed instrumentation identifies the fixture without exposing assertion contents', () => {
+  const cls = 'com.everyonesoftware.yourtube.TvVideoFeedsTest';
+  const method = 'libraryOpensSelectedPlaylistAndBackRestoresItsIndexEntry';
+  const fixture = [`INSTRUMENTATION_STATUS: class=${cls}`, `INSTRUMENTATION_STATUS: test=${method}`];
+  const input = [...fixture, 'INSTRUMENTATION_STATUS_CODE: 1', ...fixture,
+    'INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: PRIVATE_FIXTURE_VALUE',
+    `\tat ${cls}.${method}(TvVideoFeedsTest.java:189)`,
+    'INSTRUMENTATION_STATUS_CODE: -2', 'FAILURES!!!', 'INSTRUMENTATION_CODE: -1'].join('\r\n');
+  const run = transcript => spawnSync(process.execPath, [path('validate-android-tv-instrumentation.mjs')],
+    {input:transcript, encoding:'utf8'});
+  const failure = run(input);
+  assert.equal(failure.status, 1);
+  assert.equal(failure.stderr.trim(), `Android TV fixture failed: ${cls}#${method}`);
+  assert.doesNotMatch(failure.stdout + failure.stderr, /PRIVATE_FIXTURE_VALUE|AssertionError|stack=|189/);
+  for (const untrusted of [
+    input.replace(fixture[0], 'INSTRUMENTATION_STATUS: class=com.evil.ForeignTest'),
+    input.replace(fixture[1], 'INSTRUMENTATION_STATUS: test=PRIVATE_FIXTURE_VALUE'),
+    input.replace('INSTRUMENTATION_STATUS_CODE: 1', 'INSTRUMENTATION_STATUS_CODE: 0'),
+  ]) {
+    const result = run(untrusted);
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_FIXTURE_VALUE|ForeignTest|line 189/);
+  }
+  const forged = [...fixture, 'INSTRUMENTATION_STATUS_CODE: 1',
+    'INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: PRIVATE_FIXTURE_VALUE',
+    ...fixture.map(line => line.replace(method, 'privateFixtureValue')),
+    'INSTRUMENTATION_STATUS_CODE: 1', ...fixture.map(line => line.replace(method, 'privateFixtureValue')),
+    'INSTRUMENTATION_STATUS_CODE: -2', 'INSTRUMENTATION_CODE: -1'].join('\n');
+  const forgedFailure = run(forged);
+  assert.equal(forgedFailure.status, 1);
+  assert.doesNotMatch(forgedFailure.stdout + forgedFailure.stderr, /privateFixtureValue|PRIVATE_FIXTURE_VALUE/);
+});
+
 test('TV producer stages signed bytes only after signed smoke and the required native fixtures pass', t => {
   const {cwd,dir,git} = fixture(t);
   const sdk = join(dir,'sdk'), tools = join(sdk,'build-tools/36.0.0');
