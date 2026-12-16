@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_likes_signed_out">Connect YouTube in Settings to see your liked videos.</string>
+    <string name="library_playlists_signed_out">Connect YouTube in Settings to see your playlists.</string>
+    <string name="library_likes_empty">No liked videos yet.</string>
+    <string name="library_playlists_empty">No playlists yet.</string>
+    <string name="library_playlist_empty">No videos in this playlist.</string>
+    <string name="library_likes_failed">Couldn’t load liked videos.</string>
+    <string name="library_playlists_failed">Couldn’t load playlists. Select Playlists again to retry.</string>
+    <string name="library_playlist_failed">Couldn’t load playlist videos. Select the playlist again to retry.</string>
+    <string name="library_playlists_stale">Couldn’t refresh playlists. Showing the last loaded list.</string>
+    <string name="library_playlist_stale">Couldn’t refresh playlist videos. Showing the last loaded videos.</string>
+    <string name="library_more_failed">More items are unavailable. Press Down at the end to retry.</string>
+    <string name="library_loading">Loading…</string>
+    <string name="library_load_more">Load more</string>
+    <string name="library_retry_more">Retry loading more</string>
+    <string name="library_refresh">Refresh</string>
+
+    <string name="library_open_playlist">Open playlist</string>
+</resources>

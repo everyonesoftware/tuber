@@ -77,8 +77,9 @@ public final class TvFeedPrivacyTest {
         try (var fixture = new Fixture(); var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             var host = fixture.restoreHistory(scenario);
             await(host, BRAND, false);
-            View[] refresh = new View[1];
-            onMain(() -> refresh[0] = surface(host, "Refresh History", false));
+            View[] editor = new View[1];
+            onMain(() -> editor[0] = surface(host, "Search loaded History", false));
+            assertNotNull(editor[0]);
             click(host, BRAND_ACCOUNT, false);
             click(host, "Switch YouTube profile", true);
             await(host, "Fixture Owner · Personal profile", true);
@@ -91,8 +92,8 @@ public final class TvFeedPrivacyTest {
                     restore.awaitEntered();
                     // The profile commit is durable and its dialog callback has drained. The next
                     // directory read is held until both the stopped and resumed views are checked.
-                    onMain(() -> assertEquals("Stopped dialog commit exposed the refresh control",
-                            View.GONE, refresh[0].getVisibility()));
+                    onMain(() -> assertEquals("Stopped dialog commit exposed the History editor",
+                            View.GONE, editor[0].getVisibility()));
                     assertAbsent(host, BRAND, OWNER, "Refresh History");
                     scenario.moveToState(Lifecycle.State.RESUMED);
                     await(host, CHECKING, false);

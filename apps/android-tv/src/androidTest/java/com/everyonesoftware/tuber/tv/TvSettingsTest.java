@@ -12,6 +12,7 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.TextView;
 import androidx.test.core.app.ActivityScenario;
@@ -88,6 +89,48 @@ public final class TvSettingsTest {
         }
     }
 
+    @Test public void searchUnderlineFollowsPaletteWithoutReplacingEditor() throws Exception {
+        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+            openSearch(scenario);
+            var original = new AtomicReference<EditText>();
+            scenario.onActivity(a -> {
+                var editor = (EditText) a.getCurrentFocus();
+                original.set(editor);
+                assertUnderline(editor, TvAppearance.Palette.ROOT_CELLAR);
+            });
+            key(KeyEvent.KEYCODE_BACK);
+            await(scenario, "Back to Search rail", a -> focused(a, "Search"));
+            key(KeyEvent.KEYCODE_DPAD_UP);
+            openSettings(scenario);
+            scenario.onActivity(a -> assertTrue(find(a.findViewById(android.R.id.content), "Ember Yam").performClick()));
+            await(scenario, "Ember Yam applied", a -> checked(a, "Ember Yam"));
+            key(KeyEvent.KEYCODE_BACK);
+            await(scenario, "Settings rail", a -> focused(a, "Settings"));
+            for (int i = 0; i < 6; i++) key(KeyEvent.KEYCODE_DPAD_UP);
+            openSearch(scenario);
+            scenario.onActivity(a -> {
+                var editor = (EditText) a.getCurrentFocus();
+                assertSame(original.get(), editor);
+                assertUnderline(editor, TvAppearance.Palette.EMBER_YAM);
+            });
+        }
+    }
+
+    private static void openSearch(ActivityScenario<LivingRoomActivity> scenario) throws Exception {
+        await(scenario, "Home rail", a -> focused(a, "Home"));
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
+        await(scenario, "Search editor focused", a -> focused(a, "Search videos"));
+    }
+
+    private static void assertUnderline(EditText editor, TvAppearance.Palette palette) {
+        var tint = editor.getBackgroundTintList();
+        assertTrue("Search underline must be tinted by the current palette", tint != null);
+        assertEquals(palette.accent, tint.getColorForState(editor.getDrawableState(), 0));
+        assertEquals(palette.muted, tint.getDefaultColor());
+    }
+
     @SuppressWarnings("deprecation")
     @Test public void settingsShowsInstalledTvPackageVersion() throws Exception {
         Context context = context();
@@ -104,9 +147,11 @@ public final class TvSettingsTest {
 
     private static void openSettings(ActivityScenario<LivingRoomActivity> scenario) throws Exception {
         await(scenario, "Home rail", a -> focused(a, "Home"));
-        for (int i = 0; i < 4; i++) key(KeyEvent.KEYCODE_DPAD_DOWN);
+        for (int i = 0; i < 6; i++) key(KeyEvent.KEYCODE_DPAD_DOWN);
         await(scenario, "Settings launcher", a -> focused(a, "Settings"));
         key(KeyEvent.KEYCODE_DPAD_CENTER);
+        await(scenario, "Selection keeps focus on Settings", a -> focused(a, "Settings"));
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
         await(scenario, "Settings Back to Home", a -> focused(a, "Back to Home"));
     }
 

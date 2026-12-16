@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="feed_refresh_subscriptions">Refresh Subscriptions</string>
-    <string name="feed_refresh_history">Refresh History</string>
+
     <string name="feed_subscriptions_signed_out">Connect YouTube in Settings to see your subscriptions.</string>
     <string name="feed_history_signed_out">Connect YouTube in Settings to see your watch history.</string>
 

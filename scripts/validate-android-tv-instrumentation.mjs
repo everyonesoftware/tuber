@@ -30,6 +30,7 @@ const requiredMethods = [
   ]],
   ['com.everyonesoftware.yourtube.TvVideoFeedsTest', [
     'privateFeedsReadOnePagePreserveRowsAndReturnFocus',
+    'libraryOpensSelectedPlaylistAndBackRestoresItsIndexEntry',
   ]],
   ['com.everyonesoftware.yourtube.TvPlaybackResumeTest', [
     'restoresManualQualityOnSameActivityWithNewPlayer',

@@ -74,6 +74,9 @@ public final class TvSubscriptionFiltersTest {
                     yield switch (route) {
                         case "FEsubscriptions" -> catalog(requests.indexOf(route) != requests.lastIndexOf(route));
                         case FIRST -> {
+                            if (java.util.Collections.frequency(requests, FIRST) == 3) {
+                                yield page("first-body", video("fixture0108", "Fresh first channel upload"));
+                            }
                             if (requests.indexOf(FIRST) != requests.lastIndexOf(FIRST)) yield reply(503, "{}");
                             openingChannel.countDown();
                             assertTrue(releaseChannel.await(15, TimeUnit.SECONDS));
@@ -115,8 +118,8 @@ public final class TvSubscriptionFiltersTest {
             await("No recommendations to show yet.", false);
             scenario.onActivity(activity -> assertTrue(find(activity.getWindow().getDecorView(), "Subscriptions", false).requestFocus()));
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(ALL, true);
             View first = await("Aggregate upload", false);
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, ALL);
             View second = await("Second aggregate tile", false);
             View third = await("Third aggregate tile", false);
             View allChoice = await(ALL, true);
@@ -132,7 +135,16 @@ public final class TvSubscriptionFiltersTest {
                 assertNull(find(decor, REFRESH, false));
                 assertTrue(hasVisibleText(decor, ALL));
             });
+            int[] channelWidths = new int[1];
+            scenario.onActivity(activity -> channelWidths[0] = ((View) scrollParent(allChoice).getParent()).getLayoutParams().width);
             move(KeyEvent.KEYCODE_DPAD_RIGHT, "Aggregate upload");
+            scenario.onActivity(activity -> {
+                assertEquals("Hide the label but retain its accessible name", "", ((android.widget.TextView) allChoice).getText().toString());
+                assertEquals(ALL, allChoice.getContentDescription().toString());
+                assertTrue("The icon strip should give space back to the grid",
+                        ((View) scrollParent(allChoice).getParent()).getLayoutParams().width < channelWidths[0]);
+                assertFalse("Hide channel names while the grid has focus", hasVisibleText(activity.getWindow().getDecorView(), CHANNEL));
+            });
             move(KeyEvent.KEYCODE_DPAD_RIGHT, "Second aggregate tile");
             key(KeyEvent.KEYCODE_DPAD_UP);
             assertSame(second, await("Second aggregate tile", true));
@@ -140,6 +152,8 @@ public final class TvSubscriptionFiltersTest {
             move(KeyEvent.KEYCODE_DPAD_LEFT, ALL);
             View railAll = await(ALL, true);
             scenario.onActivity(activity -> {
+                assertEquals(ALL, ((android.widget.TextView) railAll).getText().toString());
+                assertTrue("Restore channel names on returning to the list", hasVisibleText(activity.getWindow().getDecorView(), CHANNEL));
                 assertTrue(railAll.isSelected());
                 assertTrue("Channel choices must be beside the first tile", left(railAll) < left(first));
                 assertTrue("Three videos must fit in the same row", left(first) < left(second) && left(second) < left(third));
@@ -170,6 +184,15 @@ public final class TvSubscriptionFiltersTest {
             });
             move(KeyEvent.KEYCODE_DPAD_DOWN, CHANNEL);
             View directChoice = await(CHANNEL, true);
+            scenario.onActivity(activity -> {
+                var rail = find(activity.getWindow().getDecorView(), "Subscriptions", false);
+                assertRailBackground(rail, allChoice);
+                assertRailBackground(rail, directChoice);
+            });
+            move(KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertSame("Returning from the side rail should restore the browsed channel", directChoice, await(CHANNEL, true));
+            scenario.onActivity(activity -> assertFalse("Moving focus must not select the channel", directChoice.isSelected()));
             scenario.onActivity(activity -> {
                 var image = (ImageView) ((ViewGroup) directChoice.getParent()).getChildAt(1);
                 assertTrue(image.getWidth() > 0 && image.getRight() < directChoice.getPaddingStart());
@@ -208,16 +231,14 @@ public final class TvSubscriptionFiltersTest {
             absent("Aggregate upload", "Second channel upload");
             move(KeyEvent.KEYCODE_DPAD_RIGHT, "First channel upload");
             move(KeyEvent.KEYCODE_DPAD_LEFT, CHANNEL);
-            move(KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
+            assertEquals("Focus navigation must not reload the visible grid", List.of("FEsubscriptions", FIRST), requests);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await("Couldn’t refresh subscriptions.", false);
             scenario.onActivity(activity -> assertNull(directChoice.getForeground()));
             await("First channel upload", false);
             move(KeyEvent.KEYCODE_DPAD_RIGHT, "First channel upload");
-            move(KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue(pending.await(5, TimeUnit.SECONDS));
-            move(KeyEvent.KEYCODE_DPAD_UP, "First channel upload");
             move(KeyEvent.KEYCODE_DPAD_LEFT, CHANNEL);
             choose(1, CHANNEL);
             await("Second channel upload", false);
@@ -227,21 +248,25 @@ public final class TvSubscriptionFiltersTest {
             choose(-2, ALL);
             await("Aggregate upload", false);
             move(KeyEvent.KEYCODE_DPAD_RIGHT, "Aggregate upload");
-            move(KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
             View appended = await("Another aggregate upload", true);
             activateCard(scenario, appended);
             assertTrue("Aggregate card did not reach the playback resolver", player.await(5, TimeUnit.SECONDS));
             await("Retry playback", true);
             key(KeyEvent.KEYCODE_BACK);
             assertSame(appended, await("Another aggregate upload", true));
+            move(KeyEvent.KEYCODE_DPAD_LEFT, ALL);
+            move(KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, ALL);
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertSame("Returning to the grid should restore the card on the second row", appended,
+                    await("Another aggregate upload", true));
             move(KeyEvent.KEYCODE_DPAD_UP, "Aggregate upload");
             move(KeyEvent.KEYCODE_DPAD_LEFT, ALL);
             choose(1, CHANNEL);
             await("First channel upload", false);
             move(KeyEvent.KEYCODE_DPAD_RIGHT, "First channel upload");
-            move(KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
             View channelAppended = await("Another first channel upload", true);
             absent("Retired channel upload", "Another aggregate upload", "Second channel upload", "Foreign channel upload", LOAD);
             activateCard(scenario, channelAppended);
@@ -256,11 +281,18 @@ public final class TvSubscriptionFiltersTest {
             move(KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await("Refreshed aggregate upload", false);
-            await(ALL, true);
+            await("Subscriptions", true);
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, ALL);
             choose(2, CHANNEL);
             await("Another first channel upload", false);
             absent("Second channel upload", "Refreshed aggregate upload", LOAD);
             assertEquals(List.of("FEsubscriptions", FIRST, FIRST, CHANNEL_NEXT, SECOND, ALL_NEXT, CHANNEL_NEXT, "FEsubscriptions"), requests);
+            View activeChannel = await(CHANNEL, true);
+            key(KeyEvent.KEYCODE_ENTER);
+            await("Fresh first channel upload", false);
+            assertSame("Refreshing must keep focus on the active channel", activeChannel, await(CHANNEL, true));
+            absent("Another first channel upload", "First channel upload");
+            assertEquals(3, java.util.Collections.frequency(requests, FIRST));
         } finally {
             appearance.edit().putString("theme", priorTheme).commit();
             releaseChannel.countDown();
@@ -272,25 +304,129 @@ public final class TvSubscriptionFiltersTest {
         }
     }
 
+    @Test public void channelListAndVideoGridScrollIndependently() throws Exception {
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var seed = new TvAccounts(new File(context.getNoBackupFilesDir(), "tv-accounts"),
+                context.getPackageName() + ".youtube-sign-in.v1", new TvAccountsTest.Fixture());
+        var selected = TvAccounts.WORKER.submit(() -> seed.choose(seed.profiles(seed.approve(seed.begin())), 0))
+                .get(10, TimeUnit.SECONDS).active();
+        var videos = new java.util.ArrayList<String>();
+        var channels = new java.util.ArrayList<String>();
+        for (int i = 10; i <= 33; i++) {
+            videos.add(video("fixture02" + i, "Grid video " + i));
+            channels.add(tab("Channel " + i, "channel-" + i));
+        }
+        videos.add(cursor(ALL_NEXT));
+        var continued = new java.util.concurrent.atomic.AtomicInteger();
+        var openingCatalog = new CountDownLatch(1);
+        var releaseCatalog = new CountDownLatch(1);
+        TvAccounts.transportForTest = (uri, headers, body, limit) -> switch (uri.getPath()) {
+            case "/tv" -> reply(200, "<script id=\"base-js\" src=\"/s/tv/fixture/base.js\"></script>");
+            case "/s/tv/fixture/base.js" -> reply(200, "clientId:\"fixture.apps.googleusercontent.com\",key:\"syntheticSecret\"");
+            case "/o/oauth2/token" -> reply(200, "{\"access_token\":\"fixture-access\",\"refresh_token\":\"fixture-rotated\",\"expires_in\":3600}");
+            case "/youtubei/v1/browse" -> {
+                if (body.contains(ALL_NEXT)) {
+                    continued.incrementAndGet();
+                    yield page("all-body", video("fixture0234", "Grid video 34"));
+                }
+                if (body.contains("FEsubscriptions")) {
+                    openingCatalog.countDown();
+                    assertTrue(releaseCatalog.await(15, TimeUnit.SECONDS));
+                    yield catalog(String.join(",", videos), String.join(",", channels));
+                }
+                yield reply(200, "{\"contents\":{\"sectionListRenderer\":{\"contents\":[]}}}");
+            }
+            default -> throw new AssertionError("Unexpected provider endpoint");
+        };
+        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+            await("No recommendations to show yet.", false);
+            scenario.onActivity(activity -> assertTrue(find(activity.getWindow().getDecorView(), "Subscriptions", false).requestFocus()));
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue(openingCatalog.await(5, TimeUnit.SECONDS));
+            scenario.onActivity(activity -> {
+                var decor = activity.getWindow().getDecorView();
+                assertNull("All Subscriptions must wait for the channel catalog", find(decor, ALL, false));
+                assertNull(find(decor, "Channel 10", false));
+                assertTrue(find(decor, "Subscriptions", false).hasFocus());
+            });
+            releaseCatalog.countDown();
+            View firstVideo = await("Grid video 10", false);
+            await("Subscriptions", true);
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, ALL);
+            View all = await(ALL, true);
+            int[] positions = new int[3];
+            scenario.onActivity(activity -> {
+                positions[0] = top(all);
+                positions[1] = top(firstVideo);
+            });
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, "Grid video 10");
+            for (int i = 13; i <= 31; i += 3) move(KeyEvent.KEYCODE_DPAD_DOWN, "Grid video " + i);
+            View lastVideo = await("Grid video 31", true);
+            SystemClock.sleep(400); // Native smooth scroll continues after the focus change.
+            scenario.onActivity(activity -> {
+                assertTrue("The video grid must scroll", top(firstVideo) < positions[1]);
+                assertEquals("Scrolling the video grid must not move the channels", positions[0], top(all));
+            });
+            move(KeyEvent.KEYCODE_DPAD_LEFT, ALL);
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(activity -> positions[2] = top(firstVideo));
+            for (int i = 10; i <= 30; i++) move(KeyEvent.KEYCODE_DPAD_DOWN, "Channel " + i);
+            SystemClock.sleep(400);
+            scenario.onActivity(activity -> {
+                var pane = scrollParent(all);
+                var focused = activity.getCurrentFocus();
+                assertTrue("The channel list must scroll: start=" + positions[0] + ", all=" + top(all)
+                        + ", focused=" + top(focused) + ", pane=" + top(pane) + "+" + pane.getHeight()
+                        + ", offset=" + pane.getScrollY() + ", content=" + pane.getChildAt(0).getHeight(), top(all) < positions[0]);
+                assertEquals("Scrolling the channels must not move the grid", positions[2], top(firstVideo));
+            });
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertSame(lastVideo, await("Grid video 31", true));
+            assertEquals("Reaching the last row must not page", 0, continued.get());
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            await("Grid video 34", true);
+            assertEquals(1, continued.get());
+        } finally {
+            releaseCatalog.countDown();
+            TvAccounts.transportForTest = null;
+            TvAccounts.WORKER.submit(() -> seed.signOut(selected.id())).get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    private static android.widget.ScrollView scrollParent(View view) {
+        for (var parent = view.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof android.widget.ScrollView pane) return pane;
+        }
+        throw new AssertionError("Missing scroll pane");
+    }
+
     private static TvYouTubeAuth.Reply catalog(boolean refreshed) {
+        return catalog(video("fixture0101", refreshed ? "Refreshed aggregate upload" : "Aggregate upload")
+                + "," + video("fixture0106", "Second aggregate tile") + "," + video("fixture0107", "Third aggregate tile")
+                + "," + cursor(ALL_NEXT), tab(refreshed ? SECOND : FIRST) + "," + tab(refreshed ? FIRST : SECOND));
+    }
+
+    private static TvYouTubeAuth.Reply catalog(String videos, String channels) {
         return reply(200, """
                 {"contents":{"tvBrowseRenderer":{"content":{"tvSecondaryNavRenderer":{"sections":[
                   {"tvSecondaryNavSectionRenderer":{"tabs":[
                     {"tabRenderer":{"title":"All","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions"}},
                       "content":{"tvSurfaceContentRenderer":{"content":{"gridRenderer":{"targetId":"all-body","items":[%s]}}}}}},
-                    %s,%s
+                    %s
                   ]}}
                 ]}}}}}
-                """.formatted(video("fixture0101", refreshed ? "Refreshed aggregate upload" : "Aggregate upload")
-                        + "," + video("fixture0106", "Second aggregate tile") + "," + video("fixture0107", "Third aggregate tile")
-                        + "," + cursor(ALL_NEXT), tab(refreshed ? SECOND : FIRST), tab(refreshed ? FIRST : SECOND)));
+                """.formatted(videos, channels));
     }
 
     private static String tab(String reload) {
+        return tab(CHANNEL, reload);
+    }
+
+    private static String tab(String label, String reload) {
         return """
                 {"tabRenderer":{"title":"%s","endpoint":{"browseEndpoint":{"browseId":"FEsubscriptions","params":"params-for-%s"}},
                   "content":{"tvSurfaceContentRenderer":{"continuation":{"reloadContinuationData":{"continuation":"%s"}}}}}}
-                """.formatted(CHANNEL, reload, reload);
+                """.formatted(label, reload, reload);
     }
 
     private static TvYouTubeAuth.Reply page(String target, String rows) {
@@ -348,6 +484,30 @@ public final class TvSubscriptionFiltersTest {
             if (bitmap.getPixel(x, y) == color) return true;
         }
         return false;
+    }
+
+    private static void assertRailBackground(View rail, View choice) {
+        int selected = android.R.attr.state_selected;
+        int focused = android.R.attr.state_focused;
+        for (int[] state : new int[][]{ {}, {selected}, {focused}, {selected, focused} }) {
+            var expected = drawBackground(rail, state);
+            var actual = drawBackground(choice, state);
+            try {
+                assertTrue("Channel background must match the rail for " + java.util.Arrays.toString(state), expected.sameAs(actual));
+            } finally {
+                expected.recycle();
+                actual.recycle();
+            }
+        }
+    }
+
+    private static android.graphics.Bitmap drawBackground(View view, int[] state) {
+        var drawable = view.getBackground().getConstantState().newDrawable(view.getResources()).mutate();
+        drawable.setState(state);
+        var frame = android.graphics.Bitmap.createBitmap(120, 84, android.graphics.Bitmap.Config.ARGB_8888);
+        drawable.setBounds(0, 0, frame.getWidth(), frame.getHeight());
+        drawable.draw(new android.graphics.Canvas(frame));
+        return frame;
     }
 
     private static android.graphics.Bitmap drawBorder(View choice) {

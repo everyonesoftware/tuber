@@ -3,10 +3,12 @@ package com.everyonesoftware.yourtube;
 import static org.junit.Assert.*;
 
 import android.app.Instrumentation;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.TextView;
 import androidx.test.core.app.ActivityScenario;
@@ -37,6 +39,140 @@ public class TvSearchTest {
             """;
     private final Instrumentation test = InstrumentationRegistry.getInstrumentation();
 
+    private AtomicInteger fixtureGrid(int count) throws Exception {
+        var page = new JSONObject(PAGE);
+        var videos = page.getJSONObject("contents").getJSONObject("twoColumnSearchResultsRenderer")
+                .getJSONObject("primaryContents").getJSONObject("sectionListRenderer").getJSONArray("contents")
+                .getJSONObject(0).getJSONObject("itemSectionRenderer").getJSONArray("contents");
+        for (int i = 2; i <= count; i++) {
+            videos.put(new JSONObject(videos.getJSONObject(0).toString()
+                    .replace("fixture0001", String.format(java.util.Locale.ROOT, "fixture%04d", i))
+                    .replace(RESULT, RESULT + " " + i)));
+        }
+        var requests = new AtomicInteger();
+        PublicVideoSearch.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> {
+            requests.incrementAndGet();
+            return response(chain.request(), 200, page.toString());
+        }).build();
+        VideoThumbnails.httpForTest = new OkHttpClient.Builder().addInterceptor(chain ->
+                response(chain.request(), 404, "{}")).build();
+        return requests;
+    }
+
+    @Test public void searchResultsUseThreeColumnsWithDirectionalFocus() throws Exception {
+        fixtureGrid(5);
+        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+            openFromHome(scenario);
+            query(scenario, "fixture");
+            scenario.onActivity(activity -> ((EditText) activity.getCurrentFocus())
+                    .onEditorAction(EditorInfo.IME_ACTION_SEARCH));
+            await(scenario, resultLabel(5), false);
+            scenario.onActivity(activity -> {
+                var root = activity.getWindow().getDecorView();
+                var first = find(root, resultLabel(1));
+                var second = find(root, resultLabel(2));
+                var third = find(root, resultLabel(3));
+                var fourth = find(root, resultLabel(4));
+                var fifth = find(root, resultLabel(5));
+                assertEquals("The first three results must share a grid row", first.getParent().getParent(), third.getParent().getParent());
+                assertEquals(first.getParent().getParent(), second.getParent().getParent());
+                assertNotEquals("The fourth result must start a new grid row", first.getParent().getParent(), fourth.getParent().getParent());
+                assertEquals(fourth.getParent().getParent(), fifth.getParent().getParent());
+                assertTrue(first.getWidth() > 0);
+                assertEquals("A partial row must not stretch its cards", first.getWidth(), fourth.getWidth());
+            });
+            await(scenario, "Search videos", true);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            await(scenario, resultLabel(1), true);
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            await(scenario, resultLabel(2), true);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            await(scenario, resultLabel(5), true);
+            key(KeyEvent.KEYCODE_DPAD_LEFT);
+            await(scenario, resultLabel(4), true);
+            key(KeyEvent.KEYCODE_DPAD_UP);
+            await(scenario, resultLabel(1), true);
+            key(KeyEvent.KEYCODE_DPAD_UP);
+            await(scenario, "Search videos", true);
+        } finally {
+            PublicVideoSearch.httpForTest = null;
+            VideoThumbnails.httpForTest = null;
+        }
+    }
+
+    @Test public void editorStaysPinnedWhileTheGridScrolls() throws Exception {
+        fixtureGrid(15);
+        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+            openTallGrid(scenario);
+            Rect pinned = new Rect();
+            scenario.onActivity(activity -> assertTrue(find(activity.getWindow().getDecorView(), "Search videos")
+                    .getGlobalVisibleRect(pinned)));
+            focusFourthRow(scenario);
+            scenario.onActivity(activity -> {
+                var root = activity.getWindow().getDecorView();
+                assertFalse("The first result must have scrolled out of view",
+                        find(root, resultLabel(1)).getGlobalVisibleRect(new Rect()));
+                Rect visible = new Rect();
+                assertTrue("The editor must remain visible below the first screen of results",
+                        find(root, "Search videos").getGlobalVisibleRect(visible));
+                assertEquals("The editor must stay in the same place", pinned, visible);
+            });
+        } finally {
+            PublicVideoSearch.httpForTest = null;
+            VideoThumbnails.httpForTest = null;
+        }
+    }
+
+    @Test public void returningToSearchRestoresTheSameVideoWithoutSubmittingAgain() throws Exception {
+        var requests = fixtureGrid(15);
+        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+            openTallGrid(scenario);
+            focusFourthRow(scenario);
+            key(KeyEvent.KEYCODE_BACK);
+            await(scenario, "Search", true);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await(scenario, resultLabel(10), true);
+            key(KeyEvent.KEYCODE_DPAD_LEFT);
+            await(scenario, "Search", true);
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            await(scenario, resultLabel(10), true);
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            await(scenario, resultLabel(11), true);
+            key(KeyEvent.KEYCODE_BACK);
+            await(scenario, "Search", true);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await(scenario, resultLabel(11), true);
+            scenario.onActivity(activity -> {
+                var root = activity.getWindow().getDecorView();
+                assertEquals("fixture", ((EditText) find(root, "Search videos")).getText().toString());
+                assertTrue("The restored video must be in the viewport",
+                        find(root, resultLabel(11)).getGlobalVisibleRect(new Rect()));
+            });
+            assertEquals(1, requests.get());
+        } finally {
+            PublicVideoSearch.httpForTest = null;
+            VideoThumbnails.httpForTest = null;
+        }
+    }
+
+    private void openTallGrid(ActivityScenario<LivingRoomActivity> scenario) {
+        openFromHome(scenario);
+        query(scenario, "fixture");
+        key(KeyEvent.KEYCODE_ENTER);
+        await(scenario, resultLabel(15), false);
+    }
+
+    private void focusFourthRow(ActivityScenario<LivingRoomActivity> scenario) {
+        for (int index : new int[]{1, 4, 7, 10}) {
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            await(scenario, resultLabel(index), true);
+        }
+    }
+
+    private static String resultLabel(int index) {
+        return RESULT + (index == 1 ? "" : " " + index) + ", Fixture channel, 1:23";
+    }
+
     @Test public void publicSearchRetriesTimeoutAndReturnsToTheLaunchingControl() throws Exception {
         AtomicInteger requests = new AtomicInteger();
         PublicVideoSearch.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> {
@@ -63,18 +199,18 @@ public class TvSearchTest {
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             openFromHome(scenario);
             query(scenario, "\u00a0https://youtu.be/fixture0001");
-            key(KeyEvent.KEYCODE_DPAD_DOWN);
-            await(scenario, "Submit search", true);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_ENTER);
             await(scenario, "Enter keywords, not a link.", false);
             assertEquals(0, requests.get());
             query(scenario, " fixture ");
             assertEquals(0, requests.get());
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_ENTER);
+            await(scenario, "Retry search", false);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, "Retry search", true);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, RESULT + ", Fixture channel, 1:23", false);
-            await(scenario, "Submit search", true);
+            await(scenario, "Search videos", true);
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, RESULT + ", Fixture channel, 1:23", true);
             key(KeyEvent.KEYCODE_BACK);
@@ -99,14 +235,14 @@ public class TvSearchTest {
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             openFromHome(scenario);
             query(scenario, "fixture");
-            key(KeyEvent.KEYCODE_DPAD_DOWN);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_ENTER);
             assertTrue(started.await(5, TimeUnit.SECONDS));
             key(KeyEvent.KEYCODE_BACK);
             await(scenario, "Search", true);
             assertTrue(cancelled.await(5, TimeUnit.SECONDS));
             released.countDown();
             key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
             await(scenario, "Search videos", true);
             scenario.onActivity(activity -> {
                 assertEquals("", ((EditText) activity.getCurrentFocus()).getText().toString());
@@ -151,8 +287,7 @@ public class TvSearchTest {
             await(scenario, "Switch accounts. Current YouTube profile: Fixture Brand", false);
             await(scenario, "Search videos", true);
             query(scenario, "fixture");
-            key(KeyEvent.KEYCODE_DPAD_DOWN);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_ENTER);
             assertTrue(started.await(5, TimeUnit.SECONDS));
             var after = TvAccounts.WORKER.submit(() -> accounts.choose(accounts.profiles(slot), 1)).get();
             assertEquals("The display rows cannot tell the profiles apart", before.active(), after.active());
@@ -199,8 +334,7 @@ public class TvSearchTest {
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             openFromHome(scenario);
             query(scenario, "fixture");
-            key(KeyEvent.KEYCODE_DPAD_DOWN);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_ENTER);
             await(scenario, RESULT + ", Fixture channel, 1:23", false);
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, RESULT + ", Fixture channel, 1:23", true);
@@ -240,6 +374,8 @@ public class TvSearchTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN);
         await(scenario, "Search", true);
         key(KeyEvent.KEYCODE_DPAD_CENTER);
+        // The rail keeps focus on activation; Right enters the active page.
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
         await(scenario, "Search videos", true);
     }
 

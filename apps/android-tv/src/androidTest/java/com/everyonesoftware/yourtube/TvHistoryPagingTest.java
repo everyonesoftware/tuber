@@ -28,7 +28,7 @@ public final class TvHistoryPagingTest {
     private static final String RETRY = "Retry loading older videos";
     private static final String ORIGINAL = "Originally watched";
     private static final String APPENDED = "Previously watched";
-    private static final String REFRESH = "Refresh History";
+    private static final String SEARCH = "Search loaded History";
     private static final String NEXT = "fixture-history-next";
     private static final String NEXT_TWO = "fixture-history-next-two";
     private static final String TARGET = "fixture-history-body";
@@ -88,8 +88,9 @@ public final class TvHistoryPagingTest {
             await(scenario, "No recommendations to show yet.", false);
             scenario.onActivity(activity -> assertTrue(find(activity.getWindow().getDecorView(), "History", false).requestFocus()));
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, REFRESH, true);
+            await(scenario, "History", true);
             View original = await(scenario, ORIGINAL, false);
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, SEARCH);
             assertEquals("History must not page automatically", 1, requests.get());
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, ORIGINAL);
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
@@ -110,10 +111,12 @@ public final class TvHistoryPagingTest {
             assertEquals(2, requests.get());
 
             move(scenario, KeyEvent.KEYCODE_DPAD_UP, ORIGINAL);
-            move(scenario, KeyEvent.KEYCODE_DPAD_UP, REFRESH);
+            move(scenario, KeyEvent.KEYCODE_DPAD_UP, SEARCH);
+            move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, "History");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "Couldn’t refresh History.", false);
             assertSame(original, await(scenario, ORIGINAL, false));
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, SEARCH);
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, ORIGINAL);
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, RETRY);
             assertEquals("Neither failure may automatically retry the continuation", 3, requests.get());
@@ -129,10 +132,12 @@ public final class TvHistoryPagingTest {
             assertEquals("Returning a consumed cursor ends paging", 5, requests.get());
 
             move(scenario, KeyEvent.KEYCODE_DPAD_UP, ORIGINAL);
-            move(scenario, KeyEvent.KEYCODE_DPAD_UP, REFRESH);
+            move(scenario, KeyEvent.KEYCODE_DPAD_UP, SEARCH);
+            move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, "History");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "Refreshed History row", false);
             absent(scenario, ORIGINAL, APPENDED);
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, SEARCH);
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, "Refreshed History row");
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -200,8 +205,8 @@ public final class TvHistoryPagingTest {
             await(scenario, "No recommendations to show yet.", false);
             scenario.onActivity(activity -> assertTrue(find(activity.getWindow().getDecorView(), "History", false).requestFocus()));
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, REFRESH, true);
             await(scenario, ORIGINAL, false);
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, SEARCH);
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, ORIGINAL);
             move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
             key(KeyEvent.KEYCODE_DPAD_CENTER);

@@ -6,7 +6,7 @@ const panel = readFileSync(new URL('./src/main/java/com/everyonesoftware/yourtub
 
 test('Subscriptions mounts a direct channel column and three video tiles per row', () => {
     assert.match(panel, /SUBSCRIPTION_COLUMNS\s*=\s*3\b/);
-    assert.match(panel, /body\.addView\(channelColumn,[\s\S]*?body\.addView\(videoColumn,/);
+    assert.match(panel, /subscriptionBody\.addView\(channelColumn,[\s\S]*?subscriptionBody\.addView\(scrollPane\(rows\),/);
     assert.match(panel, /addChannelChoice\(current, null\)/);
     assert.match(panel, /chooseFilter\(current, channel\)/);
 });

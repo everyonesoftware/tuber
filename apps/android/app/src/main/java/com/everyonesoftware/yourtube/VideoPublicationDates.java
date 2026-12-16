@@ -3,6 +3,7 @@ package com.everyonesoftware.yourtube;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.LruCache;
 import android.view.View;
 import java.io.IOException;
@@ -28,6 +29,7 @@ final class VideoPublicationDates {
     private static final String WATCH = "https://www.youtube.com/watch?v=";
 
     private static final int MAX_PENDING = 2;
+    private static final long RETRY_DELAY_MS = 750;
     private static final int MAX_BYTES = 3 * 1024 * 1024;
     private static final Pattern ATTRIBUTE = Pattern.compile(
             "\\s*+([^\\s=/'\"<>]++)(?:\\s*+=\\s*+(?:\"([^\"]*+)\"|'([^']*+)'|([^\\s'\"=<>`]++)))?");
@@ -44,6 +46,7 @@ final class VideoPublicationDates {
     private final Rect visible = new Rect();
     private final LinkedHashMap<View, Binding> bindings = new LinkedHashMap<>();
     private final HashMap<String, Lookup> pending = new HashMap<>();
+    private final HashMap<String, Long> retryAt = new HashMap<>();
     private final LruCache<String, LocalDate> cache = new LruCache<>(256);
     private boolean active;
 
@@ -64,6 +67,7 @@ final class VideoPublicationDates {
 
     void clearCache() {
         cache.evictAll();
+        retryAt.clear();
         pending.values().forEach(Lookup::cancel);
     }
 
@@ -84,7 +88,12 @@ final class VideoPublicationDates {
 
     void unbind(View anchor) {
         Binding binding = bindings.remove(anchor);
-        if (binding != null) anchor.removeOnAttachStateChangeListener(binding);
+        if (binding != null) {
+            anchor.removeOnAttachStateChangeListener(binding);
+            if (retryAt.containsKey(binding.id) && bindings.values().stream().noneMatch(other -> other.id.equals(binding.id))) {
+                retryAt.remove(binding.id);
+            }
+        }
     }
 
     private boolean shown(View view) {
@@ -103,7 +112,8 @@ final class VideoPublicationDates {
             if (date != null) {
                 unbind(anchor);
                 binding.apply.accept(date);
-            } else if (pending.size() < MAX_PENDING && !pending.containsKey(binding.id)) {
+            } else if (pending.size() < MAX_PENDING && !pending.containsKey(binding.id)
+                    && SystemClock.uptimeMillis() >= retryAt.getOrDefault(binding.id, 0L)) {
                 fetch(binding.id);
             }
         }
@@ -113,12 +123,18 @@ final class VideoPublicationDates {
         Call call = http.newCall(new Request.Builder().url(WATCH + id + "&hl=en")
                 .header("User-Agent", "Mozilla/5.0").build());
         var lookup = new Lookup(call);
+        boolean retry = retryAt.containsKey(id);
         pending.put(id, lookup);
         call.enqueue(new Callback() {
-            @Override public void onFailure(Call request, IOException error) { complete(null); }
+            @Override public void onFailure(Call request, IOException error) { complete(null, transientFailure(error)); }
             @Override public void onResponse(Call request, Response response) {
                 LocalDate date = null;
+                boolean transientError = false;
                 try (response) {
+                    transientError = switch (response.code()) {
+                        case 408, 500, 502, 503, 504 -> true;
+                        default -> false;
+                    };
                     var body = response.body();
                     var type = body == null ? null : body.contentType();
                     if (!call.isCanceled() && response.code() == 200 && type != null
@@ -126,16 +142,23 @@ final class VideoPublicationDates {
                             && body.contentLength() <= MAX_BYTES && !body.source().request(MAX_BYTES + 1L)) {
                         date = readDate(body.source().readUtf8(), id);
                     }
-                } catch (IOException ignored) { /* Optional metadata must not interrupt browsing or playback. */ }
-                complete(date);
+                } catch (IOException failure) { transientError = transientFailure(failure); }
+                complete(date, transientError);
             }
 
-            private void complete(LocalDate date) {
+            private void complete(LocalDate date, boolean transientError) {
                 main.post(() -> {
                     pending.remove(id);
                     if (!lookup.retired) {
-                        if (!call.isCanceled() && date != null && !date.isAfter(LocalDate.now())) cache.put(id, date);
-                        else dateFailed(id);
+                        if (!call.isCanceled() && date != null && !date.isAfter(LocalDate.now())) {
+                            retryAt.remove(id);
+                            cache.put(id, date);
+                        } else if (transientError && !retry && bindings.values().stream().anyMatch(binding -> id.equals(binding.id))) {
+                            // Do not occupy either lookup slot during backoff. Pre-draw will
+                            // only dispatch the retry if a matching card is still visible.
+                            retryAt.put(id, SystemClock.uptimeMillis() + RETRY_DELAY_MS);
+                            main.postDelayed(() -> { if (active) root.invalidate(); }, RETRY_DELAY_MS);
+                        } else dateFailed(id);
                     }
                     if (active) root.invalidate();
                 });
@@ -143,7 +166,14 @@ final class VideoPublicationDates {
         });
     }
 
+    private static boolean transientFailure(IOException failure) {
+        // Never retry a certificate or protocol rejection. OkHttp also marks a timed-out
+        // call canceled; only Lookup.retired denotes cancellation requested by this view.
+        return !(failure instanceof javax.net.ssl.SSLException || failure instanceof java.net.ProtocolException);
+    }
+
     private void dateFailed(String id) {
+        retryAt.remove(id);
         for (View anchor : new ArrayList<>(bindings.keySet())) {
             if (id.equals(bindings.get(anchor).id)) unbind(anchor);
         }

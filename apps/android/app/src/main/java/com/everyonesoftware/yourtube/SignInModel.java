@@ -762,7 +762,7 @@ public final class SignInModel extends ViewModel {
             case DECLINED -> R.string.auth_declined;
             case AUTH_REQUIRED, REFRESH_GRANT_REJECTED -> R.string.auth_rejected;
             case HISTORY_DENIED -> R.string.auth_history_denied;
-            case NETWORK, POLL_TRANSIENT -> switch (screen) {
+            case NETWORK, POLL_TRANSIENT, BROWSE_BACKOFF -> switch (screen) {
                 case WAITING -> R.string.auth_approval_connection_error;
                 case ACCOUNTS -> R.string.auth_identity_connection_error;
                 default -> R.string.auth_network_error;

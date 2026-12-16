@@ -2,6 +2,7 @@ package com.everyonesoftware.yourtube;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.lang.ref.WeakReference;
 import java.net.ConnectException;
 import java.net.SocketException;
 import java.net.URI;
@@ -16,6 +17,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -61,6 +63,12 @@ final class TvYouTubeAuth implements YouTubeAuth {
     private static final int MAX_BOOTSTRAP = 8 * 1024 * 1024;
     private static final int MAX_PRIVATE = 4 * 1024 * 1024;
     private static final int MAX_DEPTH = 64;
+    private static final String PLAYLIST_AGGREGATION = "FEplaylist_aggregation";
+    private static final String LIKED_VIDEOS = "LL";
+    private static final int MAX_LIBRARY_ROWS = 512;
+    private static final Pattern SAVED_PLAYLIST_ID = Pattern.compile("WL|PL(?:[A-Za-z0-9_-]{11}|[A-Za-z0-9_-]{16}|[A-Za-z0-9_-]{32})|FL[A-Za-z0-9_-]{22}");
+    private static final Pattern LIBRARY_TOKEN = Pattern.compile("[A-Za-z0-9_.%+=/-]{1,4096}");
+    private static final Pattern LIBRARY_PAGE_ID = Pattern.compile("[A-Za-z0-9_-]{1,256}");
     private static final Pattern[] SCRIPT_PATHS = {
             Pattern.compile("id=\"base-js\"\\s+src=\"([^\"\\r\\n]{1,4096})\""),
             Pattern.compile("\\.src\\s*=\\s*'([^'\\r\\n]{1,4096}m=base)'"),
@@ -95,6 +103,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
     private final Delay delay;
     private final ReentrantLock discoveryLock = new ReentrantLock();
     private volatile Client discovered;
+    private final Map<String, LibraryCursor> libraryCursors = new LinkedHashMap<>();
 
     TvYouTubeAuth() { this(new HttpTransport(), System::currentTimeMillis, Thread::sleep); }
 
@@ -336,6 +345,11 @@ final class TvYouTubeAuth implements YouTubeAuth {
     }
 
     private JSONObject browse(Session session, Identity identity, String browseId, String cursor) throws Failure, InterruptedException {
+        return browse(session, identity, browseId, cursor, false);
+    }
+
+    private JSONObject browse(Session session, Identity identity, String browseId, String cursor, boolean library)
+            throws Failure, InterruptedException {
         validateSession(session);
         if (identity == null || (identity.pageId() != null && !validHeader(identity.pageId()))) throw invalid();
         if (cursor != null) historyCursor(cursor);
@@ -343,7 +357,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
         String pageId = identity.pageId();
         return post(HISTORY_PATH, object("context", context(client, pageId),
                 cursor == null ? "browseId" : "continuation", cursor == null ? browseId : cursor,
-                "racyCheckOk", true, "contentCheckOk", true), session, pageId, false);
+                "racyCheckOk", true, "contentCheckOk", true), session, pageId, false, library);
     }
 
     @Override public HomePage homePage(Session session, Identity identity, String cursor) throws Failure, InterruptedException {
@@ -377,8 +391,9 @@ final class TvYouTubeAuth implements YouTubeAuth {
             if (title.isEmpty()) title = text(at(header, "avatarLockup", "avatarLockupRenderer", "title")).trim();
             boolean shorts = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS".equals(at(shelf, "tvhtml5ShelfRendererType"))
                     || "YOUTUBE_SHORTS_FILL_24".equals(at(header, "icon", "iconType")) || "Shorts".equalsIgnoreCase(title);
-            Object items = at(shelf, "content", "horizontalListRenderer", "items");
-            if (items == null) items = at(shelf, "content", "gridRenderer", "items");
+            Object list = at(shelf, "content", "horizontalListRenderer");
+            if (list == null) list = at(shelf, "content", "gridRenderer");
+            Object items = at(list, "items");
             if (!(items instanceof JSONArray entries)) { unsupported = true; continue; }
             var videos = new LinkedHashMap<String, Video>();
             for (int j = 0; j < entries.length() && videos.size() < 24; j++) {
@@ -389,7 +404,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
             }
             if (!videos.isEmpty() && shelves.size() < 16) {
                 shelves.add(new HomeShelf(shorts ? "Shorts" : title,
-                        Collections.unmodifiableList(new ArrayList<>(videos.values()))));
+                        Collections.unmodifiableList(new ArrayList<>(videos.values())), shelfCursor(list, entries)));
             }
         }
         if (shelves.isEmpty()) {
@@ -406,13 +421,50 @@ final class TvYouTubeAuth implements YouTubeAuth {
             }
             if (recommended < 0) recommended = untitled;
             int offset = recommended < 0 ? 0 : 1;
-            if (recommended >= 0) shelves.add(0, new HomeShelf("Recommended", shelves.remove(recommended).videos()));
+            if (recommended >= 0) {
+                var shelf = shelves.remove(recommended);
+                shelves.add(0, new HomeShelf("Recommended", shelf.videos(), shelf.next()));
+            }
             for (int i = offset; i < shelves.size(); i++) {
                 if ("Shorts".equals(shelves.get(i).title())) { shelves.add(offset, shelves.remove(i)); break; }
             }
         }
         checkInterrupted();
         return new HomePage(Collections.unmodifiableList(shelves), next);
+    }
+
+    @Override public HomeShelf homeShelfPage(Session session, Identity identity, String cursor) throws Failure, InterruptedException {
+        var result = browse(session, identity, "default", historyCursor(cursor));
+        Object contents = result.opt("continuationContents");
+        Object horizontal = at(contents, "horizontalListContinuation");
+        Object grid = at(contents, "gridContinuation");
+        if ((horizontal == null) == (grid == null) || at(contents, "sectionListContinuation") != null) throw invalid();
+        Object list = horizontal == null ? grid : horizontal;
+        JSONArray entries = historyRows(list, "items");
+        var videos = new LinkedHashMap<String, Video>();
+        for (int i = 0; i < entries.length(); i++) {
+            if (!(entries.opt(i) instanceof JSONObject item)) throw invalid();
+            var video = readVideo(item, true);
+            if (video != null) {
+                if (videos.size() < 24) videos.putIfAbsent(video.videoId(), video);
+            } else if (!knownNonVideoHomeItem(item)) throw invalid();
+        }
+        return new HomeShelf("", List.copyOf(videos.values()), shelfCursor(list, entries));
+    }
+
+    private static String shelfCursor(Object list, JSONArray entries) {
+        try {
+            String next = readLegacyNext(list);
+            for (int i = 0; i < entries.length(); i++) {
+                if (!(entries.opt(i) instanceof JSONObject item) || !item.has("continuationItemRenderer")) continue;
+                String token = historyCursor(at(item, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"));
+                if (next != null && !next.equals(token)) return null;
+                next = token;
+            }
+            return next;
+        } catch (Failure malformedOptionalCursor) {
+            return null;
+        }
     }
 
     private record HomeSection(JSONArray rows, String next) { }
@@ -556,6 +608,353 @@ final class TvYouTubeAuth implements YouTubeAuth {
             }
         } catch (IllegalArgumentException ignored) { /* Keep the channel without an image. */ }
         return null;
+    }
+
+    @Override public SavedPlaylistsPage savedPlaylistsPage(Session session, Identity identity, String cursor, String target)
+            throws Failure, InterruptedException {
+        LibraryBody page = browseLibrary(session, identity, null, cursor, target);
+        var lists = new LinkedHashMap<String, SavedPlaylist>();
+        boolean unknown = false;
+        for (int i = 0; i < page.rows().length(); i++) {
+            JSONObject row = libraryObject(page.rows().opt(i));
+            if (row.has("continuationItemRenderer")) continue;
+            SavedPlaylist list = readSavedPlaylist(row);
+            if (list == null) unknown = true;
+            else if (!LIKED_VIDEOS.equals(list.id())) lists.putIfAbsent(list.id(), list);
+        }
+        if (lists.isEmpty() && unknown) throw invalid();
+        checkInterrupted();
+        String next = issueLibraryCursor(identity, PLAYLIST_AGGREGATION, page.token());
+        return new SavedPlaylistsPage(List.copyOf(lists.values()), next, next == null ? null : PLAYLIST_AGGREGATION);
+    }
+
+    @Override public HistoryPage libraryVideosPage(Session session, Identity identity, String playlistId, String cursor, String target)
+            throws Failure, InterruptedException {
+        if (!LIKED_VIDEOS.equals(playlistId) && !isSavedPlaylistId(playlistId)) throw invalid();
+        LibraryBody page = browseLibrary(session, identity, playlistId, cursor, target);
+        var videos = new ArrayList<Video>();
+        boolean unknown = false;
+        for (int i = 0; i < page.rows().length(); i++) {
+            JSONObject row = libraryObject(page.rows().opt(i));
+            if (row.has("continuationItemRenderer")) continue;
+            var rich = optionalObject(row, "richItemRenderer");
+            if (rich != null) row = libraryObject(rich.opt("content"));
+            String kind = libraryVideoKind(row);
+            if (kind == null) { unknown = true; continue; }
+            JSONObject card = libraryObject(row.opt(kind));
+            validateLibraryPlaylist(card, playlistId);
+            String type = string(card.opt("contentType"));
+            boolean shortTile = "tileRenderer".equals(kind) && "TILE_CONTENT_TYPE_SHORTS".equals(type);
+            if (("tileRenderer".equals(kind) && !shortTile && !"TILE_CONTENT_TYPE_VIDEO".equals(type))
+                    || ("lockupViewModel".equals(kind) && !"LOCKUP_CONTENT_TYPE_VIDEO".equals(type))) {
+                unknown = true;
+                continue;
+            }
+            Object endpoint = switch (kind) {
+                case "tileRenderer" -> card.opt("onSelectCommand");
+                case "lockupViewModel" -> at(card, "rendererContext", "commandContext", "onTap", "innertubeCommand");
+                case "shortsLockupViewModel" -> at(card, "onTap", "innertubeCommand");
+                default -> card.opt("navigationEndpoint");
+            };
+            Object watch = at(endpoint, "watchEndpoint");
+            validateLibraryPlaylist(watch, playlistId);
+            if (Boolean.FALSE.equals(card.opt("isPlayable"))) continue;
+            // Use the shared metadata parser after selecting just the typed card and its scoped endpoint.
+            String videoKind = "playlistVideoRenderer".equals(kind) ? "videoRenderer" : kind;
+            Video video = readVideo(object(videoKind, card), true);
+            Object watchId = at(watch, "videoId");
+            if (video == null || video.title().length() > 1024 || (watchId != null && !video.videoId().equals(watchId))) throw invalid();
+            videos.add(video);
+        }
+        if (videos.isEmpty() && unknown) throw invalid();
+        checkInterrupted();
+        String route = "VL" + playlistId;
+        String next = issueLibraryCursor(identity, route, page.token());
+        return new HistoryPage(List.copyOf(videos), next, next == null ? null : route);
+    }
+
+    private LibraryBody browseLibrary(Session session, Identity identity, String playlistId, String cursor, String target)
+            throws Failure, InterruptedException {
+        if (identity == null || (identity.pageId() != null && !LIBRARY_PAGE_ID.matcher(identity.pageId()).matches())) throw invalid();
+        String route = playlistId == null ? PLAYLIST_AGGREGATION : "VL" + playlistId;
+        String token = resolveLibraryCursor(identity, route, cursor, target);
+        JSONObject result = browse(session, identity, route, token, true);
+        Object tv = at(result, "contents", "tvBrowseRenderer", "content");
+        Object surface = at(tv, "tvSurfaceContentRenderer", "content");
+        for (Object container : new Object[] {result, tv, surface}) {
+            if (at(container, "tvSignInRenderer") instanceof JSONObject) throw new Failure(Problem.AUTH_REQUIRED);
+        }
+        return token == null ? initialLibraryBody(result, surface, playlistId) : continuedLibraryBody(result, playlistId);
+    }
+
+    // The caller must retain the same committed Identity object through paging and token renewal.
+    // Provider tokens stay in this client; same token/route/snapshot gives the caller the same local handle.
+    private record LibraryCursor(WeakReference<Identity> identity, String route, String token) {
+        @Override public String toString() { return "LibraryCursor[redacted]"; }
+    }
+
+    private synchronized String resolveLibraryCursor(Identity identity, String route, String handle, String target) throws Failure {
+        if (handle == null && target == null) return null;
+        if (handle == null || handle.length() != 36 || !route.equals(target)) throw invalid();
+        var entry = libraryCursors.get(handle);
+        if (entry == null || identity != entry.identity().get() || !route.equals(entry.route())) throw invalid();
+        return entry.token();
+    }
+
+    private synchronized String issueLibraryCursor(Identity identity, String route, String token) {
+        if (token == null) return null;
+        libraryCursors.values().removeIf(cursor -> cursor.identity().get() == null);
+        for (var entry : libraryCursors.entrySet()) {
+            LibraryCursor cursor = entry.getValue();
+            if (identity == cursor.identity().get() && route.equals(cursor.route()) && token.equals(cursor.token())) return entry.getKey();
+        }
+        if (libraryCursors.size() >= 256) libraryCursors.remove(libraryCursors.keySet().iterator().next());
+        String handle = UUID.randomUUID().toString();
+        libraryCursors.put(handle, new LibraryCursor(new WeakReference<>(identity), route, token));
+        return handle;
+    }
+
+    private record LibraryBody(JSONArray rows, String token) {
+        @Override public String toString() { return "LibraryBody[redacted]"; }
+    }
+
+    private static LibraryBody initialLibraryBody(JSONObject response, Object surface, String playlistId) throws Failure {
+        var columns = playlistId == null ? null : optionalObject(surface, "twoColumnRenderer");
+        if (columns != null) {
+            validateLibraryScope(surface, playlistId);
+            validateLibraryScope(columns, playlistId);
+            var right = libraryObject(columns.opt("rightColumn"));
+            // Recognize only an unambiguous empty Likes column or a specific provider no-videos promo.
+            if (LIKED_VIDEOS.equals(playlistId) && (right.length() == 0 || emptyPlaylistPromo(right))
+                    && at(surface, "gridRenderer") == null && at(surface, "sectionListRenderer") == null
+                    && at(surface, "continuations") == null && !columns.has("continuations")
+                    && !response.has("continuationContents") && !response.has("onResponseReceivedActions")
+                    && !response.has("onResponseReceivedEndpoints") && !response.has("onResponseReceivedCommands")) {
+                return new LibraryBody(new JSONArray(), null);
+            }
+            validateLibraryScope(right, playlistId);
+            return readLibraryBody(right.opt("playlistVideoListRenderer"), "contents", playlistId);
+        }
+        return librarySurfaceBody(surface, playlistId);
+    }
+
+    private static boolean emptyPlaylistPromo(JSONObject right) {
+        if (right.length() != 1) return false;
+        String message = text(at(right, "genericPromoRenderer", "bodyText")).trim();
+        if (message.endsWith(".")) message = message.substring(0, message.length() - 1);
+        return message.equalsIgnoreCase("No videos in this playlist")
+                || message.equalsIgnoreCase("No videos in this playlist yet")
+                || message.equalsIgnoreCase("There are no videos in this playlist")
+                || message.equalsIgnoreCase("This playlist has no videos")
+                || message.equalsIgnoreCase("This playlist contains no videos");
+    }
+
+    private static LibraryBody librarySurfaceBody(Object surface, String playlistId) throws Failure {
+        validateLibraryScope(surface, playlistId);
+        Object grid = at(surface, "gridRenderer");
+        if (grid != null) return readLibraryBody(grid, "items", playlistId);
+        return readLibrarySection(at(surface, "sectionListRenderer"), playlistId);
+    }
+
+    private static LibraryBody readLibrarySection(Object section, String playlistId) throws Failure {
+        LibraryBody outer = readLibraryBody(section, "contents", playlistId);
+        // Only the first actual shelf is the body; neither other shelves nor nested promos supply rows or a cursor.
+        for (int i = 0; i < outer.rows().length(); i++) {
+            JSONObject row = libraryObject(outer.rows().opt(i));
+            var shelf = optionalObject(row, "shelfRenderer");
+            if (shelf == null) continue;
+            validateLibraryScope(shelf, playlistId);
+            Object content = shelf.opt("content");
+            for (String key : new String[] {"horizontalListRenderer", "expandedShelfContentsRenderer", "gridRenderer"}) {
+                Object inner = at(content, key);
+                if (inner == null) continue;
+                LibraryBody body = readLibraryBody(inner, "items", playlistId);
+                return new LibraryBody(body.rows(), outer.token() == null ? body.token() : outer.token());
+            }
+            throw invalid();
+        }
+        return outer;
+    }
+
+    private static LibraryBody continuedLibraryBody(JSONObject response, String playlistId) throws Failure {
+        var envelope = optionalObject(response, "continuationContents");
+        LibraryBody selected = null;
+        if (envelope != null) {
+            for (String key : new String[] {"horizontalListContinuation", "gridContinuation", "playlistVideoListContinuation", "sectionListContinuation", "tvSurfaceContentContinuation"}) {
+                var body = optionalObject(envelope, key);
+                if (body == null) continue;
+                if (selected != null || (playlistId == null && "playlistVideoListContinuation".equals(key))) throw invalid();
+                validateLibraryScope(body, playlistId);
+                selected = switch (key) {
+                    case "sectionListContinuation" -> readLibrarySection(body, playlistId);
+                    case "tvSurfaceContentContinuation" -> librarySurfaceBody(body.opt("content"), playlistId);
+                    default -> {
+                        if (body.has("items") && body.has("contents")) throw invalid();
+                        yield readLibraryBody(body, body.has("items") ? "items" : "contents", playlistId);
+                    }
+                };
+            }
+        }
+        if (selected != null) return selected; // Legacy body wins over action metadata and co-present initial contents.
+        for (String key : new String[] {"onResponseReceivedActions", "onResponseReceivedEndpoints", "onResponseReceivedCommands"}) {
+            if (!response.has(key)) continue;
+            JSONArray actions = array(response.opt(key));
+            if (actions.length() > 32) throw invalid();
+            for (int i = 0; i < actions.length(); i++) {
+                JSONObject action = libraryObject(actions.opt(i));
+                for (String kind : new String[] {"appendContinuationItemsAction", "reloadContinuationItemsCommand"}) {
+                    var command = optionalObject(action, kind);
+                    if (command == null) continue;
+                    Object slot = command.opt("slot");
+                    if ("RELOAD_CONTINUATION_SLOT_HEADER".equals(slot)) continue;
+                    if (!(slot == null && "appendContinuationItemsAction".equals(kind))
+                            && !"RELOAD_CONTINUATION_SLOT_BODY".equals(slot)) throw invalid();
+                    if (selected != null) throw invalid();
+                    selected = readLibraryBody(command, "continuationItems", playlistId);
+                }
+            }
+        }
+        if (selected == null) throw invalid();
+        return selected;
+    }
+
+    private static LibraryBody readLibraryBody(Object body, String field, String playlistId) throws Failure {
+        validateLibraryScope(body, playlistId);
+        JSONArray rows = array(at(body, field));
+        if (rows.length() > MAX_LIBRARY_ROWS) throw invalid();
+        String token = null;
+        Object continuations = at(body, "continuations");
+        if (continuations != null) {
+            JSONArray entries = array(continuations);
+            if (entries.length() > 16) throw invalid();
+            for (int i = 0; i < entries.length(); i++) {
+                token = acceptLibraryToken(token, at(entries.opt(i), "nextContinuationData", "continuation"));
+            }
+        }
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = libraryObject(rows.opt(i));
+            validateLibraryPlaylist(row, playlistId);
+            if (!row.has("continuationItemRenderer")) continue;
+            Object command = at(row, "continuationItemRenderer", "continuationEndpoint", "continuationCommand");
+            Object request = at(command, "request");
+            if (request != null && !"CONTINUATION_REQUEST_TYPE_BROWSE".equals(request)) throw invalid();
+            token = acceptLibraryToken(token, at(command, "token"));
+        }
+        return new LibraryBody(rows, token);
+    }
+
+    private static String acceptLibraryToken(String previous, Object value) throws Failure {
+        if (!(value instanceof String token) || !LIBRARY_TOKEN.matcher(token).matches()
+                || (previous != null && !previous.equals(token))) throw invalid();
+        return token;
+    }
+
+    private static void validateLibraryScope(Object body, String playlistId) throws Failure {
+        validateLibraryPlaylist(body, playlistId);
+        Object slot = at(body, "slot");
+        if (slot != null && !"RELOAD_CONTINUATION_SLOT_BODY".equals(slot)) throw invalid();
+        Object target = at(body, "targetId");
+        if (target == null) return;
+        if (playlistId == null ? !PLAYLIST_AGGREGATION.equals(target)
+                : !playlistId.equals(target) && !("VL" + playlistId).equals(target)
+                && !("playlist-video-list-" + playlistId).equals(target)) throw invalid();
+    }
+
+    private static void validateLibraryPlaylist(Object body, String playlistId) throws Failure {
+        Object id = at(body, "playlistId");
+        if (playlistId != null && id != null && !playlistId.equals(id)) throw invalid();
+    }
+
+    private static boolean isSavedPlaylistId(String id) {
+        return id != null && SAVED_PLAYLIST_ID.matcher(id).matches();
+    }
+
+    private static JSONObject libraryObject(Object value) throws Failure {
+        if (value instanceof JSONObject object) return object;
+        throw invalid();
+    }
+
+    private static String libraryVideoKind(JSONObject row) throws Failure {
+        String selected = null;
+        for (String kind : new String[] {"tileRenderer", "playlistVideoRenderer", "gridVideoRenderer", "videoRenderer", "lockupViewModel", "shortsLockupViewModel"}) {
+            if (!row.has(kind)) continue;
+            if (selected != null) throw invalid();
+            selected = kind;
+        }
+        return selected;
+    }
+
+    private static SavedPlaylist readSavedPlaylist(JSONObject row) throws Failure {
+        var tile = optionalObject(row, "tileRenderer");
+        var grid = optionalObject(row, "gridPlaylistRenderer");
+        var playlist = optionalObject(row, "playlistRenderer");
+        var rich = optionalObject(row, "richItemRenderer");
+        var lockup = optionalObject(rich == null ? row : rich.opt("content"), "lockupViewModel");
+        String id;
+        String title;
+        String coverVideoId = null;
+        if ("TILE_CONTENT_TYPE_PLAYLIST".equals(at(tile, "contentType"))) {
+            id = libraryListId(tile.opt("onSelectCommand"));
+            title = text(at(tile, "metadata", "tileMetadataRenderer", "title"));
+            coverVideoId = playlistCoverVideoId(at(tile, "header", "tileHeaderRenderer", "thumbnail", "thumbnails"));
+            if (coverVideoId == null) {
+                coverVideoId = playlistCoverVideoId(at(tile, "header", "tileHeaderRenderer", "thumbnail", "sources"));
+            }
+        } else if (grid != null || playlist != null) {
+            var renderer = grid != null ? grid : playlist;
+            id = string(renderer.opt("playlistId"));
+            String routed = libraryListId(renderer.opt("navigationEndpoint"));
+            if (routed != null && !routed.equals(id)) throw invalid();
+            title = text(renderer.opt("title"));
+            coverVideoId = playlistCoverVideoId(at(renderer, "thumbnail", "thumbnails"));
+            if (coverVideoId == null) coverVideoId = playlistCoverVideoId(at(renderer,
+                    "thumbnailRenderer", "playlistVideoThumbnailRenderer", "thumbnail", "thumbnails"));
+        } else if ("LOCKUP_CONTENT_TYPE_PLAYLIST".equals(at(lockup, "contentType"))) {
+            id = string(lockup.opt("contentId"));
+            String routed = libraryListId(at(lockup, "rendererContext", "commandContext", "onTap", "innertubeCommand"));
+            if (routed != null && !routed.equals(id)) throw invalid();
+            title = text(at(lockup, "metadata", "lockupMetadataViewModel", "title"));
+            coverVideoId = playlistCoverVideoId(at(lockup, "contentImage", "collectionThumbnailViewModel",
+                    "primaryThumbnail", "thumbnailViewModel", "image", "sources"));
+        } else return null;
+        if (!LIKED_VIDEOS.equals(id) && (!isSavedPlaylistId(id) || !present(title) || title.length() > 512)) throw invalid();
+        return new SavedPlaylist(id, title, coverVideoId);
+    }
+
+    private static String playlistCoverVideoId(Object sources) {
+        if (!(sources instanceof JSONArray images)) return null;
+        for (int i = 0; i < Math.min(images.length(), 16); i++) {
+            String url = string(at(images.opt(i), "url"));
+            if (url == null || url.length() > 2048) continue;
+            try {
+                URI uri = URI.create(url.startsWith("//") ? "https:" + url : url);
+                if (!"https".equals(uri.getScheme()) || !"i.ytimg.com".equals(uri.getRawAuthority())) continue;
+                String path = uri.getRawPath();
+                if (path == null) continue;
+                String[] parts = path.split("/", -1);
+                if (parts.length == 4 && ("vi".equals(parts[1]) || "vi_webp".equals(parts[1]))
+                        && HistoryResults.isVideoId(parts[2]) && !parts[3].isEmpty()) return parts[2];
+            } catch (IllegalArgumentException ignored) {
+                // Optional artwork never invalidates the playlist. The loader builds its own canonical URL.
+            }
+        }
+        return null;
+    }
+
+    private static String libraryListId(Object endpoint) throws Failure {
+        Object browse = at(endpoint, "browseEndpoint", "browseId");
+        String id = null;
+        if (browse != null) {
+            if (!(browse instanceof String route) || !route.startsWith("VL")) throw invalid();
+            id = route.substring(2);
+        }
+        for (String key : new String[] {"watchPlaylistEndpoint", "watchEndpoint"}) {
+            Object candidate = at(endpoint, key, "playlistId");
+            if (candidate == null) continue;
+            if (!(candidate instanceof String value) || (id != null && !id.equals(value))) throw invalid();
+            id = value;
+        }
+        return id;
     }
 
     @Override public HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure, InterruptedException {
@@ -959,6 +1358,11 @@ final class TvYouTubeAuth implements YouTubeAuth {
 
     private JSONObject post(String path, JSONObject payload, Session session, String pageId, boolean polling)
             throws Failure, InterruptedException {
+        return post(path, payload, session, pageId, polling, false);
+    }
+
+    private JSONObject post(String path, JSONObject payload, Session session, String pageId, boolean polling, boolean library)
+            throws Failure, InterruptedException {
         var headers = new LinkedHashMap<String, String>();
         boolean history = HISTORY_PATH.equals(path);
         headers.put("User-Agent", AGENT);
@@ -969,18 +1373,21 @@ final class TvYouTubeAuth implements YouTubeAuth {
         int status = reply.status();
         if (status == 401) throw new Failure(Problem.AUTH_REQUIRED);
         if (status == 403) {
-            throw new Failure(!history || explicitlyUnauthenticated(reply.body())
+            throw new Failure(library || !history || explicitlyUnauthenticated(reply.body())
                     ? Problem.AUTH_REQUIRED : Problem.HISTORY_DENIED);
         }
         if (polling && !reply.hasRetryAfter() && (status == 502 || status == 504)) {
             throw new Failure(Problem.POLL_TRANSIENT, ApprovalDiagnostic.SERVER);
+        }
+        if (library && (status == 429 || (status >= 500 && reply.hasRetryAfter()))) {
+            throw new Failure(Problem.BROWSE_BACKOFF);
         }
         if (status == 429 || status >= 500) {
             throw new Failure(Problem.NETWORK,
                     !polling ? null : status == 429 ? ApprovalDiagnostic.THROTTLED : ApprovalDiagnostic.SERVER);
         }
         if (status < 200 || (status >= 300 && status < 400)) throw invalid();
-        JSONObject result = json(reply.body());
+        JSONObject result = library ? new LibraryJson(reply.body()).read() : json(reply.body());
         Object error = result.opt("error");
         if (error != null) {
             String code = string(error);
@@ -1000,7 +1407,7 @@ final class TvYouTubeAuth implements YouTubeAuth {
                 throw new Failure(Problem.AUTH_REQUIRED);
             }
             if ("PERMISSION_DENIED".equals(providerStatus)) {
-                throw new Failure(history ? Problem.HISTORY_DENIED : Problem.AUTH_REQUIRED);
+                throw new Failure(history && !library ? Problem.HISTORY_DENIED : Problem.AUTH_REQUIRED);
             }
             throw invalid();
         }
@@ -1221,6 +1628,95 @@ final class TvYouTubeAuth implements YouTubeAuth {
     private static String match(Pattern pattern, String source) {
         Matcher matcher = pattern.matcher(source);
         return matcher.find() ? matcher.group(1) : "";
+    }
+
+    /** JSONObject on Android overwrites duplicate keys. Check the original library JSON before using it. */
+    private static final class LibraryJson {
+        private static final Pattern NUMBER = Pattern.compile("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
+        private final String source;
+        private int position;
+        private int nodes;
+
+        LibraryJson(String source) { this.source = source; }
+
+        JSONObject read() throws Failure {
+            if (source == null || source.length() > MAX_PRIVATE) throw invalid();
+            value(0);
+            whitespace();
+            if (position != source.length()) throw invalid();
+            return json(source);
+        }
+
+        private void value(int depth) throws Failure {
+            whitespace();
+            if (depth > MAX_DEPTH || ++nodes > 100_000 || position == source.length()) throw invalid();
+            char c = source.charAt(position);
+            if (c == '{') {
+                position++;
+                if (take('}')) return;
+                var keys = new HashSet<String>();
+                do {
+                    whitespace();
+                    int start = position;
+                    quoted();
+                    try {
+                        Object name = new JSONTokener(source.substring(start, position)).nextValue();
+                        if (!(name instanceof String key) || !keys.add(key)) throw invalid();
+                    } catch (JSONException ignored) { throw invalid(); }
+                    if (!take(':')) throw invalid();
+                    value(depth + 1);
+                } while (take(','));
+                if (!take('}')) throw invalid();
+            } else if (c == '[') {
+                position++;
+                if (take(']')) return;
+                do { value(depth + 1); } while (take(','));
+                if (!take(']')) throw invalid();
+            } else if (c == '"') {
+                quoted();
+            } else if (!literal("true") && !literal("false") && !literal("null")) {
+                var number = NUMBER.matcher(source).region(position, source.length());
+                if (!number.lookingAt()) throw invalid();
+                position = number.end();
+            }
+        }
+
+        private void quoted() throws Failure {
+            if (position == source.length() || source.charAt(position++) != '"') throw invalid();
+            while (position < source.length()) {
+                char c = source.charAt(position++);
+                if (c == '"') return;
+                if (c < ' ') throw invalid();
+                if (c != '\\') continue;
+                if (position == source.length()) throw invalid();
+                c = source.charAt(position++);
+                if (c == 'u') {
+                    if (source.length() - position < 4) throw invalid();
+                    for (int i = 0; i < 4; i++) {
+                        char hex = source.charAt(position++);
+                        if ((hex < '0' || hex > '9') && (hex < 'a' || hex > 'f') && (hex < 'A' || hex > 'F')) throw invalid();
+                    }
+                } else if ("\"\\/bfnrt".indexOf(c) < 0) throw invalid();
+            }
+            throw invalid();
+        }
+
+        private boolean literal(String value) {
+            if (!source.startsWith(value, position)) return false;
+            position += value.length();
+            return true;
+        }
+
+        private boolean take(char value) {
+            whitespace();
+            if (position == source.length() || source.charAt(position) != value) return false;
+            position++;
+            return true;
+        }
+
+        private void whitespace() {
+            while (position < source.length() && " \t\r\n".indexOf(source.charAt(position)) >= 0) position++;
+        }
     }
 
     private static JSONObject json(String body) throws Failure {

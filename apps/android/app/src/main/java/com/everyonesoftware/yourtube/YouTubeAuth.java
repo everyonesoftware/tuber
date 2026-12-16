@@ -66,7 +66,8 @@ interface YouTubeAuth {
         }
     }
 
-    record HomeShelf(String title, List<Video> videos) {
+    record HomeShelf(String title, List<Video> videos, String next) {
+        HomeShelf(String title, List<Video> videos) { this(title, videos, null); }
         @Override public String toString() { return "HomeShelf[redacted]"; }
     }
 
@@ -79,6 +80,15 @@ interface YouTubeAuth {
         @Override public String toString() { return "HistoryPage[redacted]"; }
     }
 
+    record SavedPlaylist(String id, String title, String coverVideoId) {
+        SavedPlaylist(String id, String title) { this(id, title, null); }
+        @Override public String toString() { return "SavedPlaylist[redacted]"; }
+    }
+
+    record SavedPlaylistsPage(List<SavedPlaylist> playlists, String continuation, String target) {
+        @Override public String toString() { return "SavedPlaylistsPage[redacted]"; }
+    }
+
     record SubscriptionChannel(String name, String reload, String avatarUrl) {
         SubscriptionChannel(String name, String reload) { this(name, reload, null); }
         @Override public String toString() { return "SubscriptionChannel[redacted]"; }
@@ -88,7 +98,7 @@ interface YouTubeAuth {
         @Override public String toString() { return "SubscriptionsPage[redacted]"; }
     }
 
-    enum Problem { EXPIRED, DECLINED, AUTH_REQUIRED, REFRESH_GRANT_REJECTED, HISTORY_DENIED, NETWORK, POLL_TRANSIENT, INVALID_RESPONSE }
+    enum Problem { EXPIRED, DECLINED, AUTH_REQUIRED, REFRESH_GRANT_REJECTED, HISTORY_DENIED, NETWORK, POLL_TRANSIENT, BROWSE_BACKOFF, INVALID_RESPONSE }
 
     enum ApprovalDiagnostic {
         DNS("YT-APPROVAL-DNS"), TLS("YT-APPROVAL-TLS"), CONNECT("YT-APPROVAL-CONNECT"),
@@ -113,6 +123,7 @@ interface YouTubeAuth {
                 case AUTH_REQUIRED, REFRESH_GRANT_REJECTED -> "Sign in to YouTube again.";
                 case HISTORY_DENIED -> "YouTube did not allow access to this identity’s History.";
                 case NETWORK, POLL_TRANSIENT -> "YouTube could not be reached. Try again later.";
+                case BROWSE_BACKOFF -> "YouTube asked to slow down. Try again later.";
                 case INVALID_RESPONSE -> "YouTube returned an unsupported response.";
             }) + (approvalDiagnostic == null ? "" : " (" + approvalDiagnostic.label + ")"));
             this.problem = problem;
@@ -125,6 +136,9 @@ interface YouTubeAuth {
     Session refresh(String token) throws Failure, InterruptedException;
     List<Identity> identities(Session session) throws Failure, InterruptedException;
     HomePage homePage(Session session, Identity identity, String cursor) throws Failure, InterruptedException;
+    default HomeShelf homeShelfPage(Session session, Identity identity, String cursor) throws Failure, InterruptedException {
+        throw new Failure(Problem.INVALID_RESPONSE);
+    }
     default SubscriptionsPage subscriptionsPage(Session session, Identity identity, String cursor, String target)
             throws Failure, InterruptedException {
         throw new Failure(Problem.INVALID_RESPONSE);
@@ -132,6 +146,17 @@ interface YouTubeAuth {
     HistoryPage historyPage(Session session, Identity identity, String cursor, String target) throws Failure, InterruptedException;
     default HistoryPage historyPage(Session session, Identity identity, String cursor) throws Failure, InterruptedException {
         return historyPage(session, identity, cursor, null);
+    }
+
+    /** Library cursors are opaque; pass back the matching target and the same committed Identity instance. */
+    default SavedPlaylistsPage savedPlaylistsPage(Session session, Identity identity, String cursor, String target)
+            throws Failure, InterruptedException {
+        throw new Failure(Problem.INVALID_RESPONSE);
+    }
+
+    default HistoryPage libraryVideosPage(Session session, Identity identity, String playlistId, String cursor, String target)
+            throws Failure, InterruptedException {
+        throw new Failure(Problem.INVALID_RESPONSE);
     }
 
     /** Opaque acknowledgement owned by the account client that returned it. */

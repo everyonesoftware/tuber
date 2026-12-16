@@ -42,14 +42,18 @@ public final class TvHomeTest {
     }
 
     @Test public void homeShowsSuppliedPublicationMetadataWithoutWatchRequests() throws Exception {
-        publicationCards(false);
+        publicationCards(false, false);
     }
 
     @Test public void visibleHomeCardAppliesPublicFallbackWithoutMovingDpadFocus() throws Exception {
-        publicationCards(true);
+        publicationCards(true, false);
     }
 
-    private static void publicationCards(boolean fallback) throws Exception {
+    @Test public void visibleHomeCardRetriesPublicationAfterTimeout() throws Exception {
+        publicationCards(true, true);
+    }
+
+    private static void publicationCards(boolean fallback, boolean timeoutFirst) throws Exception {
         var device = InstrumentationRegistry.getInstrumentation();
         var context = device.getTargetContext();
         var seed = new TvAccounts(new File(context.getNoBackupFilesDir(), "tv-accounts"),
@@ -97,6 +101,7 @@ public final class TvHomeTest {
                         && request.url().toString().equals("https://www.youtube.com/watch?v=fixture0002&hl=en")
                         && request.header("Authorization") == null && request.header("Cookie") == null
                         && request.header("Referer") == null && request.header("X-Goog-PageId") == null);
+                if (timeoutFirst) throw new java.net.SocketTimeoutException("Fixture watch timed out");
             }
             watchEntered.countDown();
             try {
@@ -145,7 +150,7 @@ public final class TvHomeTest {
             await(scenario, "Date recommendation, Channel, 1 week ago", true);
             assertEquals("Moving focus must not dispatch an extra watch lookup", beforeFocus, watches.get());
             assertEquals("Publication request count; first call cancelled: "
-                    + (firstWatch.get() != null && firstWatch.get().isCanceled()), fallback ? 1 : 0, beforeFocus);
+                    + (firstWatch.get() != null && firstWatch.get().isCanceled()), timeoutFirst ? 2 : fallback ? 1 : 0, beforeFocus);
             assertEquals("Moving focus must not refresh Home", 1, browse.get());
         } finally {
             releaseWatch.countDown();
@@ -294,6 +299,8 @@ public final class TvHomeTest {
             await(scenario, "Home", true);
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER);
             await(scenario, "Couldn’t refresh recommendations.", false);
+            await(scenario, "Home", true);
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             await(scenario, "A recommendation", true);
             assertEquals(2, browse.get());
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
@@ -333,6 +340,9 @@ public final class TvHomeTest {
             });
             device.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER);
             finishRefresh.countDown();
+            await(scenario, "Refreshed recommendation", false);
+            scenario.onActivity(activity -> assertSame("Refresh must keep focus on Home", loadingHome[0], activity.getCurrentFocus()));
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             await(scenario, "Refreshed recommendation", true);
             scenario.onActivity(activity -> {
                 var decor = activity.getWindow().getDecorView();
@@ -499,6 +509,8 @@ public final class TvHomeTest {
             openWithRemote(scenario, "Home");
             await(scenario, "A recommendation", false);
             scenario.onActivity(activity -> assertFalse(has(activity.getWindow().getDecorView(), "Retired Home recommendation", false)));
+            await(scenario, "Home", true);
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
             await(scenario, "A recommendation", true);
             settleAccounts();
             assertEquals("Entering Home with the rail must not add a duplicate automatic read", 2, browse.get());

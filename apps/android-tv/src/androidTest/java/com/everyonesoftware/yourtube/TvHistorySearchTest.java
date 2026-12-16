@@ -108,7 +108,7 @@ public final class TvHistorySearchTest {
             edit(scenario, editor, " trail ");
             await(scenario, MATCH, false);
             absent(scenario, OTHER, "An older walk");
-            scenario.onActivity(a -> find(a.getWindow().getDecorView(), REFRESH, false).performClick());
+            scenario.onActivity(a -> find(a.getWindow().getDecorView(), "History", false).performClick());
             await(scenario, NEW, false);
             assertSame(editor, await(scenario, SEARCH, true));
             assertTrue(queryIs(scenario, editor, " trail "));
@@ -211,7 +211,7 @@ public final class TvHistorySearchTest {
             await(scenario, "No recommendations to show yet.", false);
             scenario.onActivity(a -> assertTrue(find(a.getWindow().getDecorView(), "History", false).requestFocus()));
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, REFRESH, true);
+            await(scenario, "History", true);
         }
 
         @Override public void close() throws Exception {

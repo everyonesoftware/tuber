@@ -2,7 +2,6 @@ package com.everyonesoftware.yourtube;
 
 import static org.junit.Assert.*;
 
-import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
@@ -27,7 +26,7 @@ import org.junit.Test;
 public final class TvSubscriptionsPagingTest {
     private static final String BRAND = "fixture-brand-route";
     private static final String LOAD = "Load more subscriptions";
-    private static final String RETRY = "Retry loading subscriptions";
+    private static final String RETRY = "Couldn’t load more subscriptions. Press Down on the last row to retry.";
     private static final String ORIGINAL = "Original upload";
     private static final String APPENDED = "Another upload";
     private static final String ALL = "All Subscriptions";
@@ -96,43 +95,38 @@ public final class TvSubscriptionsPagingTest {
             await(scenario, "No recommendations to show yet.", false);
             scenario.onActivity(activity -> assertTrue(find(activity.getWindow().getDecorView(), "Subscriptions", false).requestFocus()));
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, ALL, true);
+            await(scenario, ALL, false);
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, ALL);
             View original = await(scenario, ORIGINAL, false);
             assertEquals("Subscriptions must not page automatically", 1, requests.get());
             move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, ORIGINAL);
             absent(scenario, "Channel-only upload");
-            move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
-            scenario.onActivity(activity -> {
-                View focused = activity.getCurrentFocus();
-                var visible = new Rect();
-                assertTrue(focused.getGlobalVisibleRect(visible));
-                assertEquals("The footer must scroll fully into view", focused.getHeight(), visible.height());
-            });
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("Subscriptions continuation did not dispatch", appendEntered.await(5, TimeUnit.SECONDS));
-            await(scenario, "Loading more subscriptions…", true);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertSame(original, await(scenario, ORIGINAL, true));
+            scenario.onActivity(activity -> assertNotNull("The focused tile shows the loading border", original.getForeground()));
+            absent(scenario, LOAD, "Back to Home");
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
             assertEquals("A held page must not dispatch again", 2, requests.get());
             failAppend.countDown();
-            await(scenario, RETRY, true);
+            await(scenario, RETRY, false);
             assertSame(original, await(scenario, ORIGINAL, false));
             assertEquals(2, requests.get());
 
-            move(scenario, KeyEvent.KEYCODE_DPAD_UP, ORIGINAL);
             move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, ALL);
             move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "Couldn’t refresh subscriptions.", false);
             assertSame(original, await(scenario, ORIGINAL, false));
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, ALL);
             move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, ORIGINAL);
-            move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, RETRY);
             assertEquals("Neither failure may automatically retry the continuation", 3, requests.get());
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, LOAD, true);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            awaitPageSettled(scenario, original, requests, 4);
             assertEquals(4, requests.get());
             assertSame(original, await(scenario, ORIGINAL, false));
 
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
             View appended = await(scenario, APPENDED, true);
             assertSame(original, await(scenario, ORIGINAL, false));
             absent(scenario, "Duplicate upload", "Foreign Subscriptions row", LOAD, RETRY);
@@ -150,10 +144,11 @@ public final class TvSubscriptionsPagingTest {
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await(scenario, "Refreshed Subscriptions row", false);
             absent(scenario, ORIGINAL, APPENDED);
+            await(scenario, "Subscriptions", true);
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, ALL);
             move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, "Refreshed Subscriptions row");
             absent(scenario, "Channel-only upload");
-            move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
             await(scenario, "After refresh", true);
             absent(scenario, LOAD, RETRY);
             assertEquals(7, requests.get());
@@ -226,14 +221,15 @@ public final class TvSubscriptionsPagingTest {
             await(scenario, "No recommendations to show yet.", false);
             scenario.onActivity(activity -> assertTrue(find(activity.getWindow().getDecorView(), "Subscriptions", false).requestFocus()));
             key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await(scenario, ALL, true);
+            await(scenario, ALL, false);
+            move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, ALL);
             await(scenario, ORIGINAL, false);
             move(scenario, KeyEvent.KEYCODE_DPAD_RIGHT, ORIGINAL);
             absent(scenario, "Channel-only upload");
-            move(scenario, KeyEvent.KEYCODE_DPAD_DOWN, LOAD);
-            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("Subscriptions continuation did not dispatch", entered.await(5, TimeUnit.SECONDS));
-            await(scenario, "Loading more subscriptions…", true);
+            await(scenario, ORIGINAL, true);
+            move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, ALL);
             move(scenario, KeyEvent.KEYCODE_DPAD_LEFT, "Subscriptions");
             move(scenario, KeyEvent.KEYCODE_DPAD_UP, "Search");
             move(scenario, KeyEvent.KEYCODE_DPAD_UP, "Home");
@@ -254,6 +250,18 @@ public final class TvSubscriptionsPagingTest {
             VideoThumbnails.httpForTest = null;
             TvAccounts.WORKER.submit(() -> seed.signOut(selected.id())).get(10, TimeUnit.SECONDS);
         }
+    }
+
+    private static void awaitPageSettled(ActivityScenario<LivingRoomActivity> scenario, View card,
+                                         AtomicInteger requests, int total) {
+        var settled = new java.util.concurrent.atomic.AtomicBoolean();
+        long deadline = SystemClock.elapsedRealtime() + 5_000;
+        do {
+            scenario.onActivity(activity -> settled.set(requests.get() == total && card.getForeground() == null));
+            if (settled.get()) return;
+            SystemClock.sleep(50);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        fail("Page did not settle");
     }
 
     private static TvYouTubeAuth.Reply firstPage(String rows) {

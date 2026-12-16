@@ -1,7 +1,9 @@
 package com.everyonesoftware.yourtube;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -10,7 +12,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
-/** Artwork and optional duration, rendered as decoration for the card's single playback action. */
+/** Artwork, duration, and watched progress for the card's single playback action. */
 final class TvVideoThumbnail {
     private TvVideoThumbnail() { }
 
@@ -41,7 +43,31 @@ final class TvVideoThumbnail {
             size.bottomMargin = dp(host, 4);
             frame.addView(badge, size);
         }
+        Integer watched = video.percentWatched();
+        if (watched != null && watched > 0) {
+            var strip = new WatchedStrip(host, Math.min(100, watched));
+            frame.addView(strip, new FrameLayout.LayoutParams(-1, dp(host, 3), Gravity.BOTTOM));
+        }
         return frame;
+    }
+
+    private static final class WatchedStrip extends View {
+        private final Paint paint = new Paint();
+        private final int percent;
+
+        WatchedStrip(Context context, int percent) {
+            super(context);
+            this.percent = percent;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            int width = getWidth(), height = getHeight();
+            int filled = Math.min(width, Math.max(1, Math.round(width * percent / 100f)));
+            paint.setColor(0xff373737);
+            canvas.drawRect(filled, 0, width, height, paint);
+            paint.setColor(0xffff0033);
+            canvas.drawRect(0, 0, filled, height, paint);
+        }
     }
 
     private static int dp(Context host, int value) {

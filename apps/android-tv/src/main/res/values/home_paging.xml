@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="recommendations_load_more">Load more recommendations</string>
+
     <string name="recommendations_loading_more">Loading more recommendations…</string>
     <string name="recommendations_retry_page">Retry loading recommendations</string>
 </resources>

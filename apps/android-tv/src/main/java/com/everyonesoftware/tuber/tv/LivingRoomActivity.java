@@ -27,6 +27,7 @@ import com.everyonesoftware.yourtube.TvSearchPanel;
 import com.everyonesoftware.yourtube.TvSponsorBlockSettings;
 import com.everyonesoftware.yourtube.TvHistoryPolicy;
 import com.everyonesoftware.yourtube.TvVideoFeedPanel;
+import com.everyonesoftware.yourtube.TvLibraryPanel;
 import com.everyonesoftware.yourtube.TvVideoCard;
 import com.everyonesoftware.yourtube.VideoThumbnails;
 import java.util.Objects;
@@ -40,24 +41,27 @@ public final class LivingRoomActivity extends Activity {
 
     private enum Destination {
         HOME(R.string.home), SEARCH(R.string.search), SUBSCRIPTIONS(R.string.subscriptions),
-        HISTORY(R.string.history), SETTINGS(R.string.settings);
+        HISTORY(R.string.history), SETTINGS(R.string.settings), LIKES(R.string.likes), PLAYLISTS(R.string.playlists);
 
         final int label;
         Destination(int label) { this.label = label; }
     }
 
-    private static final Destination[] RAIL = Destination.values();
+    private static final Destination[] RAIL = {Destination.HOME, Destination.SEARCH, Destination.SUBSCRIPTIONS,
+            Destination.HISTORY, Destination.LIKES, Destination.PLAYLISTS, Destination.SETTINGS};
     private final View[] destinationActions = new View[Destination.values().length];
     private TvAppearance appearance;
     private TvSettings settingsPanel;
     private View sponsorSettings;
     private android.widget.Switch historyReportingSetting;
     private LinearLayout content;
+    private FrameLayout pageViewport;
     private ScrollView scroll;
     private ObjectAnimator shelfScroll;
     private TvSearchPanel searchPanel;
     private TvHomePanel homePanel;
     private TvVideoFeedPanel videoFeeds;
+    private TvLibraryPanel library;
     private TvVideoCard.Publications cardPublications;
     private enum AccountCheck { CHECKING, FAILED, READY }
     private AccountCheck accountCheck = AccountCheck.CHECKING;
@@ -120,6 +124,8 @@ public final class LivingRoomActivity extends Activity {
                 case SEARCH -> R.drawable.ic_search;
                 case SUBSCRIPTIONS -> R.drawable.ic_rail_subscriptions;
                 case HISTORY -> R.drawable.ic_rail_history;
+                case LIKES -> R.drawable.ic_rail_likes;
+                case PLAYLISTS -> R.drawable.ic_rail_playlists;
                 case SETTINGS -> R.drawable.ic_rail_settings;
             };
             item.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
@@ -200,7 +206,9 @@ public final class LivingRoomActivity extends Activity {
         scroll.setFocusable(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setFillViewport(true);
-        root.addView(scroll, new LinearLayout.LayoutParams(0, MATCH, 1));
+        pageViewport = new FrameLayout(this);
+        root.addView(pageViewport, new LinearLayout.LayoutParams(0, MATCH, 1));
+        pageViewport.addView(scroll, new FrameLayout.LayoutParams(MATCH, MATCH));
         content = column();
         content.setPadding(dp(23), dp(2), dp(5), dp(4));
         scroll.addView(content, new FrameLayout.LayoutParams(MATCH, WRAP));
@@ -211,10 +219,12 @@ public final class LivingRoomActivity extends Activity {
         accountPanel = new TvAccountPanel(this, this::updateAccount);
         homePanel = new TvHomePanel(this, accountPanel.accounts(), this::action, accountPanel::restore, this::wireFocus,
                 this::updateStartupPhoto, () -> appearance.current().accent, () -> appearance.current().border);
-        cardPublications = new TvVideoCard.Publications(scroll);
+        cardPublications = new TvVideoCard.Publications(pageViewport);
         videoFeeds = new TvVideoFeedPanel(this, accountPanel.accounts(), scroll, this::action, accountPanel::restore,
                 () -> accountPanel.open(getCurrentFocus()), () -> appearance.current().accent, () -> appearance.current().border,
-                cardPublications);
+                cardPublications, appearance::bindSearchUnderline);
+        library = new TvLibraryPanel(this, accountPanel.accounts(), scroll, this::action, accountPanel::restore,
+                this::wireFocus);
         // Untagged controls (such as the Search editor) restore to the current page's entry.
         render(state == null ? R.string.home : state.getInt("focused", 0));
         setRailExpanded(nav, nav.hasFocus());
@@ -287,8 +297,8 @@ public final class LivingRoomActivity extends Activity {
         if (event.getAction() == KeyEvent.ACTION_DOWN && key == KeyEvent.KEYCODE_DPAD_RIGHT) {
             View focused = getCurrentFocus();
             if (focused != null && isRailAction(focused)) {
-                // Feed loads can replace or reveal the page entry without changing sidebar focus.
-                focused.setNextFocusRightId(contentEntry().getId());
+                // Resolve against the current content in case a feed changed while the rail had focus.
+                focused.setNextFocusRightId(railReturn().getId());
             }
         }
         if (event.getAction() == KeyEvent.ACTION_DOWN && destination == Destination.HOME
@@ -298,7 +308,8 @@ public final class LivingRoomActivity extends Activity {
                 View next = content.findViewById(key == KeyEvent.KEYCODE_DPAD_UP
                         ? current.getNextFocusUpId() : current.getNextFocusDownId());
                 // Let requestChildFocus animate the shelf, without a competing native arrow scroll.
-                if (next != current && homeShelfHeading(next) != null && next.requestFocus()) return true;
+                if (next != current && (homeShelfHeading(next) != null || homePanel.isPagingAction(next))
+                        && next.requestFocus()) return true;
             }
         }
 
@@ -334,6 +345,7 @@ public final class LivingRoomActivity extends Activity {
         if (searchPanel != null) searchPanel.close();
         homePanel.destroy();
         videoFeeds.destroy();
+        library.close();
         avatars.bindAvatar(avatarPhoto, null);
         avatars.setActive(false);
         avatars.clearCache();
@@ -361,6 +373,7 @@ public final class LivingRoomActivity extends Activity {
         accountCheck = AccountCheck.CHECKING;
         homePanel.suspend();
         videoFeeds.suspend();
+        library.setSelection(null);
         renderAccountCheck();
         wireFocus();
     }
@@ -423,6 +436,7 @@ public final class LivingRoomActivity extends Activity {
         renderAccountCheck();
         homePanel.setSelection(currentSelection);
         videoFeeds.setSelection(currentSelection);
+        library.setSelection(currentSelection);
         wireFocus();
         if (restoreHomeFocus) contentEntry().requestFocus();
     }
@@ -456,6 +470,7 @@ public final class LivingRoomActivity extends Activity {
     @Override public void onBackPressed() {
         if (destination == Destination.HOME) super.onBackPressed();
         else if (destination == Destination.SEARCH) closeSearch();
+        else if (destination == Destination.PLAYLISTS && library.back()) return;
         else select(Destination.HOME, homeFocus);
     }
 
@@ -467,13 +482,15 @@ public final class LivingRoomActivity extends Activity {
     private void openHomeFromRail() {
         if (destination != Destination.HOME) select(Destination.HOME, R.string.home);
         if (accountCheck == AccountCheck.READY) homePanel.refreshFromRail();
-        else if (accountCheck == AccountCheck.FAILED) contentEntry().requestFocus();
     }
 
     private void select(Destination next, int origin) {
+        if (next == destination && isLibrary()) {
+            library.refresh();
+            return;
+        }
         if (next == destination && (next == Destination.HISTORY || next == Destination.SUBSCRIPTIONS)) {
-            if (next == Destination.SUBSCRIPTIONS) videoFeeds.refreshSubscriptions();
-            contentEntry().requestFocus();
+            videoFeeds.refreshActiveFeed();
             return;
         }
         if (next == Destination.SEARCH) {
@@ -483,22 +500,22 @@ public final class LivingRoomActivity extends Activity {
             }
         } else if (destination == Destination.HOME && next != Destination.HOME) homeFocus = origin;
         destination = next;
-        render(next == Destination.HOME ? origin : R.string.back_home);
+        // Selecting a destination changes what is displayed; Right moves focus into the page.
+        render(origin);
     }
 
     private void render(int focusLabel) {
         cancelShelfScroll();
         homePanel.unmount();
         videoFeeds.unmount();
-        if (searchPanel != null) {
-            searchPanel.close();
-            searchPanel = null;
-        }
+        library.unmount();
+        if (destination != Destination.SEARCH && searchPanel != null) searchPanel.hide();
+        scroll.setVisibility(destination == Destination.SEARCH ? View.GONE : View.VISIBLE);
         content.removeAllViews();
         scroll.scrollTo(0, 0);
-        if (destination != Destination.HOME && destination != Destination.SUBSCRIPTIONS) {
+        if (destination == Destination.SETTINGS) {
             add(content, label(R.string.browse, 13, p -> p.accent, true), WRAP, 4);
-            add(content, heading(destination == Destination.SEARCH ? R.string.search_youtube : destination.label, 35), WRAP, 13);
+            add(content, heading(destination.label, 35), WRAP, 13);
         }
         first = null;
         accountSettings = null;
@@ -517,11 +534,18 @@ public final class LivingRoomActivity extends Activity {
         }
         switch (destination) {
             case HOME -> homePanel.mount(content);
-            case SEARCH -> searchPanel = new TvSearchPanel(this, content, this::action, cardPublications);
+            case SEARCH -> {
+                if (searchPanel == null) searchPanel = new TvSearchPanel(this, pageViewport, this::action,
+                        cardPublications, appearance::bindSearchUnderline);
+                searchPanel.show();
+            }
             case SUBSCRIPTIONS -> mountFeed(TvVideoFeedPanel.Feed.SUBSCRIPTIONS);
-            case HISTORY -> {
-                add(content, heading(R.string.recently_watched, 21), WRAP, 8);
-                mountFeed(TvVideoFeedPanel.Feed.HISTORY);
+            case HISTORY -> mountFeed(TvVideoFeedPanel.Feed.HISTORY);
+            case LIKES, PLAYLISTS -> {
+                LinearLayout container = column();
+                privateFeed = container;
+                add(content, container, WRAP, 0);
+                library.mount(container, destination == Destination.LIKES, destinationActions[destination.ordinal()]);
             }
             case SETTINGS -> {
                 settingsPanel = new TvSettings(this, appearance, palette -> appearance.select(palette, content.getRootView()));
@@ -564,13 +588,11 @@ public final class LivingRoomActivity extends Activity {
                 add(content, versionCard, WRAP, 10);
             }
         }
-        if (destination == Destination.SEARCH) {
-            first = action(searchReturn == Destination.HOME ? R.string.back_home : R.string.back_from_search, this::closeSearch);
-            content.addView(first, new LinearLayout.LayoutParams(WRAP, dp(43)));
-        } else if (destination != Destination.HOME) {
+        if (!isLibrary() && destination != Destination.HOME && destination != Destination.SUBSCRIPTIONS
+                && destination != Destination.SEARCH) {
             first = action(R.string.back_home, () -> select(Destination.HOME, homeFocus));
             var backSize = new LinearLayout.LayoutParams(WRAP, dp(43));
-            if (destination == Destination.HISTORY || destination == Destination.SUBSCRIPTIONS) backSize.topMargin = dp(10);
+            if (destination == Destination.HISTORY) backSize.topMargin = dp(10);
             content.addView(first, backSize);
         }
         if (settingsPanel != null) {
@@ -585,10 +607,16 @@ public final class LivingRoomActivity extends Activity {
             add(content, updateCard, WRAP, 10);
         }
         renderAccountCheck();
-        if (accountCheck == AccountCheck.READY) videoFeeds.setSelection(currentSelection);
+        if (accountCheck == AccountCheck.READY) {
+            videoFeeds.setSelection(currentSelection);
+            library.setSelection(currentSelection);
+        }
         wireFocus();
         View requested = null;
         for (View item : destinationActions) if (item.getTag().equals(focusLabel)) requested = item;
+        if (destination == Destination.SEARCH && focusLabel == R.string.search && searchPanel.lastResult() != null) {
+            requested = searchPanel.lastResult();
+        }
 
         if (requested == null && settingsPanel != null) requested = settingsPanel.restoreFocus(focusLabel);
         if (requested == null && sponsorSettings != null && sponsorSettings.getTag().equals(focusLabel)) {
@@ -605,13 +633,33 @@ public final class LivingRoomActivity extends Activity {
         videoFeeds.mount(container, feed, destinationActions[rail.ordinal()]);
     }
 
+    private boolean isLibrary() { return destination == Destination.LIKES || destination == Destination.PLAYLISTS; }
+
     private View contentEntry() {
-        if (searchPanel != null) return searchPanel.entry();
+        if (destination == Destination.SEARCH) return searchPanel.entry();
         if (accountCheck == AccountCheck.FAILED) return accountCheckRetry;
+        if (isLibrary()) {
+            View rail = destinationActions[destination.ordinal()];
+            return accountCheck == AccountCheck.READY ? library.entry(rail) : rail;
+        }
         if (destination == Destination.HOME) {
             return homePanel.entry(destinationActions[Destination.HOME.ordinal()]);
         }
+        if (destination == Destination.SUBSCRIPTIONS) {
+            return videoFeeds.entry(destinationActions[Destination.SUBSCRIPTIONS.ordinal()]);
+        }
         return videoFeeds.entry(first);
+    }
+
+    private View railReturn() {
+        View entry = contentEntry();
+        if (destination == Destination.SEARCH && searchPanel.lastResult() != null) return searchPanel.lastResult();
+        if (accountCheck != AccountCheck.READY) return entry;
+        return switch (destination) {
+            case HOME -> homePanel.railReturn(entry);
+            case SUBSCRIPTIONS -> videoFeeds.subscriptionRailReturn(entry);
+            default -> entry;
+        };
     }
 
     private void wireFocus() {
@@ -620,7 +668,7 @@ public final class LivingRoomActivity extends Activity {
         }
         View settings = destinationActions[Destination.SETTINGS.ordinal()];
         boolean hasAvatar = avatarFrame.getVisibility() == View.VISIBLE;
-        View entry = contentEntry();
+        View entry = railReturn();
         for (int i = 0; i < RAIL.length; i++) {
             View item = destinationActions[RAIL[i].ordinal()];
             View up = i == 0 ? item : destinationActions[RAIL[i - 1].ordinal()];
@@ -647,10 +695,10 @@ public final class LivingRoomActivity extends Activity {
             accountSettings.setNextFocusDownId(first.getId());
             accountSettings.setNextFocusLeftId(settings.getId());
         }
-        if (searchPanel != null) searchPanel.wireFocus(contentLeft.getId(), first);
+        if (destination == Destination.SEARCH) searchPanel.wireFocus(contentLeft.getId());
         if (destination == Destination.HOME && accountCheck == AccountCheck.READY) homePanel.wireFocus(contentLeft);
-        if (first != null) videoFeeds.wireFocus(first, contentLeft.getId());
-        if (searchPanel == null && accountCheck == AccountCheck.FAILED) {
+        if (first != null || destination == Destination.SUBSCRIPTIONS) videoFeeds.wireFocus(first, contentLeft.getId());
+        if (destination != Destination.SEARCH && accountCheck == AccountCheck.FAILED) {
             accountCheckRetry.setNextFocusLeftId(contentLeft.getId());
             accountCheckRetry.setNextFocusUpId(accountCheckRetry.getId());
             accountCheckRetry.setNextFocusDownId(first == null ? accountCheckRetry.getId() : first.getId());
@@ -713,8 +761,9 @@ public final class LivingRoomActivity extends Activity {
             var tint = rail ? TvAppearance.railTint(p) : ColorStateList.valueOf(p.text);
             view.setTextColor(tint);
             view.setCompoundDrawableTintList(tint);
-            if (rail) view.setBackground(TvAppearance.railBackground(view, p));
-            else if (name == R.string.playback_open) view.setBackground(TvAppearance.videoCardBackground(view, p));
+            if (rail || name == R.string.feed_subscriptions_all || name == R.string.library_open_playlist) {
+                view.setBackground(TvAppearance.railBackground(view, p));
+            } else if (name == R.string.playback_open) view.setBackground(TvAppearance.videoCardBackground(view, p));
             else view.setBackground(TvAppearance.actionBackground(view, p, false));
         });
         view.setOnClickListener(v -> click.run());

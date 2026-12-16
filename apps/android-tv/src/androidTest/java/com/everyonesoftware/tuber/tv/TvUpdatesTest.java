@@ -19,9 +19,11 @@ public final class TvUpdatesTest {
     @Test public void settingsOffersManualCheckOnRemoteFocusPath() throws Exception {
         try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             focused(scenario, "Home");
-            for (int i = 0; i < 4; i++) key(KeyEvent.KEYCODE_DPAD_DOWN);
+            for (int i = 0; i < 6; i++) key(KeyEvent.KEYCODE_DPAD_DOWN);
             focused(scenario, "Settings");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
+            focused(scenario, "Settings");
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
             focused(scenario, "Back to Home");
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             focused(scenario, "Check for updates");

@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import java.util.function.Consumer;
 
 /** The browsing shell's palette; selecting it leaves the view tree and focus intact. */
@@ -63,6 +64,12 @@ final class TvAppearance {
     void bind(View view, Consumer<Palette> apply) {
         view.setTag(R.id.tv_palette_binding, new Binding(apply));
         apply.accept(current);
+    }
+
+    void bindSearchUnderline(EditText editor) {
+        bind(editor, palette -> editor.setBackgroundTintList(new ColorStateList(new int[][]{
+                {android.R.attr.state_focused}, new int[0]
+        }, new int[]{palette.accent, palette.muted})));
     }
 
     private void recolor(View view) {

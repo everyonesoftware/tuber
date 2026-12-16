@@ -41,6 +41,13 @@ function cleanHome(nodes) {
   }
   assert.equal(nodes.filter(node => node.includes('content-desc="Home"')).length, 1, 'Only the Home rail button should be named Home');
 }
+function cleanSearch(nodes) {
+  assert.ok(nodes.some(node => node.includes('content-desc="Search videos"')), 'Search editor must be present');
+  for (const label of ['Browse', 'Search YouTube', 'Submit search', 'Close search', 'Back to Home']) {
+    assert.ok(!nodes.some(node => node.includes(`text="${label}"`) || node.includes(`content-desc="${label}"`)),
+      `Unexpected Search control: ${label}`);
+  }
+}
 async function waitForKeyboard(visible) {
   const deadline = Date.now() + 8000;
   do {
@@ -69,29 +76,52 @@ try {
   assert.ok(settingsX === homeX && settingsY > historyBottom, 'Settings must be at the bottom of the sidebar');
   key('DPAD_UP'); await screen('Home');
   key('DPAD_DOWN'); await screen('Search');
-  key('DPAD_CENTER');
-  const searchScreen = await screen('Search videos','Search YouTube');
+  key('ENTER'); cleanSearch(await screen('Search'));
+  key('DPAD_RIGHT');
+  const searchScreen = await screen('Search videos');
+  cleanSearch(searchScreen);
   assert.ok(!searchScreen.some(node => node.includes('text="Tuber"')), 'Collapsed rail must hide the Tuber label');
   key('BACK'); cleanHome(await screen('Search'));
   key('DPAD_DOWN'); await screen('Subscriptions');
   key('DPAD_CENTER');
-  const subscriptions = await screen('Back to Home');
-  for (const label of ['Browse', 'Subscriptions', 'All Subscriptions', 'Latest uploads', 'Refresh Subscriptions', 'Subscribed Channels']) {
-    assert.ok(!subscriptions.some(node => node.includes(`text="${label}"`)), `Unexpected Subscriptions label: ${label}`);
+  const subscriptions = await screen('Subscriptions', 'Connect YouTube in Settings to see your subscriptions.');
+  assert.equal(subscriptions.filter(node => node.includes('text="Subscriptions"')).length, 1,
+    'Only the expanded rail should show the Subscriptions label');
+  for (const label of ['Browse', 'All Subscriptions', 'Latest uploads', 'Refresh Subscriptions', 'Subscribed Channels', 'Back to Home', 'Load more subscriptions']) {
+    assert.ok(!subscriptions.some(node => node.includes(`text="${label}"`) || node.includes(`content-desc="${label}"`)),
+      `Unexpected Subscriptions label: ${label}`);
   }
   key('BACK'); cleanHome(await screen('Subscriptions'));
-  key('DPAD_DOWN'); key('DPAD_CENTER'); await screen('Back to Home','Recently watched');
+  key('DPAD_DOWN'); key('DPAD_CENTER');
+  const historyPage = await screen('History','Connect YouTube in Settings to see your watch history.');
+  assert.equal(historyPage.filter(node => node.includes('text="History"')).length, 1,
+    'Only the expanded rail should show the History label');
+  for (const label of ['Browse', 'Recently watched', 'Refresh History']) {
+    assert.ok(!historyPage.some(node => node.includes(`text="${label}"`) || node.includes(`content-desc="${label}"`)),
+      `Unexpected History label: ${label}`);
+  }
+  key('DPAD_RIGHT'); await screen('Back to Home');
   key('DPAD_LEFT'); await screen('History');
   key('DPAD_UP'); await screen('Subscriptions');
   key('DPAD_UP'); await screen('Search');
-  key('DPAD_CENTER'); await screen('Search videos','Search YouTube');
+  key('DPAD_CENTER'); cleanSearch(await screen('Search'));
+  key('DPAD_RIGHT'); await screen('Search videos');
   key('DPAD_UP'); await screen('Search videos');
   key('DPAD_LEFT'); await screen('Search');
   key('DPAD_RIGHT'); await screen('Search videos');
-  key('BACK'); await screen('Search','Recently watched');
+  key('BACK'); await screen('Search','Connect YouTube in Settings to see your watch history.');
   key('BACK'); await screen('History');
+  for (const [label, message] of [
+    ['Likes', 'Connect YouTube in Settings to see your liked videos.'],
+    ['Playlists', 'Connect YouTube in Settings to see your playlists.'],
+  ]) {
+    key('DPAD_DOWN'); await screen(label);
+    key('DPAD_CENTER'); await screen(label, message);
+    key('BACK'); cleanHome(await screen(label));
+  }
   key('DPAD_DOWN'); await screen('Settings');
-  key('DPAD_CENTER'); await screen('Back to Home');
+  key('DPAD_CENTER'); await screen('Settings','Appearance');
+  key('DPAD_RIGHT'); await screen('Back to Home');
   key('DPAD_DOWN'); await screen('Check for updates');
   key('DPAD_UP'); await screen('Back to Home');
   key('DPAD_UP'); await screen('Connect YouTube');
@@ -108,18 +138,18 @@ try {
   key('DPAD_DOWN'); await screen('Connect YouTube');
   key('DPAD_DOWN'); await screen('Back to Home');
   key('BACK'); cleanHome(await screen('Settings'));
-  for (const label of ['History', 'Subscriptions', 'Search']) {
+  for (const label of ['Playlists', 'Likes', 'History', 'Subscriptions', 'Search']) {
     key('DPAD_UP'); await screen(label);
   }
-  key('DPAD_CENTER'); await screen('Search videos','Search YouTube');
+  key('DPAD_CENTER'); cleanSearch(await screen('Search'));
+  key('DPAD_RIGHT'); await screen('Search videos');
   key('DPAD_CENTER'); await waitForKeyboard(true);
   run('shell','input','text','fixture');
   // The TV input method owns D-pad keys while open. Back dismisses it first.
   key('BACK'); await waitForKeyboard(false);
   await screen('Search videos','fixture');
-  key('DPAD_DOWN'); await screen('Submit search');
-  key('DPAD_DOWN'); await screen('Back to Home');
-  key('DPAD_CENTER'); cleanHome(await screen('Search'));
+  key('DPAD_DOWN'); cleanSearch(await screen('Search videos','fixture'));
+  key('BACK'); cleanHome(await screen('Search'));
   key('DPAD_UP'); await screen('Home');
   key('DPAD_RIGHT'); await screen('Home');
   console.log('Passed: Android TV launcher, simplified Home, destinations, signed-out account panel, D-pad and Back focus restoration.');

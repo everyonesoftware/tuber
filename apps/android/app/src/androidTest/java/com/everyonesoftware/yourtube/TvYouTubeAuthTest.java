@@ -26,6 +26,198 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class TvYouTubeAuthTest {
+    private static final String LIBRARY_LIST = "PL0123456789abcdefghijklmnopqrstuv";
+    private static final YouTubeAuth.Session LIBRARY_SESSION = new YouTubeAuth.Session("fixture-access", "fixture-refresh", 99_000);
+    private static final YouTubeAuth.Identity LIBRARY_BRAND = new YouTubeAuth.Identity("Brand", "", "fixture-brand");
+
+    @Test public void savedPlaylistsReadsOnlyTheFirstShelfAndUsesTheTvBrowseEnvelope() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, librarySurface(String.format("""
+                {"sectionListRenderer":{"contents":[
+                  {"promoRenderer":{"gridPlaylistRenderer":{"playlistId":"WL","title":"Promo"}}},
+                  {"shelfRenderer":{"content":{"horizontalListRenderer":{"items":[
+                    {"tileRenderer":{"contentType":"TILE_CONTENT_TYPE_PLAYLIST","onSelectCommand":{"browseEndpoint":{"browseId":"VLWL"}},"metadata":{"tileMetadataRenderer":{"title":"Watch later"}}}},
+                    {"gridPlaylistRenderer":{"playlistId":"%s","title":"Shared title"}},
+                    {"gridPlaylistRenderer":{"playlistId":"LL","title":"Liked"}},
+                    {"richItemRenderer":{"content":{"lockupViewModel":{"contentType":"LOCKUP_CONTENT_TYPE_PLAYLIST","contentId":"PLabcdefghijklmnop","metadata":{"lockupMetadataViewModel":{"title":{"content":"Shared title"}}}}}}},
+                    {"playlistRenderer":{"playlistId":"WL","title":"Duplicate"}}
+                  ]}}}},
+                  {"shelfRenderer":{"content":{"gridRenderer":{"items":[],"continuations":[{"nextContinuationData":{"continuation":"decoy"}}]}}}}
+                ]}}
+                """, LIBRARY_LIST)));
+        var page = f.client.savedPlaylistsPage(LIBRARY_SESSION, LIBRARY_BRAND, null, null);
+        assertEquals(List.of(new YouTubeAuth.SavedPlaylist("WL", "Watch later"),
+                new YouTubeAuth.SavedPlaylist(LIBRARY_LIST, "Shared title"),
+                new YouTubeAuth.SavedPlaylist("PLabcdefghijklmnop", "Shared title")), page.playlists());
+        assertNull(page.continuation());
+        assertFalse(page.playlists().get(1).toString().contains(LIBRARY_LIST));
+        assertLibraryRequest(f, 2, "browseId", "FEplaylist_aggregation", "fixture-brand");
+    }
+
+    @Test public void libraryReadsLikesAndExactPlaylistVideosFromTheRightColumn() throws Exception {
+        Fixture f = new Fixture();
+        var owner = new YouTubeAuth.Identity("Owner", "", null);
+        f.add(200, libraryPlaylist("LL", """
+                {"tileRenderer":{"contentType":"TILE_CONTENT_TYPE_VIDEO","onSelectCommand":{"watchEndpoint":{"videoId":"abcdefghijk","playlistId":"LL"}},"metadata":{"tileMetadataRenderer":{"title":"Liked"}}}},
+                {"playlistVideoRenderer":{"videoId":"lmnopqrstuv","title":"Another like","shortBylineText":"Channel","lengthText":"3:45"}}
+                """, ""));
+        f.add(200, libraryPlaylist("WL", "", ""));
+        f.add(200, libraryPlaylist(LIBRARY_LIST, "", ""));
+        var likes = f.client.libraryVideosPage(LIBRARY_SESSION, owner, "LL", null, null);
+        assertEquals(List.of(new YouTubeAuth.Video("abcdefghijk", "Liked", "", null),
+                new YouTubeAuth.Video("lmnopqrstuv", "Another like", "Channel", null, null, null, "3:45")), likes.videos());
+        assertTrue(f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, "WL", null, null).videos().isEmpty());
+        assertTrue(f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, LIBRARY_LIST, null, null).videos().isEmpty());
+        assertLibraryRequest(f, 2, "browseId", "VLLL", null);
+        assertLibraryRequest(f, 3, "browseId", "VLWL", "fixture-brand");
+        assertLibraryRequest(f, 4, "browseId", "VL" + LIBRARY_LIST, "fixture-brand");
+    }
+
+    @Test public void libraryCursorIsStableAndBoundToClientIdentityRouteAndTarget() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, libraryPlaylist(LIBRARY_LIST, "", ",\"continuations\":[{\"nextContinuationData\":{\"continuation\":\"fixture-next\"}}]"));
+        f.add(200, String.format("""
+                {"onResponseReceivedEndpoints":[
+                   {"reloadContinuationItemsCommand":{"slot":"RELOAD_CONTINUATION_SLOT_HEADER","targetId":"header","continuationItems":[{"videoRenderer":{"videoId":"abcdefghijk","title":"Decoy"}}]}},
+                   {"reloadContinuationItemsCommand":{"slot":"RELOAD_CONTINUATION_SLOT_BODY","targetId":"VL%s","continuationItems":[
+                      {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"fixture-next"}}}}]}}
+                ]}
+                """, LIBRARY_LIST));
+        f.add(200, """
+                {"contents":{"gridRenderer":{"items":[{"videoRenderer":{"videoId":"abcdefghijk","title":"Browse decoy"}}]}},
+                 "continuationContents":{"playlistVideoListContinuation":{"contents":[{"playlistVideoRenderer":{"videoId":"lmnopqrstuv","title":"Next"}}]}}}
+                """);
+        var page = f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, LIBRARY_LIST, null, null);
+        assertNotNull(page.next());
+        assertNotEquals("fixture-next", page.next());
+        assertLibraryInvalid(() -> f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, "LL", page.next(), page.target()));
+        assertLibraryInvalid(() -> f.client.savedPlaylistsPage(LIBRARY_SESSION, LIBRARY_BRAND, page.next(), page.target()));
+        assertLibraryInvalid(() -> f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, LIBRARY_LIST, "fixture-next", page.target()));
+        assertLibraryInvalid(() -> f.client.libraryVideosPage(LIBRARY_SESSION,
+                new YouTubeAuth.Identity("Brand", "", "fixture-brand"), LIBRARY_LIST, page.next(), page.target()));
+        Fixture foreign = new Fixture();
+        assertLibraryInvalid(() -> foreign.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, LIBRARY_LIST, page.next(), page.target()));
+        assertTrue(foreign.requests.isEmpty());
+        assertEquals(3, f.requests.size());
+        var renewed = new YouTubeAuth.Session("renewed-access", "renewed-refresh", 99_000);
+        var middle = f.client.libraryVideosPage(renewed, LIBRARY_BRAND, LIBRARY_LIST, page.next(), page.target());
+        assertTrue(middle.videos().isEmpty());
+        assertEquals(page.next(), middle.next());
+        assertEquals("VL" + LIBRARY_LIST, middle.target());
+        assertLibraryInvalid(() -> f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, LIBRARY_LIST, middle.next(), "header"));
+        var last = f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, LIBRARY_LIST, middle.next(), middle.target());
+        assertEquals(List.of("lmnopqrstuv"), last.videos().stream().map(YouTubeAuth.Video::videoId).collect(java.util.stream.Collectors.toList()));
+        assertNull(last.next());
+        assertLibraryRequest(f, 3, "continuation", "fixture-next", "fixture-brand", "renewed-access");
+        assertLibraryRequest(f, 4, "continuation", "fixture-next", "fixture-brand");
+    }
+
+    @Test public void libraryRejectsUnknownWrongAndHeaderBodiesButAcceptsRecognizedEmpties() throws Exception {
+        Fixture f = new Fixture();
+        for (String id : new String[] {null, "FEhistory", "VLLL", "PLabcdefghijklmnop\n", "https://example.test/list"}) {
+            assertLibraryInvalid(() -> f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, id, null, null));
+        }
+        assertTrue(f.requests.isEmpty());
+        f.add(200, libraryPlaylist("WL", "", ""));
+        f.add(200, librarySurface("{\"twoColumnRenderer\":{\"rightColumn\":{\"unknownRenderer\":{}}}}"));
+        f.add(200, librarySurface("{\"twoColumnRenderer\":{\"rightColumn\":{}}}"));
+        f.add(200, librarySurface("{\"gridRenderer\":{\"items\":[{\"unknownRenderer\":{}}," + libraryCursorRow + "]}}"));
+        f.add(200, librarySurface("{\"gridRenderer\":{\"items\":[" + libraryCursorRow + "]}}"));
+        f.add(200, """
+                {"onResponseReceivedActions":[{"reloadContinuationItemsCommand":{"slot":"RELOAD_CONTINUATION_SLOT_HEADER","targetId":"VLLL","continuationItems":[]}}]}
+                """);
+        f.add(200, """
+                {"onResponseReceivedCommands":[{"appendContinuationItemsAction":{"targetId":"VLWL","continuationItems":[]}}]}
+                """);
+        f.add(200, """
+                {"onResponseReceivedCommands":[{"appendContinuationItemsAction":{"targetId":"VLLL","continuationItems":[]}}]}
+                """);
+        assertLibraryInvalid(() -> f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, "LL", null, null));
+        assertLibraryInvalid(() -> f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, "LL", null, null));
+        var blank = f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, "LL", null, null);
+        assertTrue(blank.videos().isEmpty());
+        assertNull(blank.next());
+        assertLibraryInvalid(() -> f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, "LL", null, null));
+        var first = f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, "LL", null, null);
+        assertNotNull(first.next());
+        for (int i = 0; i < 2; i++) assertLibraryInvalid(() -> f.client.libraryVideosPage(
+                LIBRARY_SESSION, LIBRARY_BRAND, "LL", first.next(), first.target()));
+        assertTrue(f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, "LL", first.next(), first.target()).videos().isEmpty());
+    }
+
+    @Test public void libraryRejectsConflictingPlaylistScopesAndHeaderTaggedLegacyBodies() throws Exception {
+        Fixture f = new Fixture();
+        f.add(200, librarySurface("{\"playlistId\":\"WL\",\"twoColumnRenderer\":{\"rightColumn\":{}}}"));
+        f.add(200, libraryPlaylist("LL", "{\"playlistVideoRenderer\":{\"playlistId\":\"WL\",\"videoId\":\"abcdefghijk\",\"title\":\"Foreign\"}}", ""));
+        f.add(200, librarySurface("{\"gridRenderer\":{\"items\":[" + libraryCursorRow + "]}}"));
+        f.add(200, "{\"continuationContents\":{\"gridContinuation\":{\"slot\":\"RELOAD_CONTINUATION_SLOT_HEADER\",\"items\":[]}}}");
+        for (int i = 0; i < 2; i++) assertLibraryInvalid(() -> f.client.libraryVideosPage(
+                LIBRARY_SESSION, LIBRARY_BRAND, "LL", null, null));
+        var first = f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, "LL", null, null);
+        assertLibraryInvalid(() -> f.client.libraryVideosPage(LIBRARY_SESSION, LIBRARY_BRAND, "LL", first.next(), first.target()));
+    }
+
+    @Test public void savedPlaylistsRejectsConflictingFieldsMalformedCursorsAndOversizedRows() throws Exception {
+        Fixture f = new Fixture();
+        String item = "{\"gridPlaylistRenderer\":{\"playlistId\":\"WL\",\"title\":\"List\"}}";
+        for (String items : List.of("{\"gridPlaylistRenderer\":{\"playlistId\":\"WL\",\"playlist\\u0049d\":\"WL\",\"title\":\"List\"}}",
+                "{\"gridPlaylistRenderer\":{\"playlistId\":\"WL\",\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"VL" + LIBRARY_LIST + "\"}},\"title\":\"List\"}}",
+                libraryCursorRow.replace("fixture-next", "bad token"), String.join(",", Collections.nCopies(513, item)))) {
+            f.add(200, librarySurface("{\"gridRenderer\":{\"items\":[" + items + "]}}"));
+            assertLibraryInvalid(() -> f.client.savedPlaylistsPage(LIBRARY_SESSION, LIBRARY_BRAND, null, null));
+        }
+        f.add(200, librarySurface("{\"gridRenderer\":{\"items\":[]}}"));
+        assertTrue(f.client.savedPlaylistsPage(LIBRARY_SESSION, LIBRARY_BRAND, null, null).playlists().isEmpty());
+        f.add(200, "{\"error\":{\"status\":\"PERMISSION_DENIED\",\"message\":\"private-marker\"}}");
+        var error = assertThrows(YouTubeAuth.Failure.class,
+                () -> f.client.savedPlaylistsPage(LIBRARY_SESSION, LIBRARY_BRAND, null, null));
+        assertEquals(YouTubeAuth.Problem.AUTH_REQUIRED, error.problem);
+        assertFalse(error.getMessage().contains("private-marker"));
+        assertNull(error.getCause());
+    }
+
+    private static final String libraryCursorRow = """
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"fixture-next","request":"CONTINUATION_REQUEST_TYPE_BROWSE"}}}}
+            """;
+
+    private static String librarySurface(String body) {
+        return "{\"contents\":{\"tvBrowseRenderer\":{\"content\":{\"tvSurfaceContentRenderer\":{\"content\":" + body + "}}}}}";
+    }
+
+    private static String libraryPlaylist(String id, String rows, String continuation) {
+        return librarySurface(String.format("""
+                {"twoColumnRenderer":{"leftColumn":{"playlistVideoListRenderer":{"contents":[{"videoRenderer":{"videoId":"01234567890","title":"Decoy"}}]}},
+                "rightColumn":{"playlistVideoListRenderer":{"playlistId":"%s","contents":[%s]%s}}}}
+                """, id, rows, continuation));
+    }
+
+    private static void assertLibraryRequest(Fixture f, int index, String field, String value, String pageId) throws Exception {
+        assertLibraryRequest(f, index, field, value, pageId, "fixture-access");
+    }
+
+    private static void assertLibraryRequest(Fixture f, int index, String field, String value, String pageId, String access)
+            throws Exception {
+        var request = f.requests.get(index);
+        assertEquals(URI.create("https://www.youtube.com/youtubei/v1/browse"), request.uri);
+        assertEquals("Bearer " + access, request.headers.get("Authorization"));
+        assertEquals("https://www.youtube.com/tv", request.headers.get("Referer"));
+        assertEquals(pageId, request.headers.get("X-Goog-PageId"));
+        var payload = request.json();
+        assertEquals(value, payload.getString(field));
+        assertFalse(payload.has("browseId".equals(field) ? "continuation" : "browseId"));
+        assertFalse(payload.has("videoIds"));
+        assertFalse(payload.has("params"));
+        assertTrue(payload.getBoolean("contentCheckOk"));
+        assertTrue(payload.getBoolean("racyCheckOk"));
+        assertEquals(pageId, payload.getJSONObject("context").getJSONObject("user").optString("onBehalfOfUser", null));
+    }
+
+    private static void assertLibraryInvalid(org.junit.function.ThrowingRunnable request) {
+        var error = assertThrows(YouTubeAuth.Failure.class, request);
+        assertEquals(YouTubeAuth.Problem.INVALID_RESPONSE, error.problem);
+        assertNull(error.getCause());
+    }
+
     @Test public void subscriptionsUsesSelectedIdentityAndExactOpaqueRoutes() throws Exception {
         Fixture f = new Fixture();
         f.add(200, subscriptions("""

@@ -311,7 +311,7 @@ public final class TvAccountsTest {
 
     private static void moveToAccount(android.app.Instrumentation test, String avatar) throws Exception {
         awaitNode("Home", true);
-        for (String label : new String[]{"Search", "Subscriptions", "History", "Settings", avatar}) {
+        for (String label : new String[]{"Search", "Subscriptions", "History", "Likes", "Playlists", "Settings", avatar}) {
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
             awaitNode(label, true);
         }

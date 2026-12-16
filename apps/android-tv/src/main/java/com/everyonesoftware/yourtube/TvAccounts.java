@@ -104,12 +104,14 @@ public final class TvAccounts {
         private final StoreOwnership store;
         private final String slot;
         private final String route;
+        private final YouTubeAuth.Identity libraryIdentity;
         private final AtomicBoolean artworkAttempted = new AtomicBoolean();
 
         private Selection(StoreOwnership store, String slot, String route) {
             this.store = store;
             this.slot = slot;
             this.route = route;
+            libraryIdentity = new YouTubeAuth.Identity("", null, route);
         }
 
         /** Recheck on the delivery thread before showing or using private data. */
@@ -311,6 +313,10 @@ public final class TvAccounts {
             return admitted.read(retired, (auth, session, identity) -> auth.homePage(session, identity, cursor));
         }
 
+        YouTubeAuth.HomeShelf readShelf(String cursor, BooleanSupplier retired) throws Failure, InterruptedException {
+            return admitted.read(retired, (auth, session, identity) -> auth.homeShelfPage(session, identity, cursor));
+        }
+
         void loadOwnerPhoto(BooleanSupplier retired, Consumer<String> ready) {
             var expected = admitted.selection;
             if (!artworkMissing || retired.getAsBoolean() || !isCurrent()
@@ -402,6 +408,18 @@ public final class TvAccounts {
             return read(retired, (auth, session, selected) -> cursor == null
                     ? auth.subscriptionsPage(session, selected, channel == null ? null : channel.reload(), null)
                     : auth.subscriptionsPage(session, selected, cursor.token(), cursor.target()));
+        }
+
+        YouTubeAuth.SavedPlaylistsPage savedPlaylists(FeedCursor cursor, BooleanSupplier retired)
+                throws Failure, InterruptedException {
+            return read(retired, (auth, session, selected) -> auth.savedPlaylistsPage(session, selection.libraryIdentity,
+                    cursor == null ? null : cursor.token(), cursor == null ? null : cursor.target()));
+        }
+
+        YouTubeAuth.HistoryPage libraryVideos(String playlistId, FeedCursor cursor, BooleanSupplier retired)
+                throws Failure, InterruptedException {
+            return read(retired, (auth, session, selected) -> auth.libraryVideosPage(session, selection.libraryIdentity, playlistId,
+                    cursor == null ? null : cursor.token(), cursor == null ? null : cursor.target()));
         }
 
         /** Runs on the cancellable feed worker, never the worker that writes the vault. */
