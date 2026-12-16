@@ -123,7 +123,7 @@ public final class TvLibraryPanel {
             if (title != null) {
                 var heading = message();
                 heading.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
-                heading.setAccessibilityHeading(true);
+                if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
                 heading.setTextSize(23);
                 heading.setText(title);
                 root.addView(heading);
