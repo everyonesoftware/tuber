@@ -1,21 +1,24 @@
 package com.everyonesoftware.yourtube;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.view.Gravity;
 import android.widget.Button;
 
 /** Icon-only TV action with a native Button's text and accessibility behavior. */
 final class TvPlayerButton extends Button {
-    private Drawable icon;
+    private BitmapDrawable icon;
 
     TvPlayerButton(Context context, int resource) {
         super(context);
         setTextColor(Color.TRANSPARENT);
-        setBackground(background(context, false));
         setPadding(0, 0, 0, 0);
         setStateListAnimator(null);
         setSingleLine(true);
@@ -23,17 +26,29 @@ final class TvPlayerButton extends Button {
     }
 
     void setIcon(int resource) {
-        icon = getContext().getDrawable(resource);
-        invalidate();
+        var vector = getContext().getDrawable(resource).mutate();
+        int width = vector.getIntrinsicWidth(), height = vector.getIntrinsicHeight();
+        // Paint the icon with the focus background so it stays visible in the hardware overlay.
+        // Rasterize once per icon change at the device's native icon size.
+        var pixels = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        pixels.setDensity(getResources().getDisplayMetrics().densityDpi);
+        vector.setBounds(0, 0, width, height);
+        vector.draw(new Canvas(pixels));
+        icon = new BitmapDrawable(getResources(), pixels);
+        var artwork = new LayerDrawable(new Drawable[]{background(getContext(), false), icon});
+        artwork.setLayerSize(1, width, height);
+        artwork.setLayerGravity(1, Gravity.CENTER);
+        setBackground(artwork);
+        updateIconAlpha();
     }
 
-    @Override protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
-        int size = Math.min(icon.getIntrinsicWidth(), Math.min(getWidth(), getHeight()));
-        int x = (getWidth() - size) / 2, y = (getHeight() - size) / 2;
-        icon.setBounds(x, y, x + size, y + size);
-        icon.setAlpha(isEnabled() ? 255 : 110);
-        icon.draw(canvas);
+    @Override protected void drawableStateChanged() {
+        super.drawableStateChanged();
+        updateIconAlpha();
+    }
+
+    private void updateIconAlpha() {
+        if (icon != null) icon.setAlpha(isEnabled() ? 255 : 110);
     }
 
     static StateListDrawable background(Context context, boolean round) {

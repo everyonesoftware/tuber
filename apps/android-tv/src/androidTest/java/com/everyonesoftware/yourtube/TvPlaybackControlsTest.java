@@ -3,8 +3,13 @@ package com.everyonesoftware.yourtube;
 import static org.junit.Assert.*;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inspector.WindowInspector;
@@ -20,6 +25,9 @@ import androidx.media3.ui.PlayerView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.everyonesoftware.tuber.tv.R;
+import java.util.LinkedHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.junit.Test;
 
@@ -27,7 +35,7 @@ import org.junit.Test;
 public class TvPlaybackControlsTest {
     private final android.app.Instrumentation test = InstrumentationRegistry.getInstrumentation();
 
-    @Test public void fullscreenStartsOnTransportAndTimelineEnterTogglesPlayback() {
+    @Test public void fullscreenStartsOnTransportAndTimelineEnterTogglesPlayback() throws InterruptedException {
         TvPlaybackActivity.resolverForTest = (id, attempt) -> new ProgressiveMediaSource.Factory(
                 () -> new AssetDataSource(test.getContext())).createMediaSource(MediaItem.fromUri("asset:///video.mp4"));
         try (var scenario = launch()) {
@@ -45,6 +53,7 @@ public class TvPlaybackControlsTest {
             key(KeyEvent.KEYCODE_ENTER);
             await("Enter pauses without leaving the timeline", () -> !media(host[0]).getPlayWhenReady()
                     && host[0].findViewById(androidx.media3.ui.R.id.exo_progress).hasFocus());
+            assertFullscreenIconsArePainted(host[0]);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await("OK resumes without leaving the timeline", () -> media(host[0]).getPlayWhenReady()
                     && host[0].findViewById(androidx.media3.ui.R.id.exo_progress).hasFocus());
@@ -166,6 +175,56 @@ public class TvPlaybackControlsTest {
                 TvPlaybackActivity.resolverForTest = null;
             }
         }
+    }
+
+    private void assertFullscreenIconsArePainted(TvPlaybackActivity host) throws InterruptedException {
+        var targets = new LinkedHashMap<String, Rect>();
+        var ready = new CountDownLatch(1);
+        var result = new int[]{PixelCopy.ERROR_UNKNOWN};
+        var frame = new Bitmap[1];
+        test.runOnMainSync(() -> {
+            var dockPlay = host.<TextView>findViewById(R.id.tv_player_dock_play);
+            targets.put("Dock Play", iconCenter(dockPlay));
+            for (int id : new int[]{R.id.tv_player_actions, R.id.tv_player_corner}) {
+                var row = host.<ViewGroup>findViewById(id);
+                for (int i = 0; i < row.getChildCount(); i++) {
+                    var button = (TextView) row.getChildAt(i);
+                    if (button.isShown() && button.isEnabled()) targets.put(button.getText().toString(), iconCenter(button));
+                }
+            }
+            var decor = host.getWindow().getDecorView();
+            frame[0] = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
+            // Copy the actual hardware-rendered window, excluding the separate video surface.
+            PixelCopy.request(host.getWindow(), frame[0], status -> {
+                result[0] = status;
+                ready.countDown();
+            }, new Handler(Looper.getMainLooper()));
+        });
+        assertTrue("player window capture completes", ready.await(3, TimeUnit.SECONDS));
+        try {
+            assertEquals("player window capture succeeds", PixelCopy.SUCCESS, result[0]);
+            assertEquals("all six signed-out dock and corner buttons are present", 6, targets.size());
+            for (var target : targets.entrySet()) {
+                var bounds = target.getValue();
+                int painted = 0;
+                for (int y = bounds.top; y < bounds.bottom; y++) {
+                    for (int x = bounds.left; x < bounds.right; x++) {
+                        int color = frame[0].getPixel(x, y);
+                        if ((color >>> 16 & 255) >= 245 && (color >>> 8 & 255) >= 230
+                                && (color & 255) >= 225) painted++;
+                    }
+                }
+                assertTrue(target.getKey() + " must paint a visible icon", painted >= 10);
+            }
+        } finally { frame[0].recycle(); }
+    }
+
+    private static Rect iconCenter(View button) {
+        int[] location = new int[2];
+        button.getLocationInWindow(location);
+        int dx = button.getWidth() / 6, dy = button.getHeight() / 6;
+        return new Rect(location[0] + dx, location[1] + dy,
+                location[0] + button.getWidth() - dx, location[1] + button.getHeight() - dy);
     }
 
     private void focusSpeed(TvPlaybackActivity host) {
