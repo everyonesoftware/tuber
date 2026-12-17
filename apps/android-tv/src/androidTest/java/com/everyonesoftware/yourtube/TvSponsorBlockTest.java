@@ -149,7 +149,7 @@ public class TvSponsorBlockTest {
                 assertEquals("[\"skip\"]", url.queryParameter("actionTypes"));
                 assertNull(request.get().header("Authorization"));
                 assertNull(request.get().header("Cookie"));
-                await("Close retains focus while the prompt appears", () -> focused(root, "Close video"));
+                await("center Play/Pause retains focus while the prompt appears", () -> centerFocused(root));
                 key(KeyEvent.KEYCODE_DPAD_UP);
                 await("D-pad Up focuses Skip Sponsors", () -> focused(root, SKIP));
                 key(KeyEvent.KEYCODE_MEDIA_PAUSE);
@@ -181,12 +181,12 @@ public class TvSponsorBlockTest {
                     await("Center restores the native pre-skip position", () -> media(activity) == player[0]
                             && jumps[0] > 1000 && jumps[1] == jumps[0]
                             && player[0].getPlaybackState() == Player.STATE_READY && player[0].getCurrentPosition() == jumps[0]);
-                    await("Undo returns focus to Close and removes the action", () -> focused(root, "Close video")
+                    await("Undo returns focus to center Play/Pause and removes the action", () -> centerFocused(root)
                             && find(root, SKIP) == null && find(root, UNDO) == null);
                 } catch (AssertionError missing) {
                     test.runOnMainSync(() -> missing.addSuppressed(new AssertionError("paused=" + before[0]
                             + " forward origin=" + jumps[0] + " undo target=" + jumps[1]
-                            + " settled=" + player[0].getCurrentPosition() + " close focused=" + focused(root, "Close video")
+                            + " settled=" + player[0].getCurrentPosition() + " center focused=" + centerFocused(root)
                             + " undo shown=" + (find(root, UNDO) != null))));
                     throw missing;
                 }
@@ -219,7 +219,7 @@ public class TvSponsorBlockTest {
                 var attached = new Player[1];
                 await("Auto fixture initially plays before the interval", () -> {
                     var p = media(host[0]);
-                    if (!focused(root, "Close video") || p == null || !p.isPlaying() || p.getVideoSize().height == 0) return false;
+                    if (!centerFocused(root) || p == null || !p.isPlaying() || p.getVideoSize().height == 0) return false;
                     attached[0] = p;
                     return p.getCurrentPosition() < 6000;
                 });
@@ -255,6 +255,12 @@ public class TvSponsorBlockTest {
             TvPlaybackActivity.resolverForTest = null;
             prefs.edit().clear().commit();
         }
+    }
+
+    private static boolean centerFocused(View root) {
+        var focused = root.findFocus();
+        return root.hasWindowFocus() && focused != null && focused.isShown()
+                && focused.getId() == androidx.media3.ui.R.id.exo_play_pause;
     }
 
     // Keep this test installable on the unmodified RED app; it fails at the missing UI behavior.

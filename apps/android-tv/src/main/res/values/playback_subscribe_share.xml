@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_playback_share">Share video</string>
+    <string name="tv_playback_subscribe">Subscribe</string>
+    <string name="tv_playback_subscribed">Subscribed</string>
+    <string name="tv_playback_subscribe_checking">Checking subscription…</string>
+    <string name="tv_playback_subscribe_changing">Updating subscription…</string>
+    <string name="tv_playback_subscribe_check">Check subscription</string>
+    <string name="tv_playback_subscribe_unavailable">Subscription status is unavailable.</string>
+    <string name="tv_playback_subscribe_unconfirmed">Couldn’t confirm the change. Check subscription to verify its status.</string>
+    <string name="tv_playback_unsubscribe">Unsubscribe</string>
+    <string name="tv_playback_unsubscribe_confirm">Unsubscribe from %1$s?</string>
+    <string name="tv_playback_unsubscribe_impact">This changes subscriptions on the selected YouTube profile.</string>
+</resources>

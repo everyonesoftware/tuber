@@ -67,8 +67,7 @@ public class TvPlaybackResumeTest {
                             && selectedTracks(p, C.TRACK_TYPE_VIDEO) == 2 && selectedTracks(p, C.TRACK_TYPE_AUDIO) == 1;
                 });
                 await("fresh autoplay enables controller auto-show", () -> playerView(host[0]).getControllerAutoShow());
-                focus("Close video");
-                press(RIGHT, "Speed: 1×");
+                toSpeed(host[0], "Speed: 1×");
                 press(CENTER, "1×");
                 press(DOWN, "1.25×");
                 press(CENTER, "Speed: 1.25×");
@@ -87,8 +86,7 @@ public class TvPlaybackResumeTest {
                 if (dropManualHeight) expectAuto(resumed, 1);
                 else await("replacement owns a supported 90p override", () -> hasCurrentManualTrack(resumed, 90));
                 await("replacement retains 1.25×", () -> resumed.getPlaybackParameters().speed == 1.25f);
-                focus("Close video");
-                press(RIGHT, "Speed: 1.25×");
+                toSpeed(host[0], "Speed: 1.25×");
                 press(CENTER, "1.25×");
                 press(KeyEvent.KEYCODE_BACK, "Speed: 1.25×");
                 var quality = dropManualHeight ? "Auto" : "90p";
@@ -232,6 +230,28 @@ public class TvPlaybackResumeTest {
     private void press(int code, String label) {
         test.sendKeyDownUpSync(code);
         focus(label);
+    }
+
+    private void toSpeed(TvPlaybackActivity host, String label) {
+        await("player window has input focus", host::hasWindowFocus);
+        if (controllerHiddenOnMain(host)) test.sendKeyDownUpSync(DOWN); // First press only wakes the overlay.
+        focusControl(host, androidx.media3.ui.R.id.exo_play_pause, "center Play/Pause");
+        test.sendKeyDownUpSync(DOWN);
+        focusControl(host, androidx.media3.ui.R.id.exo_progress, "timeline");
+        test.sendKeyDownUpSync(DOWN);
+        focusControl(host, R.id.tv_player_dock_play, "dock Play/Pause");
+        press(RIGHT, label);
+    }
+
+    private boolean controllerHiddenOnMain(TvPlaybackActivity host) {
+        boolean[] hidden = {false};
+        test.runOnMainSync(() -> hidden[0] = !playerView(host).isControllerFullyVisible());
+        return hidden[0];
+    }
+
+    private void focusControl(TvPlaybackActivity host, int id, String label) {
+        await("focused " + label, () -> host.hasWindowFocus() && host.getCurrentFocus() != null
+                && host.getCurrentFocus().isShown() && host.getCurrentFocus().getId() == id);
     }
 
     private void focus(String label) {

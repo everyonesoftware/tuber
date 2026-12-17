@@ -78,11 +78,13 @@ public class TvSponsorBlockMarkersTest {
                 await("visible, laid-out native seek bar", () -> bar[0].isShown() && bar[0].getWidth() > 200
                         && bar[0].isEnabled() && player[0].getPlaybackState() == Player.STATE_READY
                         && player[0].getCurrentPosition() == 2000 && player[0].getBufferedPosition() > 5500);
+                await("center Play/Pause has focus before moving to the timeline", () ->
+                        video[0].hasWindowFocus()
+                                && video[0].findViewById(androidx.media3.ui.R.id.exo_play_pause).hasFocus());
+                key(KeyEvent.KEYCODE_DPAD_DOWN);
+                await("D-pad Down focuses the native seek bar", () -> bar[0].hasFocus());
                 var baseline = new Bitmap[1];
-                scenario.onActivity(activity -> {
-                    assertTrue("native seek bar is focusable", bar[0].requestFocus());
-                    baseline[0] = render(bar[0]);
-                });
+                scenario.onActivity(activity -> baseline[0] = render(bar[0]));
                 release.countDown();
                 await("Sponsor and Intro category pixels on the native time bar", () -> {
                     var marked = render(bar[0]);
@@ -102,14 +104,20 @@ public class TvSponsorBlockMarkersTest {
                         assertEquals("native track is not painted over", baseline[0].getPixel(x, y), marked.getPixel(x, y));
                         int inset = Math.round(8 * bar[0].getResources().getDisplayMetrics().density);
                         x = inset + Math.round((marked.getWidth() - 2 * inset) * 2f / 18);
-                        assertEquals("thumb sample is the native white scrubber", 0xffffffff, baseline[0].getPixel(x, y));
+                        assertEquals("thumb sample is the native peach scrubber", 0xffffc19c, baseline[0].getPixel(x, y));
                         assertEquals("native progress and thumb remain", baseline[0].getPixel(x, y), marked.getPixel(x, y));
                     } finally { baseline[0].recycle(); marked.recycle(); }
                 });
+                long[] seekTarget = {-1};
+                scenario.onActivity(activity -> player[0].addListener(new Player.Listener() {
+                    @Override public void onPositionDiscontinuity(Player.PositionInfo before, Player.PositionInfo after, int reason) {
+                        if (reason == Player.DISCONTINUITY_REASON_SEEK && seekTarget[0] < 0) seekTarget[0] = after.positionMs;
+                    }
+                }));
                 key(KeyEvent.KEYCODE_DPAD_RIGHT);
                 key(KeyEvent.KEYCODE_DPAD_CENTER);
                 await("the same seek bar keeps focus and commits a D-pad seek", () -> bar[0].hasFocus()
-                        && video[0].getPlayer() == player[0] && player[0].getCurrentPosition() > 2000);
+                        && video[0].getPlayer() == player[0] && seekTarget[0] > 2000);
                 scenario.moveToState(Lifecycle.State.CREATED);
                 scenario.onActivity(activity -> {
                     assertNull("stopped attempt releases its player", video[0].getPlayer());

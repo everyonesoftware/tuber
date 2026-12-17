@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="tv_player_dock_play"/>
+    <string name="tv_player_play">Play</string>
+    <string name="tv_player_pause">Pause</string>
+</resources>

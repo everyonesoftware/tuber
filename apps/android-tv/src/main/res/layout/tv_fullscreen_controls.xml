@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <LinearLayout android:id="@+id/tv_player_dock" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="bottom" android:orientation="vertical" android:paddingStart="34dp"
+        android:paddingEnd="34dp" android:paddingBottom="18dp" android:paddingTop="45dp"
+        android:layoutDirection="ltr" android:clipChildren="false" android:clipToPadding="false">
+        <TextView android:id="@+id/tv_player_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="#FFF1EC" android:textSize="22sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/tv_player_channel" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="#EEDAE4" android:textSize="14sp" android:maxLines="1" android:ellipsize="end"/>
+        <androidx.media3.ui.DefaultTimeBar android:id="@id/exo_progress" android:layout_width="match_parent"
+            android:layout_height="33dp" android:nextFocusUp="@id/exo_play_pause" android:focusable="true"
+            android:background="@drawable/tv_player_seek_focus" app:played_color="#FFC19C"
+            app:scrubber_color="#FFC19C" app:buffered_color="#99EEDAE4" app:unplayed_color="#50FFFFFF"/>
+        <LinearLayout android:id="@+id/tv_player_row" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:clipChildren="false" android:layoutDirection="ltr">
+            <TextView android:id="@id/exo_position" style="@style/ExoStyledControls.TimeText.Position"/>
+            <TextView style="@style/ExoStyledControls.TimeText.Separator"/>
+            <TextView android:id="@id/exo_duration" style="@style/ExoStyledControls.TimeText.Duration"/>
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+            <LinearLayout android:id="@+id/tv_player_actions" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="end|center_vertical" android:clipChildren="false"/>
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@id/exo_center_controls" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="center" android:gravity="center" android:clipChildren="false" android:layoutDirection="ltr">
+        <include layout="@layout/exo_player_control_rewind_button"/>
+        <ImageButton android:id="@id/exo_play_pause" style="@style/ExoStyledControls.Button.Center.PlayPause"
+            android:nextFocusDown="@id/exo_progress" android:nextFocusUp="@id/tv_player_corner"/>
+        <include layout="@layout/exo_player_control_ffwd_button"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/tv_player_corner" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="top|end" android:orientation="horizontal" android:layout_marginTop="20dp"
+        android:layout_marginEnd="34dp" android:gravity="center_vertical"/>
+</merge>

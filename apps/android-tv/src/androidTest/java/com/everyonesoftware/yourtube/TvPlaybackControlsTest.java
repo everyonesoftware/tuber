@@ -27,6 +27,32 @@ import org.junit.Test;
 public class TvPlaybackControlsTest {
     private final android.app.Instrumentation test = InstrumentationRegistry.getInstrumentation();
 
+    @Test public void fullscreenStartsOnTransportAndTimelineEnterTogglesPlayback() {
+        TvPlaybackActivity.resolverForTest = (id, attempt) -> new ProgressiveMediaSource.Factory(
+                () -> new AssetDataSource(test.getContext())).createMediaSource(MediaItem.fromUri("asset:///video.mp4"));
+        try (var scenario = launch()) {
+            TvPlaybackActivity[] host = {null};
+            scenario.onActivity(activity -> host[0] = activity);
+            await("fullscreen playback is ready", () -> media(host[0]) != null && media(host[0]).isPlaying());
+            scenario.onActivity(activity -> {
+                var view = host[0].<PlayerView>findViewById(R.id.tv_player);
+                assertEquals("video fills the activity", activity.findViewById(android.R.id.content).getHeight(), view.getHeight());
+                assertTrue("play/pause gains focus on entry; focus=" + activity.getCurrentFocus(),
+                        view.findViewById(androidx.media3.ui.R.id.exo_play_pause).hasFocus());
+            });
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            await("timeline gains focus", () -> host[0].findViewById(androidx.media3.ui.R.id.exo_progress).hasFocus());
+            key(KeyEvent.KEYCODE_ENTER);
+            await("Enter pauses without leaving the timeline", () -> !media(host[0]).getPlayWhenReady()
+                    && host[0].findViewById(androidx.media3.ui.R.id.exo_progress).hasFocus());
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await("OK resumes without leaving the timeline", () -> media(host[0]).getPlayWhenReady()
+                    && host[0].findViewById(androidx.media3.ui.R.id.exo_progress).hasFocus());
+        } finally {
+            TvPlaybackActivity.resolverForTest = null;
+        }
+    }
+
     @Test public void remoteSelectsSpeedWithoutRestartingPlayback() {
         TvPlaybackActivity.resolverForTest = (id, attempt) -> new ProgressiveMediaSource.Factory(
                 () -> new AssetDataSource(test.getContext())).createMediaSource(MediaItem.fromUri("asset:///video.mp4"));
@@ -39,9 +65,7 @@ public class TvPlaybackControlsTest {
                 var p = attached[0] = media(host[0]);
                 return p != null && p.getVideoSize().height > 0 && p.isPlaying() && p.getCurrentPosition() > 250;
             });
-            awaitFocus("Close video");
-            key(KeyEvent.KEYCODE_DPAD_RIGHT);
-            awaitFocus("Speed: 1×");
+            focusSpeed(host[0]);
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             awaitFocus("1×");
             key(KeyEvent.KEYCODE_DPAD_DOWN);
@@ -78,9 +102,7 @@ public class TvPlaybackControlsTest {
                 long[] clock = {0};
                 test.runOnMainSync(() -> attached[0] = media(host[0]));
                 var p = attached[0];
-                awaitFocus("Close video");
-                key(KeyEvent.KEYCODE_DPAD_RIGHT);
-                awaitFocus("Speed: 1×");
+                focusSpeed(host[0]);
                 key(KeyEvent.KEYCODE_DPAD_CENTER);
                 awaitFocus("1×");
                 key(KeyEvent.KEYCODE_DPAD_DOWN);
@@ -144,6 +166,18 @@ public class TvPlaybackControlsTest {
                 TvPlaybackActivity.resolverForTest = null;
             }
         }
+    }
+
+    private void focusSpeed(TvPlaybackActivity host) {
+        key(KeyEvent.KEYCODE_MEDIA_PAUSE);
+        await("play/pause is focused", () -> host.findViewById(androidx.media3.ui.R.id.exo_play_pause).hasFocus());
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        await("seek bar is focused", () -> host.findViewById(androidx.media3.ui.R.id.exo_progress).hasFocus());
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        awaitFocus("Play");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
+        awaitFocus("Speed: 1×");
+        key(KeyEvent.KEYCODE_MEDIA_PLAY);
     }
 
     private static int selectedTracks(Player media, int type) {

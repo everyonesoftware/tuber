@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 import okhttp3.Authenticator;
 import okhttp3.Call;
 import okhttp3.CookieJar;
@@ -45,9 +46,15 @@ final class PublicVideoSource {
         private List<VideoChapters.Chapter> chapters;
         private String description;
         private PublicCaptions.Catalog captions;
+        private BiConsumer<JSONObject, Long> optionalPlayerMetadata;
 
         Attempt() { this(null); }
-        Attempt(PlayerReadyTiming readyTiming) { this.readyTiming = readyTiming; }
+        Attempt(PlayerReadyTiming readyTiming) { this(readyTiming, null); }
+        // Optional platform observers may parse the accepted player reply in memory, but must not start I/O.
+        Attempt(PlayerReadyTiming readyTiming, BiConsumer<JSONObject, Long> optionalPlayerMetadata) {
+            this.readyTiming = readyTiming;
+            this.optionalPlayerMetadata = optionalPlayerMetadata;
+        }
 
         synchronized boolean cancelled() { return cancelled; }
 
@@ -60,12 +67,15 @@ final class PublicVideoSource {
         synchronized PublicCaptions.Catalog captions() { return captions; }
 
         private synchronized void publishMetadata(List<VideoChapters.Chapter> result, String description,
-                PublicCaptions.Catalog captions) throws IOException {
+                PublicCaptions.Catalog captions, JSONObject player, long expires) throws IOException {
             // Each attempt owns one source; a retired or reused attempt cannot replace its metadata.
             if (cancelled || chapters != null) throw unavailable();
             chapters = result;
             this.description = description;
             this.captions = captions;
+            var observer = optionalPlayerMetadata;
+            optionalPlayerMetadata = null;
+            if (observer != null) observer.accept(player, expires);
         }
 
         synchronized void enter(Call call) throws IOException {
@@ -81,6 +91,7 @@ final class PublicVideoSource {
             chapters = null;
             description = null;
             captions = null;
+            optionalPlayerMetadata = null;
             for (Call call : calls) call.cancel();
             calls.clear();
         }
@@ -143,7 +154,7 @@ final class PublicVideoSource {
         String display = text != null && text.length() <= 16_384 ? text : null;
         long expires = catalog.tracks().values().stream().mapToLong(Track::expires).min().orElse(0);
         attempt.publishMetadata(VideoChapters.parse(text, catalog.duration()), display,
-                PublicCaptions.discover(player, id, http, expires));
+                PublicCaptions.discover(player, id, http, expires), player, expires);
         attempt.discovery.finish();
         return source;
     }

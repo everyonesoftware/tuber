@@ -124,13 +124,7 @@ public final class TvPlaybackCaptionsTest {
                 return p != null && p.isPlaying() && p.getCurrentPosition() > 200 && p.getVideoSize().height > 0;
             });
             assertEquals(0, requested.get());
-            focus("Close video");
-            key(KeyEvent.KEYCODE_DPAD_RIGHT);
-            focus("Speed: 1×");
-            key(KeyEvent.KEYCODE_DPAD_RIGHT);
-            focus("Quality: Auto");
-            key(KeyEvent.KEYCODE_DPAD_RIGHT);
-            focus(CC);
+            toCaptions();
             key(KeyEvent.KEYCODE_MEDIA_PAUSE);
             focus(CC);
             seek(scenario, host[0], 1500);
@@ -204,13 +198,14 @@ public final class TvPlaybackCaptionsTest {
             });
             assertEquals(3, requested.get());
             await("replacement window has focus", () -> host[0].hasWindowFocus());
+            boolean[] overlayVisible = {false};
             scenario.onActivity(activity -> {
-                var decor = activity.getWindow().getDecorView();
-                assertNull(findText(decor, CUE));
-                // The resume check isn't a claim about Media3's initial focus after reattachment.
-                assertTrue(findText(decor, CC).requestFocus());
+                assertNull(findText(activity.getWindow().getDecorView(), CUE));
+                PlayerView view = activity.findViewById(R.id.tv_player);
+                overlayVisible[0] = view.isControllerFullyVisible();
             });
-            focus(CC);
+            if (!overlayVisible[0]) key(KeyEvent.KEYCODE_DPAD_DOWN); // Reveal without changing playback.
+            toCaptions();
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             focus("Off");
         } finally {
@@ -263,6 +258,25 @@ public final class TvPlaybackCaptionsTest {
     }
 
     private void key(int code) { test.sendKeyDownUpSync(code); }
+
+    private void toCaptions() {
+        focusControl(androidx.media3.ui.R.id.exo_play_pause, "center Play/Pause");
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        focusControl(androidx.media3.ui.R.id.exo_progress, "timeline");
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        focusControl(R.id.tv_player_dock_play, "dock Play/Pause");
+        for (String label : new String[]{"Speed: 1×", "Quality: Auto", CC}) {
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            focus(label);
+        }
+    }
+
+    private void focusControl(int id, String label) {
+        await("focus on " + label, () -> WindowInspector.getGlobalWindowViews().stream().anyMatch(root -> {
+            var focused = root.findFocus();
+            return root.hasWindowFocus() && focused != null && focused.isShown() && focused.getId() == id;
+        }));
+    }
 
     private void focus(String label) {
         await("focus on " + label, () -> WindowInspector.getGlobalWindowViews().stream().anyMatch(root -> {

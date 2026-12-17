@@ -48,8 +48,8 @@ public final class TvPlaybackChaptersTest {
                 assertNotNull(surface[0]);
             });
             var player = attached[0];
-            toCaptions();
-            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            focusControl(androidx.media3.ui.R.id.exo_play_pause, "center Play/Pause");
+            key(KeyEvent.KEYCODE_DPAD_UP);
             focus(CHAPTERS);
             key(KeyEvent.KEYCODE_MEDIA_PAUSE);
             focus(CHAPTERS);
@@ -93,8 +93,12 @@ public final class TvPlaybackChaptersTest {
             focus(CHAPTERS);
             await("same player continues playing after the second chapter jump", () -> picture.getPlayer() == player
                     && player.isPlaying() && player.getCurrentPosition() > 20_150);
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            focus("Startup diagnostics");
             key(KeyEvent.KEYCODE_DPAD_LEFT);
-            focus("Subtitles / CC");
+            focus(CHAPTERS);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            toCaptions();
         }
     }
 
@@ -102,9 +106,13 @@ public final class TvPlaybackChaptersTest {
         for (var description : new String[]{null, "0:00 Intro\n0:09 Too short\n0:20 End"}) {
             try (var scenario = launch(description)) {
                 awaitPlayback(scenario);
-                toCaptions();
+                focusControl(androidx.media3.ui.R.id.exo_play_pause, "center Play/Pause");
+                key(KeyEvent.KEYCODE_DPAD_UP);
+                focus("Startup diagnostics");
                 scenario.onActivity(activity -> assertFalse("No visible chapter control",
                         hasVisibleLabel(activity.getWindow().getDecorView(), CHAPTERS)));
+                key(KeyEvent.KEYCODE_DPAD_DOWN);
+                toCaptions();
                 key(KeyEvent.KEYCODE_DPAD_LEFT);
                 focus("Quality: Auto");
                 key(KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -177,13 +185,22 @@ public final class TvPlaybackChaptersTest {
     }
 
     private void toCaptions() {
-        focus("Close video");
-        key(KeyEvent.KEYCODE_DPAD_RIGHT);
-        focus("Speed: 1×");
-        key(KeyEvent.KEYCODE_DPAD_RIGHT);
-        focus("Quality: Auto");
-        key(KeyEvent.KEYCODE_DPAD_RIGHT);
-        focus("Subtitles / CC");
+        focusControl(androidx.media3.ui.R.id.exo_play_pause, "center Play/Pause");
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        focusControl(androidx.media3.ui.R.id.exo_progress, "timeline");
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        focusControl(R.id.tv_player_dock_play, "dock Play/Pause");
+        for (String label : new String[]{"Speed: 1×", "Quality: Auto", "Subtitles / CC"}) {
+            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            focus(label);
+        }
+    }
+
+    private void focusControl(int id, String label) {
+        await("focus on " + label, () -> WindowInspector.getGlobalWindowViews().stream().anyMatch(root -> {
+            var focused = root.findFocus();
+            return root.hasWindowFocus() && focused != null && focused.isShown() && focused.getId() == id;
+        }));
     }
 
     private void key(int code) { test.sendKeyDownUpSync(code); }

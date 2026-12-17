@@ -335,7 +335,7 @@ esac`);
 
   const passed = run(full.replaceAll('\n','\r\n')), name = 'Tuber-android-tv-0.1.3.apk';
   assert.equal(passed.status,0,passed.error ?? passed.stderr);
-  assert.match(passed.stdout,/Android TV native instrumentation passed: 55 tests\./);
+  assert.match(passed.stdout,/Android TV native instrumentation passed: 58 tests\./);
   assert.deepEqual(commandLog(),[`${gradle} :assembleDebug :assembleDebugAndroidTest --console=plain --max-workers=2`,
     'install signed fixture','smoke',`uninstall ${packageId}`,'install debug fixture','install androidTest fixture','instrument',
     `uninstall ${packageId}.test`,`uninstall ${packageId}`]);
@@ -369,6 +369,9 @@ function instrumentationFixture() {
   const profileOwnership = 'com.everyonesoftware.yourtube.TvAccountOwnershipTest';
   const privacy = 'com.everyonesoftware.yourtube.TvFeedPrivacyTest';
   const newFixtures = [
+    [controls, 'fullscreenStartsOnTransportAndTimelineEnterTogglesPlayback'],
+    ['com.everyonesoftware.yourtube.TvSeekPreviewTest', 'paintsTimestampFallbackAndOnlyTheLatestFrame'],
+    ['com.everyonesoftware.yourtube.TvStoryboardProviderTest', 'downloadsOnlyTheRequestedSheetWithNoCredentials'],
     ['com.everyonesoftware.yourtube.TvVideoFeedsTest', 'libraryOpensSelectedPlaylistAndBackRestoresItsIndexEntry'],
     ['com.everyonesoftware.yourtube.TvHomeTest', 'homeOnlyLoadsOnCommittedHomeVisits'],
     ['com.everyonesoftware.yourtube.TvHomePagingTest', 'bottomActionRetriesAndAppendsWithoutDuplicateVideosOrCursorLoops'],
@@ -443,8 +446,8 @@ function instrumentationFixture() {
 
 const transcript = instrumentationFixture();
 test('TV transcript validator accepts complete LF and CRLF transcripts', () => {
-  assert.equal(validateTvInstrumentation(transcript.full),55);
-  assert.equal(validateTvInstrumentation(transcript.full.replaceAll('\n',String.fromCharCode(13,10))),55);
+  assert.equal(validateTvInstrumentation(transcript.full),58);
+  assert.equal(validateTvInstrumentation(transcript.full.replaceAll('\n',String.fromCharCode(13,10))),58);
 });
 for (const [label, output] of transcript.invalid) {
   test(`TV transcript validator rejects ${label}`, () => assert.equal(validateTvInstrumentation(output),null));

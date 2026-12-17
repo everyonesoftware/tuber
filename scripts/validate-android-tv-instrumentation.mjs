@@ -25,8 +25,15 @@ const requiredMethods = [
     'switchingAccountRetiresHeldPageAndCursor',
   ]],
   ['com.everyonesoftware.yourtube.TvPlaybackControlsTest', [
+    'fullscreenStartsOnTransportAndTimelineEnterTogglesPlayback',
     'remoteSelectsSpeedWithoutRestartingPlayback',
     'remoteSwitchesVideoHeightAndReturnsToAdaptiveWithoutResettingPlayback',
+  ]],
+  ['com.everyonesoftware.yourtube.TvSeekPreviewTest', [
+    'paintsTimestampFallbackAndOnlyTheLatestFrame',
+  ]],
+  ['com.everyonesoftware.yourtube.TvStoryboardProviderTest', [
+    'downloadsOnlyTheRequestedSheetWithNoCredentials',
   ]],
   ['com.everyonesoftware.yourtube.TvVideoFeedsTest', [
     'privateFeedsReadOnePagePreserveRowsAndReturnFocus',

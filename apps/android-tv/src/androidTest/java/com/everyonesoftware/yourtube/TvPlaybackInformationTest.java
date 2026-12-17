@@ -124,7 +124,11 @@ public final class TvPlaybackInformationTest {
                 key(KeyEvent.KEYCODE_BACK);
                 focus(INFO);
                 key(KeyEvent.KEYCODE_DPAD_LEFT);
-                focus(combination[0] ? "Chapters" : combination[1] ? "Subtitles / CC" : "Quality: Auto");
+                focus("Startup diagnostics");
+                if (combination[0]) {
+                    key(KeyEvent.KEYCODE_DPAD_LEFT);
+                    focus("Chapters");
+                }
             }
         }
     }
@@ -222,13 +226,19 @@ public final class TvPlaybackInformationTest {
     }
 
     private void toInformation(boolean chapters, boolean captions) {
-        focus("Close video");
-        for (String label : new String[]{"Speed: 1×", "Quality: Auto", captions ? "Subtitles / CC" : null,
-                chapters ? "Chapters" : null, INFO}) {
-            if (label == null) continue;
+        await("center Play/Pause has focus with the expected dock captions availability", () -> {
+            var focused = focused();
+            return focused != null && focused.isShown() && focused.getId() == androidx.media3.ui.R.id.exo_play_pause
+                    && (text(focusedWindow(), "Subtitles / CC") != null) == captions;
+        });
+        key(KeyEvent.KEYCODE_DPAD_UP);
+        if (chapters) {
+            focus("Chapters");
             key(KeyEvent.KEYCODE_DPAD_RIGHT);
-            focus(label);
         }
+        focus("Startup diagnostics");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
+        focus(INFO);
     }
 
     private void key(int code) { test.sendKeyDownUpSync(code); }

@@ -7,6 +7,8 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -15,13 +17,14 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.PersistableBundle;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
+
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -72,6 +75,13 @@ public final class TvPlaybackActivity extends Activity {
     private final ExecutorService resolverWorker = Executors.newSingleThreadExecutor();
     private String videoId;
     private PlayerView video;
+    private FrameLayout stage;
+    private LinearLayout playerActions, playerCorner, startupActions;
+    private View progress, playPause;
+    private TvPlayerButton dockPlay;
+    private TvSeekPreview seekPreview;
+    private TvStoryboardProvider storyboards;
+    private static final int CONTROLLER_TIMEOUT_MS = 3300;
     private Button close, retry, external, speed, quality, captions, chapters, information, diagnostics;
     private AlertDialog startupDialog;
     private TvStartupDiagnostics startup;
@@ -79,16 +89,20 @@ public final class TvPlaybackActivity extends Activity {
     private Button like;
     private TvPlaybackPlaylists playlists;
     private Button save;
+    private Button subscribe, share;
+    private TvPlaybackSubscribe subscription;
     private TvPlaybackCaptions captionPlayback;
     private TvSponsorBlockPlayback sponsorPlayback;
     private Button sponsorAction;
     private int sponsorLabel;
     private AlertDialog options;
     private TextView status;
+    private TextView actionLabel;
     private ExoPlayer player;
     private PublicVideoSource.Attempt attempt;
     private Future<?> resolving;
     private boolean failed, startedBefore, initialFocusAssigned;
+    private int controllerWakeKey = KeyEvent.KEYCODE_UNKNOWN;
     private ResumeVisit resumeVisit;
     private boolean resumeOnReady;
     private TvNativeHistory historyReporting;
@@ -140,17 +154,28 @@ public final class TvPlaybackActivity extends Activity {
                 resumeOnReady = visit.position() > 0 || visit.percent() > 0;
             }
         }
-        var root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.BLACK);
-        root.setPadding(dp(24), dp(12), dp(24), dp(12));
-        video = new PlayerView(this);
-        video.setId(R.id.tv_player);
-        video.setFocusable(true);
+        stage = new FrameLayout(this);
+        stage.setBackgroundColor(Color.BLACK);
+        video = (PlayerView) getLayoutInflater().inflate(R.layout.tv_fullscreen_player, stage, false);
         video.setContentDescription(getIntent().getStringExtra(TITLE));
-        var stage = new FrameLayout(this);
         stage.addView(video, new FrameLayout.LayoutParams(-1, -1));
-        View progress = video.findViewById(androidx.media3.ui.R.id.exo_progress);
+        progress = video.findViewById(androidx.media3.ui.R.id.exo_progress);
+        seekPreview = new TvSeekPreview(stage, progress, 0xffffc19c, dp(8));
+        progress.setOnFocusChangeListener((view, focused) -> { if (!focused) seekPreview.hide(); });
+        playPause = video.findViewById(androidx.media3.ui.R.id.exo_play_pause);
+        playPause.setFocusableInTouchMode(true);
+        var dock = video.findViewById(R.id.tv_player_dock);
+        dock.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0xf50c080d}));
+        playerActions = video.findViewById(R.id.tv_player_actions);
+        playerCorner = video.findViewById(R.id.tv_player_corner);
+        for (int id : new int[]{androidx.media3.ui.R.id.exo_rew_with_amount, androidx.media3.ui.R.id.exo_ffwd_with_amount,
+                androidx.media3.ui.R.id.exo_play_pause}) {
+            var control = video.findViewById(id);
+            if (control != null) {
+                control.setBackground(TvPlayerButton.background(this, true));
+                control.setNextFocusDownId(progress.getId());
+            }
+        }
         var markers = progress instanceof DefaultTimeBar timeBar ? new TvSponsorBlockMarkers(timeBar) : null;
         sponsorPlayback = new TvSponsorBlockPlayback(new TvSponsorBlockSettings(this), this::showSponsorAction, markers);
         sponsorAction = new Button(this);
@@ -167,80 +192,119 @@ public final class TvPlaybackActivity extends Activity {
         actionBackground.addState(new int[]{}, sponsorShape(0xe6222920, 0xff798174));
         sponsorAction.setBackground(actionBackground);
         sponsorAction.setOnClickListener(v -> sponsorPlayback.activate());
-        var sponsorLayout = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        var sponsorLayout = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         sponsorLayout.topMargin = dp(12);
         sponsorLayout.setMarginEnd(dp(12));
         stage.addView(sponsorAction, sponsorLayout);
         if (progress instanceof TimeBar timeBar) {
             timeBar.addListener(new TimeBar.OnScrubListener() {
-                @Override public void onScrubStart(TimeBar bar, long position) { sponsorPlayback.scrubbing(true); }
-                @Override public void onScrubMove(TimeBar bar, long position) { }
+                @Override public void onScrubStart(TimeBar bar, long position) {
+                    sponsorPlayback.scrubbing(true);
+                    showSeekPreview(position);
+                }
+                @Override public void onScrubMove(TimeBar bar, long position) { showSeekPreview(position); }
                 @Override public void onScrubStop(TimeBar bar, long position, boolean canceled) {
                     sponsorPlayback.scrubbing(false);
+                    if (canceled) seekPreview.hide();
                 }
             });
         }
-        root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
-        var title = new TextView(this);
-        title.setText(getIntent().getStringExtra(TITLE));
-        title.setTextSize(22);
-        title.setMaxLines(2);
-        root.addView(title);
-        var channel = new TextView(this);
-        channel.setText(getIntent().getStringExtra(CHANNEL));
-        channel.setMaxLines(1);
-        root.addView(channel);
+        stage.<TextView>findViewById(R.id.tv_player_title).setText(getIntent().getStringExtra(TITLE));
+        stage.<TextView>findViewById(R.id.tv_player_channel).setText(getIntent().getStringExtra(CHANNEL));
         status = new TextView(this);
+        status.setTextColor(Color.WHITE);
+        status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        root.addView(status);
-        var actions = new LinearLayout(this);
-        close = button(actions, R.string.playback_close, this::finish);
+        stage.addView(status, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        startupActions = new LinearLayout(this);
+        startupActions.setGravity(Gravity.CENTER);
+        startupActions.setBackgroundColor(0xe0221722);
+        var startupLayout = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        stage.addView(startupActions, startupLayout);
+        close = button(startupActions, R.string.playback_close, this::finish);
         close.setFocusableInTouchMode(true);
         sponsorAction.setNextFocusDownId(close.getId());
-        speed = button(actions, R.string.tv_playback_speed, this::chooseSpeed);
+        speed = iconButton(playerActions, R.string.tv_playback_speed, R.drawable.tv_transport_speed, this::chooseSpeed);
         speed.setVisibility(View.GONE);
-        quality = button(actions, R.string.tv_playback_quality, this::chooseQuality);
+        quality = iconButton(playerActions, R.string.tv_playback_quality, R.drawable.tv_transport_quality, this::chooseQuality);
         quality.setVisibility(View.GONE);
-        captions = button(actions, R.string.tv_captions, this::chooseCaptions);
+        captions = iconButton(playerActions, R.string.tv_captions, R.drawable.tv_transport_captions, this::chooseCaptions);
         captions.setVisibility(View.GONE);
-        chapters = button(actions, R.string.tv_playback_chapters, this::chooseChapters);
+        chapters = iconButton(playerCorner, R.string.tv_playback_chapters, R.drawable.tv_transport_chapters, this::chooseChapters);
         chapters.setVisibility(View.GONE);
-        information = button(actions, R.string.tv_playback_information, this::showInformation);
+        information = iconButton(startupActions, R.string.tv_playback_information, R.drawable.tv_transport_info, this::showInformation);
         information.setVisibility(View.GONE);
         captionPlayback = new TvPlaybackCaptions(stage, captions);
-        retry = button(actions, R.string.playback_retry, () -> {
+        retry = button(startupActions, R.string.playback_retry, () -> {
             position = 0;
             resumeOnReady = false;
             start(true);
         });
-        external = button(actions, R.string.open_youtube, this::openExternal);
-        diagnostics = button(actions, R.string.tv_startup_diagnostics, this::showStartup);
-        like = button(actions, R.string.tv_playback_like, () -> {
+        external = button(startupActions, R.string.open_youtube, this::openExternal);
+        diagnostics = iconButton(startupActions, R.string.tv_startup_diagnostics, R.drawable.tv_transport_diagnostics, this::showStartup);
+        like = iconButton(playerActions, R.string.tv_playback_like, R.drawable.tv_transport_like, () -> {
             if (likePlayback != null && startupDialog == null && options == null) likePlayback.show();
         });
         if (resumeVisit == null) like.setVisibility(View.GONE);
         else likePlayback = new TvPlaybackLike(this, like, videoId, resumeVisit.selection(), this::wirePlayerActionFocus);
-        save = button(actions, R.string.tv_save_to_playlist, () -> {
+        save = iconButton(playerActions, R.string.tv_save_to_playlist, R.drawable.tv_transport_save, () -> {
             if (playlists != null && startupDialog == null && options == null) playlists.show();
         });
         if (resumeVisit == null) save.setVisibility(View.GONE);
         else playlists = new TvPlaybackPlaylists(this, save, videoId, resumeVisit.selection(), this::wirePlayerActionFocus);
-        var actionScroll = new HorizontalScrollView(this);
-        actionScroll.setFocusable(false);
-        actionScroll.setHorizontalScrollBarEnabled(false);
-        actionScroll.addView(actions);
-        root.addView(actionScroll);
-        setContentView(root);
+        subscribe = iconButton(playerActions, R.string.tv_playback_subscribe, R.drawable.tv_transport_subscribe, () -> {
+            if (subscription != null && startupDialog == null && options == null) subscription.activate();
+        });
+        subscribe.setVisibility(View.GONE);
+        if (resumeVisit != null) subscription = new TvPlaybackSubscribe(this, subscribe, videoId,
+                resumeVisit.accounts(), resumeVisit.selection(), this::wirePlayerActionFocus);
+        share = iconButton(playerActions, R.string.tv_playback_share, R.drawable.tv_transport_share, this::showShare);
+        playerActions.removeView(like);
+        playerActions.removeView(save);
+        playerActions.addView(like, 0);
+        playerActions.addView(save, 1);
+        dockPlay = iconButton((LinearLayout) video.findViewById(R.id.tv_player_row), R.string.tv_player_play, R.drawable.tv_transport_play, this::togglePlayback);
+        var row = (LinearLayout) dockPlay.getParent();
+        row.removeView(dockPlay);
+        row.addView(dockPlay, 0);
+        dockPlay.setId(R.id.tv_player_dock_play);
+        dockPlay.setNextFocusUpId(progress.getId());
+        actionLabel = new TextView(this);
+        actionLabel.setTextColor(Color.WHITE);
+        actionLabel.setTextSize(13);
+        actionLabel.setSingleLine(true);
+        actionLabel.setEllipsize(TextUtils.TruncateAt.END);
+        actionLabel.setMaxWidth(dp(270));
+        actionLabel.setPadding(dp(10), dp(4), dp(10), dp(4));
+        actionLabel.setBackgroundColor(0xe5221722);
+        actionLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        actionLabel.setVisibility(View.GONE);
+        var labelPosition = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        labelPosition.bottomMargin = dp(98);
+        labelPosition.setMarginEnd(dp(34));
+        stage.addView(actionLabel, labelPosition);
+        stage.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> refreshActionLabel());
+        video.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
+            if (captionPlayback != null) captionPlayback.setControlsVisible(visibility == View.VISIBLE);
+            if (visibility != View.VISIBLE) {
+                seekPreview.hide();
+                if (stage.getFocusedChild() == video) video.requestFocus();
+            }
+        });
+        setContentView(stage);
         hideBars();
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (video != null && video.isControllerFullyVisible()) video.setControllerShowTimeoutMs(hasFocus ? CONTROLLER_TIMEOUT_MS : 0);
         if (hasFocus && likePlayback != null) likePlayback.refreshAvailability();
         if (hasFocus && playlists != null) playlists.refreshAvailability();
+        if (hasFocus && subscription != null) subscription.refreshAvailability();
         if (hasFocus && !initialFocusAssigned && close != null) {
             initialFocusAssigned = true;
-            (failed ? retry : close).requestFocus();
+            if (startupActions.getVisibility() == View.VISIBLE) (failed ? retry : close).requestFocus();
+            else revealPlayback();
         }
     }
 
@@ -267,6 +331,7 @@ public final class TvPlaybackActivity extends Activity {
         if (likePlayback != null) likePlayback.close();
         if (playlists != null) playlists.close();
         // Finishing pauses this Activity before the launcher can open another visit.
+        if (subscription != null) subscription.close();
         if (isFinishing()) rememberPosition();
         super.onPause();
     }
@@ -277,6 +342,7 @@ public final class TvPlaybackActivity extends Activity {
         if (closingHistory) return;
         if (likePlayback != null) likePlayback.close();
         if (playlists != null) playlists.close();
+        if (subscription != null) subscription.close();
         if (historyReporting == null) { super.finish(); return; }
         closingHistory = true;
         rememberPosition();
@@ -302,6 +368,7 @@ public final class TvPlaybackActivity extends Activity {
         retire();
         if (likePlayback != null) likePlayback.destroy();
         if (playlists != null) playlists.destroy();
+        if (subscription != null) subscription.destroy();
         startup = null;
         resolverWorker.shutdownNow();
         super.onDestroy();
@@ -332,7 +399,9 @@ public final class TvPlaybackActivity extends Activity {
         wirePlayerActionFocus();
         status.setText(R.string.playback_loading);
         status.setVisibility(View.VISIBLE);
-        var owner = new PublicVideoSource.Attempt(new PlayerReadyTiming(SystemClock::elapsedRealtime));
+        storyboards = new TvStoryboardProvider(videoId);
+        var provider = storyboards;
+        var owner = new PublicVideoSource.Attempt(new PlayerReadyTiming(SystemClock::elapsedRealtime), provider::acceptPlayerResponse);
         startup = new TvStartupDiagnostics(owner.discovery, owner.readyTiming, autoplay);
         attempt = owner;
         PublicVideoSource.Resolver resolver = resolverForTest == null ? PublicVideoSource::resolve : resolverForTest;
@@ -356,6 +425,11 @@ public final class TvPlaybackActivity extends Activity {
         }
         var next = new ExoPlayer.Builder(this).setSeekBackIncrementMs(5000).setSeekForwardIncrementMs(15000).build();
         player = next;
+        var provider = storyboards;
+        seekPreview.bind((position, done) -> {
+            var frame = provider.frameAt(position);
+            return provider.load(frame, jpeg -> done.accept(decodeStoryboard(frame, jpeg)));
+        });
         if (historyReporting != null) historyReporting.bind(next);
         information.setVisibility(View.VISIBLE);
         wirePlayerActionFocus();
@@ -393,12 +467,19 @@ public final class TvPlaybackActivity extends Activity {
                 if (state == Player.STATE_ENDED && !isFinishing()) rememberPosition();
                 if (state == Player.STATE_READY || state == Player.STATE_ENDED) {
                     status.setVisibility(View.GONE);
+                    var enteringPlayer = startupActions.getVisibility() == View.VISIBLE;
+                    if (enteringPlayer) showPlaybackActions();
                     if (likePlayback != null) likePlayback.setAvailable(true);
                     if (playlists != null) playlists.setAvailable(true);
+                    if (subscription != null) subscription.setAvailable(true);
                     updateSpeed(next.getPlaybackParameters().speed);
                     speed.setVisibility(View.VISIBLE);
                     if (captionPlayback.hasTracks()) captions.setVisibility(View.VISIBLE);
                     updateQuality(next);
+                    if (enteringPlayer) {
+                        if (autoplay) revealPlayback();
+                        else video.requestFocus(); // Foreground replacement stays paused until remote input.
+                    }
                 }
             }
             @Override public void onPlaybackParametersChanged(PlaybackParameters parameters) {
@@ -408,6 +489,10 @@ public final class TvPlaybackActivity extends Activity {
                 updateSpeed(playbackSpeed);
             }
             @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                if (attempt == owner) {
+                    dockPlay.setText(playWhenReady ? R.string.tv_player_pause : R.string.tv_player_play);
+                    dockPlay.setIcon(playWhenReady ? R.drawable.tv_transport_pause : R.drawable.tv_transport_play);
+                }
                 if (attempt == owner && !playWhenReady && historyReporting != null) historyReporting.checkpoint();
                 if (attempt != owner || !restoreControllerAutoShow || !playWhenReady) return;
                 restoreControllerAutoShow = false;
@@ -540,28 +625,122 @@ public final class TvPlaybackActivity extends Activity {
     }
 
     private void wirePlayerActionFocus() {
-        var previous = close;
-        for (var action : new Button[]{speed, quality, captions, chapters, information, retry, external, diagnostics, like, save}) {
-            if (action.getVisibility() != View.VISIBLE) continue;
-            previous.setNextFocusRightId(action.getId());
-            action.setNextFocusLeftId(previous.getId());
+        if (dockPlay == null) return;
+        wireRow(startupActions, null);
+        wireRow(playerActions, dockPlay);
+        wireRow(playerCorner, null);
+        progress.setNextFocusDownId(dockPlay.getId());
+        dockPlay.setNextFocusLeftId(dockPlay.getId());
+        View corner = firstVisible(playerCorner);
+        playPause.setNextFocusUpId(sponsorAction.isShown() ? sponsorAction.getId() : corner == null ? playPause.getId() : corner.getId());
+        for (int i = 0; i < playerCorner.getChildCount(); i++) playerCorner.getChildAt(i).setNextFocusDownId(playPause.getId());
+        refreshActionLabel();
+    }
+
+    private void refreshActionLabel() {
+        if (actionLabel == null) return;
+        if (getCurrentFocus() instanceof TvPlayerButton action && action.isShown()) {
+            actionLabel.setText(action.getText());
+            actionLabel.setVisibility(View.VISIBLE);
+        } else actionLabel.setVisibility(View.GONE);
+    }
+
+    private static View firstVisible(LinearLayout row) {
+        for (int i = 0; i < row.getChildCount(); i++) {
+            var child = row.getChildAt(i);
+            if (child.getVisibility() == View.VISIBLE) return child;
+        }
+        return null;
+    }
+
+    private void wireRow(LinearLayout row, View previous) {
+        for (int i = 0; i < row.getChildCount(); i++) {
+            var action = row.getChildAt(i);
+            if (action.getVisibility() != View.VISIBLE || !action.isFocusable()) continue;
+            action.setNextFocusLeftId(previous == null ? action.getId() : previous.getId());
+            if (previous != null) previous.setNextFocusRightId(action.getId());
+            if (row == playerActions) action.setNextFocusUpId(progress.getId());
             previous = action;
         }
-        previous.setNextFocusRightId(View.NO_ID);
+        if (previous != null) previous.setNextFocusRightId(previous.getId());
+    }
+
+    private static void moveAction(View action, LinearLayout destination) {
+        if (action.getParent() == destination) return;
+        var layout = action.getLayoutParams();
+        ((LinearLayout) action.getParent()).removeView(action);
+        destination.addView(action, layout);
+    }
+
+    private void showPlaybackActions() {
+        moveAction(diagnostics, playerCorner);
+        moveAction(information, playerCorner);
+        moveAction(like, playerActions);
+        moveAction(save, playerActions);
+        // Preserve the phone's account-action order before speed and quality.
+        var likeSize = like.getLayoutParams();
+        var saveSize = save.getLayoutParams();
+        var subscribeSize = subscribe.getLayoutParams();
+        playerActions.removeView(like);
+        playerActions.removeView(save);
+        playerActions.removeView(subscribe);
+        playerActions.addView(like, 0, likeSize);
+        playerActions.addView(save, 1, saveSize);
+        playerActions.addView(subscribe, 2, subscribeSize);
+        startupActions.setVisibility(View.GONE);
+    }
+
+    private void showStartupActions() {
+        startupActions.setVisibility(View.VISIBLE);
+        moveAction(information, startupActions);
+        moveAction(diagnostics, startupActions);
+        moveAction(like, startupActions);
+        moveAction(save, startupActions);
+        wirePlayerActionFocus();
+    }
+
+    private void revealPlayback() {
+        video.showController();
+        if (!playPause.requestFocus()) playPause.post(() -> {
+            if (video.isControllerFullyVisible() && !isFinishing() && (getCurrentFocus() == null || getCurrentFocus() == video))
+                playPause.requestFocus();
+        });
+    }
+
+    private void togglePlayback() {
+        if (player == null || resumeOnReady) return;
+        if (player.getPlaybackState() == Player.STATE_ENDED) player.seekToDefaultPosition();
+        player.setPlayWhenReady(!player.getPlayWhenReady());
+    }
+
+    private void showSeekPreview(long target) {
+        if (player != null && !resumeOnReady && video.isControllerFullyVisible()) seekPreview.show(target, player.getDuration());
+    }
+
+    private static Bitmap decodeStoryboard(TvStoryboardProvider.Frame frame, byte[] jpeg) {
+        if (jpeg == null) return null;
+        var sheet = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+        if (sheet == null) return null;
+        try {
+            if (frame.x() + frame.width() > sheet.getWidth() || frame.y() + frame.height() > sheet.getHeight()) return null;
+            var tile = Bitmap.createBitmap(sheet, frame.x(), frame.y(), frame.width(), frame.height());
+            if (tile == sheet) return tile.copy(Bitmap.Config.ARGB_8888, false);
+            return tile;
+        } finally { sheet.recycle(); }
     }
 
     private void showSponsorAction(int label) {
         if (sponsorLabel == label) return;
         sponsorLabel = label;
         if (label == 0) {
-            if (sponsorAction.hasFocus()) close.requestFocus();
+            if (sponsorAction.hasFocus()) revealPlayback();
             sponsorAction.setVisibility(View.GONE);
-            close.setNextFocusUpId(View.NO_ID);
         } else {
             sponsorAction.setText(label);
             sponsorAction.setVisibility(View.VISIBLE);
-            close.setNextFocusUpId(sponsorAction.getId());
+            sponsorAction.setNextFocusDownId(playPause.getId());
         }
+        wirePlayerActionFocus();
     }
 
     private GradientDrawable sponsorShape(int fill, int stroke) {
@@ -642,6 +821,16 @@ public final class TvPlaybackActivity extends Activity {
             clip.getDescription().setExtras(extras);
         }
         clipboard.setPrimaryClip(clip);
+    }
+
+    private void showShare() {
+        var owner = attempt;
+        if (options != null || startupDialog != null || owner == null || !share.isShown()) return;
+        var dialog = TvPlaybackShare.dialog(this, videoId, () -> attempt == owner, this::copyWatchLink);
+        if (dialog != null) {
+            showOptions(share, player, dialog);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+        }
     }
 
     private void chooseQuality() {
@@ -739,6 +928,9 @@ public final class TvPlaybackActivity extends Activity {
     }
 
     private void retire() {
+        if (seekPreview != null) seekPreview.bind(null);
+        if (storyboards != null) { storyboards.retire(); storyboards = null; }
+        if (subscription != null) subscription.setAvailable(false);
         if (historyReporting != null) historyReporting.bind(null);
         if (playlists != null) {
             if (save.hasFocus()) close.requestFocus();
@@ -769,7 +961,7 @@ public final class TvPlaybackActivity extends Activity {
             captions.setVisibility(View.GONE);
             chapters.setVisibility(View.GONE);
             information.setVisibility(View.GONE);
-            wirePlayerActionFocus();
+            showStartupActions();
         }
         if (detached != null) {
             video.setKeepScreenOn(false);
@@ -785,6 +977,30 @@ public final class TvPlaybackActivity extends Activity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (player != null) {
+            int code = event.getKeyCode();
+            boolean ok = code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER;
+            boolean direction = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+                    || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT;
+            if (controllerWakeKey == code && event.getAction() == KeyEvent.ACTION_UP) {
+                controllerWakeKey = KeyEvent.KEYCODE_UNKNOWN;
+                return true;
+            }
+            if (controllerWakeKey == code && event.getRepeatCount() > 0) return true;
+            if (!resumeOnReady && startupActions.getVisibility() != View.VISIBLE && !video.isControllerFullyVisible() && (ok || direction)
+                    && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                controllerWakeKey = code;
+                revealPlayback();
+                return true;
+            }
+            if (seekPreview.dispatchToggle(event, !resumeOnReady && progress.hasFocus() && video.isControllerFullyVisible(), () -> {
+                // DefaultTimeBar commits an in-flight key scrub on OK before we change playback state.
+                var commit = new KeyEvent(event.getDownTime(), event.getEventTime(), KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0);
+                progress.dispatchKeyEvent(commit);
+                togglePlayback();
+                video.showController();
+                progress.requestFocus();
+            })) return true;
+            if ((ok || direction) && video.isControllerFullyVisible()) video.showController();
             switch (event.getKeyCode()) {
                 case KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
                         KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
@@ -799,9 +1015,10 @@ public final class TvPlaybackActivity extends Activity {
                             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> player.seekForward();
                         }
                         // Showing Media3's controller on pause can focus its transport button.
-                        if (focused == speed || focused == quality || focused == captions || focused == chapters || focused == sponsorAction
-                                || focused == information || focused == diagnostics || focused == save) {
+                        if (focused == progress || focused instanceof TvPlayerButton || focused == sponsorAction) {
                             focused.requestFocus();
+                        } else if (event.getKeyCode() == KeyEvent.KEYCODE_MEDIA_PAUSE && startupActions.getVisibility() != View.VISIBLE) {
+                            revealPlayback();
                         }
                     }
                     return true;
@@ -829,6 +1046,16 @@ public final class TvPlaybackActivity extends Activity {
         button.setText(label);
         button.setOnClickListener(v -> click.run());
         parent.addView(button);
+        return button;
+    }
+
+    private TvPlayerButton iconButton(LinearLayout parent, int label, int icon, Runnable click) {
+        var button = new TvPlayerButton(this, icon);
+        button.setId(View.generateViewId());
+        button.setText(label);
+        button.setFocusable(true);
+        button.setOnClickListener(v -> click.run());
+        parent.addView(button, new LinearLayout.LayoutParams(dp(42), dp(44)));
         return button;
     }
 

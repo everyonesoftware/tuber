@@ -388,6 +388,14 @@ public final class TvAccounts {
                     video, wanted, () -> retired.getAsBoolean() || !isCurrent(), write));
         }
 
+        VideoAccountClient.ChannelSubscription playbackSubscription(String video,
+                VideoAccountClient.ChannelSubscription expected, boolean wanted, BooleanSupplier retired,
+                VideoAccountClient.SubscriptionWrite write) throws Failure, InterruptedException {
+            return read(retired, (auth, session, selected) -> TvSubscriptionAccount.request(
+                    refreshTransport.delegate instanceof TvYouTubeAuth.HttpTransport, session, selected,
+                    video, expected, wanted, () -> retired.getAsBoolean() || !isCurrent(), write));
+        }
+
         List<YouTubeAuth.Video> history(BooleanSupplier retired)
                 throws Failure, InterruptedException {
             var page = history(null, retired);

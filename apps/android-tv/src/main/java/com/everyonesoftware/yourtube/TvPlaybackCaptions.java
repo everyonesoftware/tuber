@@ -105,6 +105,14 @@ final class TvPlaybackCaptions {
         clearSelection();
     }
 
+    void setControlsVisible(boolean visible) {
+        var params = (FrameLayout.LayoutParams) cue.getLayoutParams();
+        int bottom = dp(visible ? 156 : 36);
+        if (params.bottomMargin == bottom) return;
+        params.bottomMargin = bottom;
+        cue.setLayoutParams(params);
+    }
+
     private void clearSelection() {
         var retiring = pending;
         pending = null;
