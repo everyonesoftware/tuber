@@ -1,5 +1,8 @@
 package com.everyonesoftware.yourtube;
 
+import com.everyonesoftware.tuber.tv.TvDiagnostics;
+import com.everyonesoftware.tuber.tv.TvDiagnostics.Event;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -121,6 +124,7 @@ public final class TvPlaybackActivity extends Activity {
     }
 
     static void open(Activity host, YouTubeAuth.Video video) {
+        TvDiagnostics.record(Event.PLAY_OPEN);
         if (!HistoryResults.isVideoId(video.videoId())) return;
         var launcher = host instanceof LivingRoomActivity room ? room : null;
         var selection = launcher == null ? null : launcher.playbackSelection();
@@ -236,6 +240,7 @@ public final class TvPlaybackActivity extends Activity {
         information.setVisibility(View.GONE);
         captionPlayback = new TvPlaybackCaptions(stage, captions);
         retry = button(startupActions, R.string.playback_retry, () -> {
+            TvDiagnostics.record(Event.PLAY_RETRY);
             position = 0;
             resumeOnReady = false;
             start(true);
@@ -363,6 +368,7 @@ public final class TvPlaybackActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        TvDiagnostics.record(Event.PLAY_CLOSE);
         if (historyReporting != null) historyReporting.retire();
         dismissStartup();
         retire();
@@ -410,13 +416,17 @@ public final class TvPlaybackActivity extends Activity {
                 MediaSource source = resolver.resolve(videoId, owner);
                 runOnUiThread(() -> attach(owner, source, autoplay));
             } catch (Exception unavailable) {
-                runOnUiThread(() -> showFailure(owner));
+                runOnUiThread(() -> {
+                    if (attempt == owner && !isFinishing()) TvDiagnostics.record(Event.PLAY_RESOLVE_ERROR);
+                    showFailure(owner);
+                });
             }
         });
     }
 
     private void attach(PublicVideoSource.Attempt owner, MediaSource source, boolean autoplay) {
         if (attempt != owner || isFinishing()) return;
+        TvDiagnostics.record(Event.PLAY_RESOLVED);
         var observations = startup;
         observations.resolved();
         if (resumeVisit != null && !ownsResume()) {
@@ -449,6 +459,11 @@ public final class TvPlaybackActivity extends Activity {
 
             @Override public void onPlaybackStateChanged(int state) {
                 if (attempt != owner) return;
+                switch (state) {
+                    case Player.STATE_BUFFERING -> TvDiagnostics.record(Event.PLAY_BUFFERING);
+                    case Player.STATE_READY -> TvDiagnostics.record(Event.PLAY_READY);
+                    case Player.STATE_ENDED -> TvDiagnostics.record(Event.PLAY_ENDED);
+                }
                 observations.state(state);
                 if (resumeOnReady && (state == Player.STATE_READY || state == Player.STATE_ENDED)) {
                     resumeOnReady = false;
@@ -484,12 +499,14 @@ public final class TvPlaybackActivity extends Activity {
             }
             @Override public void onPlaybackParametersChanged(PlaybackParameters parameters) {
                 if (attempt != owner) return;
+                if (playbackSpeed != parameters.speed) TvDiagnostics.record(Event.PLAY_SPEED);
                 if (historyReporting != null) historyReporting.discontinuity();
                 playbackSpeed = parameters.speed;
                 updateSpeed(playbackSpeed);
             }
             @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
                 if (attempt == owner) {
+                    TvDiagnostics.record(playWhenReady ? Event.PLAY_RESUME : Event.PLAY_PAUSE);
                     dockPlay.setText(playWhenReady ? R.string.tv_player_pause : R.string.tv_player_play);
                     dockPlay.setIcon(playWhenReady ? R.drawable.tv_transport_pause : R.drawable.tv_transport_play);
                 }
@@ -522,13 +539,17 @@ public final class TvPlaybackActivity extends Activity {
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition,
                     int reason) {
                 if (attempt == owner) {
+                    if (reason == Player.DISCONTINUITY_REASON_SEEK) TvDiagnostics.record(Event.PLAY_SEEK);
                     observations.resetClock(next);
                     if (historyReporting != null) historyReporting.positionDiscontinuity(next, reason);
                     sponsorPlayback.onSeek(next, reason);
                 }
             }
             @Override public void onRenderedFirstFrame() {
-                if (attempt == owner) observations.rendered();
+                if (attempt == owner) {
+                    TvDiagnostics.record(Event.PLAY_FIRST_FRAME);
+                    observations.rendered();
+                }
             }
             @Override public void onEvents(Player current, Player.Events events) {
                 if (attempt != owner) return;
@@ -539,7 +560,10 @@ public final class TvPlaybackActivity extends Activity {
                 if (events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_TIMELINE_CHANGED,
                         Player.EVENT_AVAILABLE_COMMANDS_CHANGED)) updateChapters(next, owner);
             }
-            @Override public void onPlayerError(PlaybackException error) { showFailure(owner); }
+            @Override public void onPlayerError(PlaybackException error) {
+                if (attempt == owner && !isFinishing()) TvDiagnostics.playerError(error.errorCode);
+                showFailure(owner);
+            }
         });
         // An automatic reveal on paused foreground return can take D-pad focus from Close.
         // Still allow explicit controller use; a new autoplay/Retry starts with normal behavior.
@@ -847,6 +871,7 @@ public final class TvPlaybackActivity extends Activity {
             if (height.isOverriddenBy(owner.getTrackSelectionParameters())) selected = i + 1;
         }
         showChoices(quality, owner, R.string.tv_playback_quality, choices, selected, index -> {
+            TvDiagnostics.record(Event.PLAY_QUALITY);
             if (index == 0) {
                 applyVideoChoice(owner, null);
                 return;

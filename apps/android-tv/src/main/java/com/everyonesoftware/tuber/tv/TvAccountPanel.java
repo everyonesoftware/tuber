@@ -88,6 +88,7 @@ final class TvAccountPanel {
     }
 
     void open(View origin) {
+        TvDiagnostics.record(TvDiagnostics.Event.ACCOUNT_OPEN);
         if (!started || dialog != null || activity.isFinishing()) return;
         Dialog opened = new Dialog(activity);
         dialog = opened;
@@ -290,8 +291,11 @@ final class TvAccountPanel {
                 post(owner, () -> done.accept(result));
             } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             catch (TvAccounts.Failure failure) {
-                post(owner, () -> error(message(failure.reason()), failure.reason() == TvAccounts.Failure.Reason.EXPIRED
-                        ? R.string.account_new_code : R.string.account_retry, retry));
+                post(owner, () -> {
+                    TvDiagnostics.record(TvDiagnostics.Event.ACCOUNT_ERROR);
+                    error(message(failure.reason()), failure.reason() == TvAccounts.Failure.Reason.EXPIRED
+                            ? R.string.account_new_code : R.string.account_retry, retry);
+                });
             }
         });
     }

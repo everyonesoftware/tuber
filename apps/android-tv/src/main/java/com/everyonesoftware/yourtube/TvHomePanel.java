@@ -1,5 +1,7 @@
 package com.everyonesoftware.yourtube;
 
+import com.everyonesoftware.tuber.tv.TvDiagnostics;
+
 import android.app.Activity;
 
 import android.view.View;
@@ -362,6 +364,7 @@ public final class TvHomePanel {
     private void complete(AtomicBoolean owner, String cursor, YouTubeAuth.HomePage page, int failure) {
         if (pending != owner || !mounted || host.isFinishing()) return;
         if (!selection.isCurrent()) { recheckSelection(); return; }
+        if (page == null) TvDiagnostics.record(TvDiagnostics.Event.HOME_ERROR);
         pending = null;
         var pagedShelf = pendingShelf;
         pendingShelf = null;

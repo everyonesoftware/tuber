@@ -1,5 +1,7 @@
 package com.everyonesoftware.yourtube;
 
+import com.everyonesoftware.tuber.tv.TvDiagnostics;
+
 import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -368,6 +370,7 @@ public final class TvLibraryPanel {
         screen.settled = true;
         boolean append = request.cursor() != null;
         if (page == null || admitted == null || !admitted.isCurrent()) {
+            TvDiagnostics.record(TvDiagnostics.Event.LIBRARY_ERROR);
             screen.pageFrom = null;
             if (append) screen.retryMore = true;
             if (!current.likes && !screen.shown.isEmpty() && error == screen.failure()) {

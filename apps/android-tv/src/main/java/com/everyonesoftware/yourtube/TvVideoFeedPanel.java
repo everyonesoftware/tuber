@@ -1,5 +1,7 @@
 package com.everyonesoftware.yourtube;
 
+import com.everyonesoftware.tuber.tv.TvDiagnostics;
+
 import android.app.Activity;
 import android.graphics.Rect;
 import android.os.Build;
@@ -788,6 +790,7 @@ public final class TvVideoFeedPanel {
         boolean append = request.cursor() != null;
         String focusVideo = null;
         if (page == null) {
+            TvDiagnostics.record(TvDiagnostics.Event.FEED_ERROR);
             if (append) {
                 state.retry = true;
                 if (error == R.string.account_reconnect) state.status = error;

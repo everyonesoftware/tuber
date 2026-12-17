@@ -1,5 +1,7 @@
 package com.everyonesoftware.yourtube;
 
+import com.everyonesoftware.tuber.tv.TvDiagnostics;
+
 import android.app.Activity;
 import android.content.Context;
 import android.os.Build;
@@ -195,6 +197,7 @@ public final class TvSearchPanel {
     }
 
     private void submitSearch() {
+        TvDiagnostics.record(TvDiagnostics.Event.SEARCH_SUBMIT);
         String query = PublicVideoSearch.normalize(editor.getText().toString());
         hideKeyboard();
         reset();
@@ -211,6 +214,7 @@ public final class TvSearchPanel {
         if (pending != owner) return;
         pending = null;
         if (rows == null) {
+            TvDiagnostics.record(TvDiagnostics.Event.SEARCH_ERROR);
             showStatus(R.string.search_failed);
             var retry = button.apply(R.string.retry_search, this::submitSearch);
             choices.add(retry);

@@ -86,6 +86,7 @@ public final class LivingRoomActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        TvDiagnostics.start(this);
         if (state != null) {
             destination = Destination.values()[state.getInt("destination")];
             homeFocus = state.getInt("homeFocus", R.string.home);
@@ -481,15 +482,20 @@ public final class LivingRoomActivity extends Activity {
 
     private void openHomeFromRail() {
         if (destination != Destination.HOME) select(Destination.HOME, R.string.home);
-        if (accountCheck == AccountCheck.READY) homePanel.refreshFromRail();
+        if (accountCheck == AccountCheck.READY) {
+            TvDiagnostics.record(TvDiagnostics.Event.HOME_REFRESH);
+            homePanel.refreshFromRail();
+        }
     }
 
     private void select(Destination next, int origin) {
         if (next == destination && isLibrary()) {
+            TvDiagnostics.record(TvDiagnostics.Event.FEED_REFRESH);
             library.refresh();
             return;
         }
         if (next == destination && (next == Destination.HISTORY || next == Destination.SUBSCRIPTIONS)) {
+            TvDiagnostics.record(TvDiagnostics.Event.FEED_REFRESH);
             videoFeeds.refreshActiveFeed();
             return;
         }
@@ -505,6 +511,15 @@ public final class LivingRoomActivity extends Activity {
     }
 
     private void render(int focusLabel) {
+        TvDiagnostics.record(switch (destination) {
+            case HOME -> TvDiagnostics.Event.HOME;
+            case SEARCH -> TvDiagnostics.Event.SEARCH;
+            case HISTORY -> TvDiagnostics.Event.HISTORY;
+            case SUBSCRIPTIONS -> TvDiagnostics.Event.SUBSCRIPTIONS;
+            case LIKES -> TvDiagnostics.Event.LIKES;
+            case PLAYLISTS -> TvDiagnostics.Event.PLAYLISTS;
+            case SETTINGS -> TvDiagnostics.Event.SETTINGS;
+        });
         cancelShelfScroll();
         homePanel.unmount();
         videoFeeds.unmount();
@@ -600,6 +615,9 @@ public final class LivingRoomActivity extends Activity {
             add(updateCard, check, dp(44), 0);
             settingsPanel.mountUpdater(this, check, status, progress);
             add(content, updateCard, WRAP, 10);
+            TextView diagnostics = action(R.string.tv_diagnostics, () -> TvDiagnostics.show(this));
+            settingsPanel.diagnosticsAction = diagnostics;
+            add(content, diagnostics, dp(44), 0);
         }
         renderAccountCheck();
         if (accountCheck == AccountCheck.READY) {

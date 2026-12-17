@@ -80,6 +80,7 @@ final class TvUpdaterPanel {
     }
 
     private void check() {
+        TvDiagnostics.record(TvDiagnostics.Event.UPDATE_CHECK);
         run(R.string.tv_update_checking, R.string.tv_update_check_failed, () -> {
             try {
                 return feed.check(TvSettings.installedBuild(activity));
@@ -93,6 +94,7 @@ final class TvUpdaterPanel {
     }
 
     private void download() {
+        TvDiagnostics.record(TvDiagnostics.Event.UPDATE_DOWNLOAD);
         var selected = offer;
         run(R.string.tv_update_downloading, R.string.tv_update_download_failed, () -> {
             File directory = installer.getStagingDirectory();
@@ -128,6 +130,7 @@ final class TvUpdaterPanel {
     }
 
     private void prepare() {
+        TvDiagnostics.record(TvDiagnostics.Event.UPDATE_INSTALL);
         Object owner = foreground;
         boolean consentToInstall = installShown;
         if (installer.canRequestInstall() != consentToInstall) {
@@ -148,6 +151,7 @@ final class TvUpdaterPanel {
                 if (installing) grantedUri = true; // Android can resolve this path after Settings closes.
                 activity.startActivity(intent);
             } catch (ActivityNotFoundException | SecurityException unavailable) {
+                TvDiagnostics.record(TvDiagnostics.Event.UPDATE_ERROR);
                 show(R.string.tv_update_install_failed);
             }
         });
@@ -184,7 +188,10 @@ final class TvUpdaterPanel {
                 busy = false;
                 pending = null;
                 if (succeeded) success.accept(result);
-                else show(failure);
+                else {
+                    TvDiagnostics.record(TvDiagnostics.Event.UPDATE_ERROR);
+                    show(failure);
+                }
             });
         });
     }

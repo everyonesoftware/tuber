@@ -52,6 +52,18 @@ This tracks native Android phone features, not the mockups or Windows-only featu
 
 Phone **Download** is unavailable, and the phone does not yet have dedicated Likes or Playlists browsing screens. Those are not existing phone features to port. Playback of files from device storage is out of scope on all platforms.
 
+## Diagnostics over ADB
+
+On Android 10 or later, open **Settings → Diagnostics → Save logs for ADB**. It is off by default. When enabled, Tuber writes a bounded timeline of selected navigation, account/feed operations, and playback events to shared Downloads. It records fixed event names, UTC time, the installed build and Android API level, and numeric player error codes. It does not capture raw exceptions, credentials, search terms, video identifiers, or URLs, and it never uploads the file. Shared Downloads is not app-private.
+
+Use the explicitly authorized TV serial. Tuber need not be open to read the file:
+
+```sh
+adb -s "$SERIAL" pull /sdcard/Download/Tuber/diagnostics/tuber-tv.txt
+```
+
+Tuber prunes entries seven days old on startup and hourly while running, and discards older entries sooner at the 256 KiB limit. **Clear logs** removes the current file without turning logging off. Turning logging off stops recording and removes the file. This is an app-event timeline, not a full Android crash dump.
+
 ## Releases
 
 Use the **Android TV** row in the [latest release's Current Downloads](https://github.com/everyonesoftware/tuber/releases/latest). Its download is `Tuber-android-tv-<version>.apk`, not the Android phone APK. Install it on Android TV; this app does not use the phone or Windows in-app updater.

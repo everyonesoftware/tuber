@@ -36,5 +36,12 @@
     <string name="root_cellar">Root Cellar</string>
     <string name="account">Account</string>
     <string name="signed_out">Not signed in</string>
+    <string name="tv_diagnostics">Diagnostics</string>
+    <string name="tv_diagnostics_adb">Save logs for ADB</string>
+    <string name="tv_diagnostics_description">Save recent Tuber actions and errors to the TV’s shared Downloads folder for authorized ADB access. Tuber removes entries seven days old when it starts and hourly while running, or sooner if the size limit is reached. Turning this off deletes the shared log.</string>
+    <string name="tv_diagnostics_clear">Clear logs</string>
+    <string name="tv_diagnostics_unavailable">Shared diagnostics require Android 10 or later.</string>
+    <string name="tv_diagnostics_failed">Couldn’t update the shared log. Try again.</string>
+    <string name="tv_diagnostics_off_unconfirmed">Logging stopped for now, but the Off setting couldn’t be saved. Select Clear logs to try again.</string>
 
 </resources>

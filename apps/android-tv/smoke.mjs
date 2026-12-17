@@ -57,6 +57,28 @@ async function waitForKeyboard(visible) {
   assert.fail(`Expected TV keyboard to be ${visible ? 'shown' : 'hidden'}`);
 }
 const key = name => run('shell','input','keyevent',`KEYCODE_${name}`);
+const diagnosticsPath = '/sdcard/Download/Tuber/diagnostics/tuber-tv.txt';
+const sharedLog = () => run('shell', `if test -f ${diagnosticsPath}; then cat ${diagnosticsPath}; fi`);
+const logAbsent = () => run('shell', `if test ! -e ${diagnosticsPath}; then echo absent; fi`) === 'absent';
+async function openDiagnostics() {
+  for (let i = 0; i < 6; i++) key('DPAD_DOWN');
+  await screen('Settings');
+  key('DPAD_CENTER');
+  key('DPAD_RIGHT'); await screen('Back to Home');
+  key('DPAD_DOWN'); await screen('Check for updates');
+  key('DPAD_DOWN'); await screen('Diagnostics');
+  key('DPAD_CENTER');
+  const nodes = await screen('Save logs for ADB');
+  return nodes.find(node => node.includes('text="Save logs for ADB"') && node.includes('checkable="true"'));
+}
+async function logMatches(predicate, label) {
+  for (let i = 0; i < 12; i++) {
+    const current = sharedLog();
+    if (predicate(current)) return current;
+    await delay(200);
+  }
+  assert.fail(label);
+}
 try {
   const home = await screen('Home','Subscriptions','History');
   cleanHome(home);
@@ -156,6 +178,44 @@ try {
   key('DPAD_UP'); await screen('Home');
   key('DPAD_RIGHT'); await screen('Home');
   console.log('Passed: Android TV launcher, simplified Home, destinations, signed-out account panel, D-pad and Back focus restoration.');
+  if (Number(run('shell','getprop','ro.build.version.sdk')) >= 29) {
+    assert.ok((await openDiagnostics())?.includes('checked="false"'), 'Shared logging must default off');
+    assert.ok(logAbsent(), 'No shared log before consent');
+    key('DPAD_CENTER');
+    await logMatches(log => / INFO ANDROID_API \d+/.test(log), 'Enabling must create an ADB-readable timeline');
+    key('BACK'); await screen('Diagnostics');
+    key('BACK'); await screen('Settings');
+    await logMatches(log => / INFO HOME\b/.test(log), 'The timeline must contain the real Home interaction');
+    run('shell','am','force-stop',packageName);
+    assert.match(sharedLog(), / INFO HOME\b/, 'The log must be readable while the app is stopped');
+    assert.match(run('shell','am','start','-W','-n',activity), /Status: ok/);
+    await screen('Home');
+    assert.ok((await openDiagnostics())?.includes('checked="true"'), 'Consent must survive a cold launch');
+    key('DPAD_DOWN'); await screen('CLEAR LOGS');
+    key('DPAD_CENTER');
+    await logMatches(logAbsent, 'Clear must remove the current file');
+    key('DPAD_RIGHT'); await screen('OK');
+    key('DPAD_CENTER'); await screen('Diagnostics');
+    key('BACK'); await screen('Settings');
+    await logMatches(log => / INFO HOME\b/.test(log) && / INFO ANDROID_API \d+/.test(log),
+      'Logging must continue with metadata after Clear');
+    key('DPAD_CENTER');
+    key('DPAD_RIGHT'); await screen('Back to Home');
+    key('DPAD_DOWN'); key('DPAD_DOWN'); await screen('Diagnostics');
+    key('DPAD_CENTER'); await screen('Save logs for ADB');
+    key('DPAD_CENTER');
+    await logMatches(logAbsent, 'Turning logging off must remove the shared log');
+    key('BACK'); await screen('Diagnostics');
+    key('BACK'); await screen('Settings');
+    assert.ok(logAbsent(), 'Navigation must not recreate a disabled log');
+    run('shell','am','force-stop',packageName);
+    assert.match(run('shell','am','start','-W','-n',activity), /Status: ok/);
+    await screen('Home');
+    assert.ok((await openDiagnostics())?.includes('checked="false"'), 'Opt-out must survive a cold launch');
+    assert.ok(logAbsent(), 'A cold launch must not recreate a disabled log');
+    key('BACK'); await screen('Diagnostics');
+    console.log('Passed: ADB diagnostics opt-in, events, stopped-app readback, cold launch, clear, and opt-out.');
+  }
 } finally {
   run('shell','rm','-f',dumpPath);
 }

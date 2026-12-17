@@ -20,6 +20,7 @@ final class TvSettings {
     final RadioGroup themes;
     private final List<View> options = new ArrayList<>();
     private TextView updateAction;
+    View diagnosticsAction;
     private TvUpdaterPanel updater;
 
     TvSettings(Context context, TvAppearance appearance, Consumer<TvAppearance.Palette> select) {
@@ -53,6 +54,7 @@ final class TvSettings {
 
     View restoreFocus(int label) {
         if (updateAction != null && label == R.string.tv_update_check) return updateAction;
+        if (diagnosticsAction != null && label == R.string.tv_diagnostics) return diagnosticsAction;
         for (View option : options) if (option.getTag().equals(label)) return option;
         return null;
     }
@@ -65,9 +67,13 @@ final class TvSettings {
     void wireUpdater(View back, View launcher) {
         back.setNextFocusDownId(updateAction.getId());
         updateAction.setNextFocusUpId(back.getId());
-        updateAction.setNextFocusDownId(updateAction.getId());
+        updateAction.setNextFocusDownId(diagnosticsAction.getId());
         updateAction.setNextFocusLeftId(launcher.getId());
         updateAction.setNextFocusRightId(updateAction.getId());
+        diagnosticsAction.setNextFocusUpId(updateAction.getId());
+        diagnosticsAction.setNextFocusDownId(diagnosticsAction.getId());
+        diagnosticsAction.setNextFocusLeftId(launcher.getId());
+        diagnosticsAction.setNextFocusRightId(diagnosticsAction.getId());
     }
 
     void pauseUpdater() { if (updater != null) updater.pause(); }
