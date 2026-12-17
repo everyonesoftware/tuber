@@ -89,6 +89,18 @@ internal sealed class ScopedSearch(Func<string, CancellationToken, Task<IReadOnl
         return historyEdge.HasValue;
     }
 
+    public string GetHistoryStatus(bool busy, bool canPage, bool pageFailed, string feedStatus)
+    {
+        if (!Active || view != BrowseView.History) return "";
+        var progress = $"{Videos.Count:N0} {(Videos.Count == 1 ? "match" : "matches")} · {source.Count:N0} {(source.Count == 1 ? "video" : "videos")} checked";
+        // One search can span several requests and the layout passes between them.
+        if (HasHistoryDemand && (busy || (canPage && !pageFailed)))
+            return $"Searching history… · {progress}";
+        if (!busy && !string.IsNullOrWhiteSpace(feedStatus)) return $"{progress} · {feedStatus}";
+        if (canPage && !pageFailed) return $"{progress} · Scroll down at the bottom to search farther.";
+        return $"{progress} · No more history returned by YouTube.";
+    }
+
     public void PauseHistoryPaging()
     {
         var obsolete = historyPaging;

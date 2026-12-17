@@ -977,6 +977,9 @@ internal static class WiringTests
             searchCode.Contains("current.LoadHistoryAsync(append: true, historySearch:") &&
             searchCode.Contains("feed.ItemsSource = searchResults"),
             "History search pages from its own viewport, keeps its live collection and exposes a native retry footer");
+        StateTests.Verify(searchCode.Contains("search.GetHistoryStatus(") &&
+            Regex.IsMatch(searchCode, @"if \(!needed\)\s*\{\s*RenderHistorySearchStatus\(current\);"),
+            "History status spans page handoffs and settles when the viewport fills without another request");
         StateTests.Verify(!names.ContainsKey("HomeLoadMoreButton") &&
             Named("HomeRetryButton").Parent == homeRows?.Parent && Named("HomeRetryButton").ElementsBeforeSelf().Contains(homeRows) &&
             code.Contains("ToVisibility(home && controller.AppendFailed)"),

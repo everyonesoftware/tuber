@@ -81,7 +81,11 @@ internal sealed partial class MainWindow
                     var needed = retry || (cardExtent >= 0 && search.NeedHistoryPage(scroller.ViewportHeight,
                         cardExtent, scroller.ScrollableHeight - scroller.VerticalOffset, edgeInput: false));
                     queued = false;
-                    if (!needed) return;
+                    if (!needed)
+                    {
+                        RenderHistorySearchStatus(current);
+                        return;
+                    }
                     await current.LoadHistoryAsync(append: true, historySearch: token);
                 }
                 else queued = false;
@@ -172,18 +176,18 @@ internal sealed partial class MainWindow
             "Couldn’t search YouTube. Try again." : controller is { Busy: true, Appending: false } && controller.View != BrowseView.Home ?
             $"Loading {scope}…" : search.Videos.Count == 0 ? $"No matches in {scope}." :
             $"{search.Videos.Count} {(search.Videos.Count == 1 ? "result" : "results")} in {scope}";
-        if (historySearch && controller is { } current)
-        {
-            var count = search.Videos.Count;
-            var results = $"{count} {(count == 1 ? "result" : "results")}";
-            status = current.Busy && current.Appending ? (count == 0 ? "Searching older history…" : $"{results} · Searching older history…") :
-                !current.Busy && !string.IsNullOrWhiteSpace(current.Status) ? $"{results} · {current.Status}" :
-                count > 0 ? results : current.Busy || (current.Continuation is not null && search.HasHistoryDemand) ? "Searching history…" :
-                "No matches in the history YouTube returned.";
-        }
+        if (historySearch && controller is { } current) RenderHistorySearchStatus(current);
+        else SetSearchResultsStatus(status);
+        checkHistorySearchLayout?.Invoke();
+    }
+
+    private void RenderHistorySearchStatus(SessionController current) => SetSearchResultsStatus(
+        search.GetHistoryStatus(current.Busy, current.Continuation is not null, current.AppendFailed, current.Status));
+
+    private void SetSearchResultsStatus(string status)
+    {
         var statusText = C<TextBlock>("SearchResultsStatus");
         if (statusText.Text != status) statusText.Text = status;
-        checkHistorySearchLayout?.Invoke();
     }
 
     private void UpdateSearchButtons()

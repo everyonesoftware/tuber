@@ -60,6 +60,7 @@ internal static class SearchStateTests
     {
         var recent = new HistoryVideo("abcdefghijk", "Recent Taylor", "Channel", "1:00", 42);
         var older = recent with { VideoId = "abcdefghij0", Title = "Older Taylor" };
+        var unrelated = recent with { VideoId = "abcdefghij2", Title = "Unrelated" };
         var api = new TestApi();
         var controller = new SessionController(api, new TestStore(), "fixture-device");
         var held = new TaskCompletionSource<HistoryPage>();
@@ -74,26 +75,40 @@ internal static class SearchStateTests
             {
                 null => Task.FromResult(new HistoryPage([recent], "empty", null)),
                 "empty" => Task.FromResult(new HistoryPage([], "older", null)),
-                "older" => Task.FromResult(new HistoryPage([older], "held", null)),
+                "older" => Task.FromResult(new HistoryPage([older, unrelated], "held", null)),
                 _ => held.Task
             };
         };
         using var search = new ScopedSearch((_, _) => throw new InvalidOperationException("History query escaped local filtering"));
-        void Bind() => search.Bind(controller.SelectedAccount, controller.View, controller.Videos);
+        string Status() => search.GetHistoryStatus(controller.Busy, controller.Continuation is not null, controller.AppendFailed, controller.Status);
+        var searchStatusUpdates = new List<string>();
+        void Bind()
+        {
+            search.Bind(controller.SelectedAccount, controller.View, controller.Videos);
+            if (search.Active) searchStatusUpdates.Add(Status());
+        }
         controller.Changed += Bind;
         await controller.SignInAsync();
         await controller.SelectAccountAsync(TestApi.A);
         await controller.NavigateAsync(BrowseView.History);
         await search.SubmitAsync("Taylor");
+        const string starting = "Searching history… · 1 match · 1 video checked";
+        Check(Status() == starting, "History search counts videos already checked and matches separately");
         Check(search.NeedHistoryPage(400, 200, 0, false), "a short initial search viewport requests an older page");
         await controller.LoadHistoryAsync(append: true, historySearch: search.HistoryPagingToken);
+        Check(searchStatusUpdates.Count >= 2 && searchStatusUpdates.All(status => status == starting),
+            "the same status survives both busy and idle renders around an empty continuation");
         Check(!controller.AppendFailed && search.NeedHistoryPage(400, 200, 0, false), "an empty page with a fresh cursor does not end an underfilled search");
         await controller.LoadHistoryAsync(append: true, historySearch: search.HistoryPagingToken);
+        Check(Status() == "Searching history… · 2 matches · 3 videos checked", "the count includes nonmatching videos and changes only with results or coverage");
         Check(!search.NeedHistoryPage(400, 400, 0, false) && search.Videos.SequenceEqual([recent, older]), "an exactly full screen pauses and retains original results");
+        Check(Status() == "2 matches · 3 videos checked · Scroll down at the bottom to search farther.", "the layout pause stops the searching label even without another app render");
+        Check(search.GetHistoryStatus(false, false, false, "") == "2 matches · 3 videos checked · No more history returned by YouTube.", "end of provider pages is distinct from pausing");
         Check(!search.NeedHistoryPage(400, 400, 20, true) && !search.NeedHistoryPage(400, 400, 0, false), "scrolling short of the edge or layout at the edge does not page");
         Check(search.NeedHistoryPage(400, 400, 0, true) && search.NeedHistoryPage(400, 400, 0, false), "only edge input resumes, and filling the same row does not satisfy it");
         Check(!search.NeedHistoryPage(400, 600, 200, false), "another row satisfies resumed demand");
         Check(search.NeedHistoryPage(400, 600, 0, true), "a later bottom gesture requests again");
+        Check(search.GetHistoryStatus(false, true, true, "Could not load the next page.").EndsWith("· Could not load the next page.", StringComparison.Ordinal), "a failed page does not hide its error behind pending demand");
         var pending = controller.LoadHistoryAsync(append: true, historySearch: search.HistoryPagingToken);
         Check(controller.Appending && controller.CanPlayFeed, "existing results are interactive during a held read");
         search.Clear();
@@ -101,7 +116,7 @@ internal static class SearchStateTests
         held.SetResult(new([older with { VideoId = "abcdefghij1" }], null, null));
         await pending;
         Check(!controller.Busy && !controller.AppendFailed && controller.Continuation == "held" &&
-            controller.Videos.SequenceEqual([recent, older]) && cursors.SequenceEqual([null, "empty", "older", "held"]),
+            controller.Videos.SequenceEqual([recent, older, unrelated]) && cursors.SequenceEqual([null, "empty", "older", "held"]),
             "canceled provider reply cannot commit, consume its cursor or enqueue another read");
         await search.SubmitAsync("Taylor");
         var departed = search.HistoryPagingToken;
