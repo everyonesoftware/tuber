@@ -115,10 +115,15 @@ public final class TvPlaybackInformationTest {
     @Test public void remoteCanReachInformationWithEitherOrNeitherOptionalControl() throws Exception {
         for (var combination : new boolean[][]{{false, true}, {true, false}, {false, false}}) {
             try (var scenario = launch(combination[0] ? CHAPTERS : null, combination[1])) {
-                awaitPlayback(scenario);
+                // Test the focus route after the real controller has hidden, not inside its autoplay timeout.
+                var picture = awaitPlayback(scenario);
+                await("playback controller automatically hides", () -> !picture.isControllerFullyVisible());
+                key(KeyEvent.KEYCODE_DPAD_UP); // A real remote key reveals the controller and focuses Play/Pause.
+                scenario.onActivity(activity -> picture.setControllerShowTimeoutMs(0));
                 toInformation(combination[0], combination[1]);
                 key(KeyEvent.KEYCODE_DPAD_CENTER);
-                await("information is available even without a description", () -> text(focusedWindow(), TITLE) != null);
+                await("native information dialog is focused even without a description",
+                        () -> focused() instanceof ScrollView && text(focusedWindow(), TITLE) != null);
                 if (!combination[0]) await("missing description has a native empty state",
                         () -> text(focusedWindow(), "No description available.") != null);
                 key(KeyEvent.KEYCODE_BACK);
@@ -226,10 +231,11 @@ public final class TvPlaybackInformationTest {
     }
 
     private void toInformation(boolean chapters, boolean captions) {
-        await("center Play/Pause has focus with the expected dock captions availability", () -> {
+        await("center Play/Pause has focus with the expected captions and chapters controls", () -> {
             var focused = focused();
             return focused != null && focused.isShown() && focused.getId() == androidx.media3.ui.R.id.exo_play_pause
-                    && (text(focusedWindow(), "Subtitles / CC") != null) == captions;
+                    && (text(focusedWindow(), "Subtitles / CC") != null) == captions
+                    && (text(focusedWindow(), "Chapters") != null) == chapters;
         });
         key(KeyEvent.KEYCODE_DPAD_UP);
         if (chapters) {

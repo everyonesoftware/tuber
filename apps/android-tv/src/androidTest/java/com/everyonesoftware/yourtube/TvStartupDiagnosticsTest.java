@@ -75,11 +75,11 @@ public final class TvStartupDiagnosticsTest {
             owner.discovery.begin(StreamDiscovery.Step.STREAM_LIST);
             if (attempts.incrementAndGet() == 1) {
                 entered.countDown();
-                if (!release.await(12, TimeUnit.SECONDS)) throw new IOException("Held fixture expired");
+                release.await();
                 throw new IOException(PRIVATE);
             }
             retryEntered.countDown();
-            if (!releaseRetry.await(12, TimeUnit.SECONDS)) throw new IOException("Held retry fixture expired");
+            releaseRetry.await();
             return PublicVideoSource.assemble(id, reply, owner, http);
         };
         var host = new AtomicReference<TvPlaybackActivity>();
@@ -126,22 +126,25 @@ public final class TvStartupDiagnosticsTest {
                 return player != null && player.isPlaying() && player.getCurrentPosition() > 500;
             });
             focus("Stream discovery details");
-            await("startup confirms native clock progress", () -> windowText().contains("Playback started"));
+            await("startup confirms native clock progress and all summary metrics", () -> {
+                String summary = windowText();
+                return summary.contains("Playback started") && measured("Compatible streams found", summary)
+                        && measured("Player ready", summary) && measured("First rendered frame", summary)
+                        && measured("Playback clock advanced", summary);
+            });
             assertFalse(text().contains("Read stream list:"));
             assertFalse(text().contains("Startup failed"));
-            assertMeasured("Compatible streams found", text());
-            assertMeasured("Player ready", text());
-            assertMeasured("First rendered frame", text());
-            assertMeasured("Playback clock advanced", text());
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             await("second-attempt catalog counts", () -> windowText().contains("Compatible tracks: 1 video, 1 audio"));
             key(KeyEvent.KEYCODE_DPAD_DOWN);
             focus("Player ready details");
             key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await("ready details publish all native measurements", () -> {
+                String detail = windowText();
+                return measured("Video first body byte", detail) && measured("Audio first validated range", detail)
+                        && measured("Initial buffering", detail);
+            });
             String ready = text();
-            assertMeasured("Video first body byte", ready);
-            assertMeasured("Audio first validated range", ready);
-            assertMeasured("Initial buffering", ready);
             checkPrivate(ready);
             key(KeyEvent.KEYCODE_BACK);
             focus(LAUNCHER);
@@ -156,8 +159,8 @@ public final class TvStartupDiagnosticsTest {
         }
     }
 
-    private static void assertMeasured(String label, String text) {
-        assertTrue(label + " has a numeric observation", Pattern.compile(Pattern.quote(label) + ": [0-9]+ ms").matcher(text).find());
+    private static boolean measured(String label, String text) {
+        return Pattern.compile(Pattern.quote(label) + ": [0-9]+ ms").matcher(text).find();
     }
 
     private static void checkPrivate(String text) {
