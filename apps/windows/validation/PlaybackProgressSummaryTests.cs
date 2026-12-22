@@ -78,11 +78,23 @@ internal static class PlaybackProgressSummaryTests
             var retry = PlaybackProgressSummary.Format(success, autoHeight, version, videoId, 2, failed);
             Check(retry.Contains("YouTube video ID: Abc_def-123\nPlayback attempt: Retry 2\n" +
                 "Previous startup: Couldn’t start playback (0.890 s)\n" +
+                "Previous failed step: Find video streams\n" +
                 "CPU load before/after retry (if known): [add here]\nStartup: Playback started"),
                 "a successful retry copies both startup outcomes without copying arbitrary diagnostics from the prior attempt");
             Equal(retry.Replace("Playback attempt: Retry 2", "Playback attempt: Automatic retry 2", StringComparison.Ordinal),
                 PlaybackProgressSummary.Format(success, autoHeight, version, videoId, 2, failed, automatic: true),
                 "automatic recovery is distinguishable without losing the immediate prior outcome");
+            var denied = new PlaybackStartupSnapshot(1, 1200, [100, 1100, null, null, null], true, false)
+                { PreparationHttpError = new(PlaybackTimingStage.PreparationIndexVerificationHttpError, 403) };
+            const string rejection = "Verify last indexed media byte · HTTP 403";
+            Check(PlaybackProgressSummary.Format(denied, autoHeight, version).Contains("Prepare stream data: 1.100 s (failed)\n  Last HTTP error: " + rejection),
+                "the current attempt includes its sanitized request stage and status");
+            var recovered = PlaybackProgressSummary.Format(success, autoHeight, version, videoId, 1, denied, automatic: true);
+            Check(recovered.Contains("Previous failed step: Prepare stream data\nPrevious stream preparation HTTP error: " + rejection) &&
+                !recovered.Contains("Last HTTP error:"), "a recovered attempt retains the previous rejection without attributing it to the current attempt");
+            foreach (var error in new[] { new PreparationHttpErrorSnapshot(PlaybackTimingStage.PreparationPrefixHttpError, 200), new((PlaybackTimingStage)999, 403) })
+                Check(!PlaybackProgressSummary.Format(denied with { PreparationHttpError = error }, autoHeight, version).Contains("Last HTTP error:"),
+                    "invalid statuses and unknown stages are never copied");
             foreach (var invalidId in new[] { videoId + "\n", "https://www.youtube.com/watch?v=" + videoId, "aaaaaaaaaaé" })
                 Equal(partial, PlaybackProgressSummary.Format(failed, 0, version, invalidId), "no arbitrary source identity or raw URL in the copy");
             Check(partial.Contains("Startup: Couldn’t start playback\nTotal startup time: 0.890 s") &&

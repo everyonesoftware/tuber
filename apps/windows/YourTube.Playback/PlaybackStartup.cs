@@ -7,8 +7,10 @@ public sealed record PlaybackStartupSnapshot(int Completed, long ElapsedMs, IRea
     public bool SourceReplaced { get; init; }
     public StreamDiscoverySnapshot Discovery { get; init; } = new(null, new long?[StreamDiscoverySnapshot.StepCount]);
     public PlayerReadySnapshot PlayerReady { get; init; } = new();
+    public PreparationHttpErrorSnapshot? PreparationHttpError { get; init; }
 }
 
+public readonly record struct PreparationHttpErrorSnapshot(PlaybackTimingStage Stage, int HttpStatus);
 public readonly record struct StartupReadSnapshot(long? StartedMs, long? FirstByteMs, long? CompletedMs);
 public sealed record PlayerReadySnapshot(long? MediaOpenedMs = null, long? PlayRequestedMs = null,
     StartupReadSnapshot Audio = default, StartupReadSnapshot Video = default,
@@ -55,6 +57,7 @@ internal sealed class PlaybackStartup
     private int forwardSamples;
     private long firstForwardSample;
     private PlayerReadySnapshot playerReady = new();
+    private PreparationHttpErrorSnapshot? preparationHttpError;
 
     public PlaybackStartup() => started[0] = 0;
 
@@ -70,6 +73,13 @@ internal sealed class PlaybackStartup
         lock (gate)
             if (stoppedAt is null && current == 0 && discoveryStep != StreamDiscoveryStep.Compatibility)
                 reachabilityDiagnostics = diagnostics;
+    }
+
+    public void RecordPreparationHttpError(PreparationHttpErrorSnapshot error)
+    {
+        lock (gate)
+            if (stoppedAt is null && current == 1)
+                preparationHttpError = error;
     }
 
     public void Record(PlaybackTimingStage stage, long elapsed)
@@ -216,6 +226,7 @@ internal sealed class PlaybackStartup
             return new(current, total, durations, failed, stoppedAt is not null && !failed && !sourceReplaced)
             {
                 SourceReplaced = sourceReplaced,
+                PreparationHttpError = preparationHttpError,
                 PlayerReady = new(BeforeCutoff(playerReady.MediaOpenedMs), BeforeCutoff(playerReady.PlayRequestedMs),
                     InitialRead(playerReady.Audio), InitialRead(playerReady.Video), BeforeCutoff(playerReady.BufferingStartedMs),
                     BeforeCutoff(playerReady.BufferingEndedMs)),

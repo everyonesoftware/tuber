@@ -115,7 +115,13 @@ internal static class PlaybackProgressSummary
                 ? FormattableString.Invariant($"Playback attempt: {(automatic ? "Automatic retry" : "Retry")} {retryCount}")
                 : "Playback attempt: Initial");
             if (retryCount > 0 && previous is not null)
+            {
                 lines.Add($"Previous startup: {Result(previous)} ({Seconds(previous.ElapsedMs)})");
+                if (previous.Failed && previous.Completed >= 0 && previous.Completed < StartupLabels.Count)
+                    lines.Add($"Previous failed step: {StartupLabels[previous.Completed]}");
+                if (PreparationHttpError(previous) is { } previousError)
+                    lines.Add($"Previous stream preparation HTTP error: {previousError}");
+            }
             lines.Add("CPU load before/after retry (if known): [add here]");
         }
         lines.Add($"Startup: {Result(state)}");
@@ -124,6 +130,8 @@ internal static class PlaybackProgressSummary
         for (int i = 0; i < StartupLabels.Count; i++)
         {
             lines.Add($"{StartupLabels[i]}: {Stage(state, state.StepDurations[i], i == state.Completed)}");
+            if (i == 1 && PreparationHttpError(state) is { } error)
+                lines.Add($"  Last HTTP error: {error}");
             if (i == PlayerReadyStep) lines.AddRange(PlayerReadyLines(state).Select(line => "  " + line));
             if (i != 0) continue;
             for (int j = 0; j < DiscoveryLabels.Count; j++)
@@ -135,6 +143,19 @@ internal static class PlaybackProgressSummary
             lines.AddRange(ReachabilityLines(state.Discovery).Select(line => "  " + line));
         }
         return string.Join('\n', lines);
+    }
+
+    private static string? PreparationHttpError(PlaybackStartupSnapshot state)
+    {
+        if (state.PreparationHttpError is not { HttpStatus: >= 400 and <= 599 } error) return null;
+        var stage = error.Stage switch
+        {
+            PlaybackTimingStage.PreparationPrefixHttpError => "Read MP4 header",
+            PlaybackTimingStage.PreparationExpandedPrefixHttpError => "Read expanded MP4 header",
+            PlaybackTimingStage.PreparationIndexVerificationHttpError => "Verify last indexed media byte",
+            _ => null
+        };
+        return stage is null ? null : FormattableString.Invariant($"{stage} · HTTP {error.HttpStatus}");
     }
 
     private static string Stage(PlaybackStartupSnapshot state, long? elapsed, bool current)

@@ -37,6 +37,7 @@ public sealed class LibraryFixtureTests
     [InlineData("wrong-content-range")]
     [InlineData("missing-preferred-audio")]
     [InlineData("truncated-preferred-audio")]
+    [InlineData("denied-preferred-audio")]
     [InlineData("healthy-preferred-audio")]
     [InlineData("invalid-preferred-audio-range")]
     [InlineData("unsafe-preferred-audio-redirect")]
@@ -53,7 +54,7 @@ public sealed class LibraryFixtureTests
         };
         const int prefix = 16 * 1024, firstOffset = 20_000;
         int preferredLastByte = 0;
-        if (scenario == "truncated-preferred-audio")
+        if (scenario is "truncated-preferred-audio" or "denied-preferred-audio")
         {
             byte[] header = IndexTests.Header(true);
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(header.Length - 20), firstOffset);
@@ -86,11 +87,11 @@ public sealed class LibraryFixtureTests
             var fields = uri.Query.TrimStart('?').Split('&');
             var name = fields.Single(x => x.StartsWith("id=", StringComparison.Ordinal))[3..];
             var source = mediaByName[name];
-            if (r.Method == HttpMethod.Get && scenario == "truncated-preferred-audio" && name == "preferred-audio" &&
+            if (r.Method == HttpMethod.Get && scenario is ("truncated-preferred-audio" or "denied-preferred-audio") && name == "preferred-audio" &&
                 fields.Contains($"range={preferredLastByte}-{preferredLastByte}"))
             {
                 requests.Enqueue("preferred-audio-end");
-                return new(HttpStatusCode.RequestedRangeNotSatisfiable);
+                return new(scenario == "denied-preferred-audio" ? HttpStatusCode.Forbidden : HttpStatusCode.RequestedRangeNotSatisfiable);
             }
             var prefixSize = Math.Min(prefix, source.Length);
             if (r.Method != HttpMethod.Get || !fields.Contains($"range=0-{prefixSize - 1}"))
@@ -124,7 +125,7 @@ public sealed class LibraryFixtureTests
         Assert.Equal(scenario switch
         {
             "missing-preferred-audio" => ["player", "low", "high", "preferred-audio", "audio"],
-            "truncated-preferred-audio" => ["player", "low", "high", "preferred-audio", "preferred-audio-end", "audio"],
+            "truncated-preferred-audio" or "denied-preferred-audio" => ["player", "low", "high", "preferred-audio", "preferred-audio-end", "audio"],
             "healthy-preferred-audio" => ["player", "low", "high", "preferred-audio"],
             _ => new[] { "player", "low", "high", "audio" }
         }, requests);
@@ -148,6 +149,9 @@ public sealed class LibraryFixtureTests
     [InlineData("end-present", true)]
     [InlineData("end-404", true)]
     [InlineData("end-416", true)]
+    [InlineData("end-403", true)]
+    [InlineData("end-403-only-video", true)]
+    [InlineData("prefix-403", true)]
     [InlineData("end-invalid-range", true)]
     [InlineData("end-unsafe-redirect", true)]
     [InlineData("end-present", false)]
@@ -171,6 +175,7 @@ public sealed class LibraryFixtureTests
         byte[] low = [..IndexTests.Header(), ..new byte[100]], audio = [..IndexTests.Header(true), ..new byte[100]];
         var sources = new Dictionary<string, byte[]> { ["low"] = low, ["high"] = large, ["audio"] = audio };
         var formats = new[] { ("low", 134, 360, 640, 800_000), ("high", 137, 1080, 1920, 3_000_000), ("audio", 140, 0, 0, 128_000) }
+            .Where(t => scenario != "end-403-only-video" || t.Item1 != "low")
             .Select(t => new { itag = t.Item2, url = ResolverTests.Url(t.Item1).AbsoluteUri,
                 mimeType = t.Item3 == 0 ? "audio/mp4; codecs=\"mp4a.40.2\"" : "video/mp4; codecs=\"avc1.64001f\"",
                 height = t.Item3, width = t.Item4, bitrate = t.Item5, contentLength = sources[t.Item1].Length.ToString(), qualityLabel = $"{t.Item3}p" });
@@ -192,8 +197,10 @@ public sealed class LibraryFixtureTests
             var source = sources[name];
             if (start == source.Length - 2 && end == source.Length - 1) tails.Enqueue(name);
             else leading.Enqueue((name, start, end));
+            if (name == "high" && start == 0 && scenario == "prefix-403") return new(HttpStatusCode.Forbidden);
             if (name == "high" && start == lastMediaByte && end == start)
             {
+                if (scenario is "end-403" or "end-403-only-video") return new(HttpStatusCode.Forbidden);
                 if (scenario == "end-404") return new(HttpStatusCode.NotFound);
                 if (scenario == "end-416") return new(HttpStatusCode.RequestedRangeNotSatisfiable);
                 if (scenario == "end-unsafe-redirect") return new(HttpStatusCode.Found) { Headers = { Location = new UriBuilder(uri) { Host = "b.googlevideo.com", Query = uri.Query[1..].Replace($"range={start}-{end}", $"range={start - 1}-{end - 1}") }.Uri } };
@@ -210,21 +217,39 @@ public sealed class LibraryFixtureTests
         }), TimeProvider.System, useDirectTracks: direct);
 
         List<(string, int, int)> expected = [("low", 0, low.Length - 1), ("high", 0, prefix - 1)];
+        if (scenario == "end-403-only-video") expected.RemoveAt(0);
         if (expand) expected.Add(("high", 0, expandedPrefix - 1));
         if (direct && scenario.StartsWith("end-", StringComparison.Ordinal)) expected.Add(("high", lastMediaByte, lastMediaByte));
+        var timing = PlaybackTiming.StartForStartup();
         if (scenario is "end-invalid-range" or "end-unsafe-redirect")
         {
             var error = await Assert.ThrowsAsync<PlaybackException>(() => resolver.ResolveAsync(id));
             Assert.Equal(scenario == "end-invalid-range" ? "invalid_range" : "unsafe_resource", error.Code);
         }
+        else if (scenario is "end-403-only-video" or "prefix-403")
+        {
+            var error = await Assert.ThrowsAsync<PlaybackException>(() => resolver.ResolveAsync(id, CancellationToken.None, timing));
+            Assert.Equal("media_unavailable", error.Code);
+            if (scenario == "end-403-only-video") expected.Add(("audio", 0, audio.Length - 1));
+        }
         else
         {
-            var result = await resolver.ResolveAsync(id);
-            Assert.Equal(scenario is "end-404" or "end-416" ? [360] : new[] { 360, 1080 }, result.Qualities.Select(q => q.Height));
+            var result = await resolver.ResolveAsync(id, CancellationToken.None, timing);
+            Assert.Equal(scenario is "end-403" or "end-404" or "end-416" ? [360] : new[] { 360, 1080 }, result.Qualities.Select(q => q.Height));
+            if (scenario == "end-403")
+            {
+                var error = await Assert.ThrowsAsync<PlaybackException>(() => resolver.ReadResourceAsync(result, ResolverTests.Url("high"), 0, 1));
+                Assert.Equal("unsafe_resource", error.Code);
+            }
             expected.Add(("audio", 0, audio.Length - 1));
         }
         Assert.Equal(expected.ToArray(), leading.ToArray());
         Assert.Equal(direct ? [] : new[] { "audio", "high", "low" }, tails.Order());
+        var observed = timing.ReadStartup()!.PreparationHttpError;
+        if (scenario is "end-403" or "end-403-only-video" or "prefix-403" or "end-404" or "end-416")
+            Assert.Equal(new PreparationHttpErrorSnapshot(scenario == "prefix-403" ? PlaybackTimingStage.PreparationPrefixHttpError :
+                PlaybackTimingStage.PreparationIndexVerificationHttpError, scenario switch { "end-404" => 404, "end-416" => 416, _ => 403 }), observed);
+        else Assert.Null(observed);
     }
 
     [Theory][InlineData(true, "complete")][InlineData(false, "complete")]

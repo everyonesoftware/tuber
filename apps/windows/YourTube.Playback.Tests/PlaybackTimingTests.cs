@@ -19,13 +19,17 @@ public class PlaybackTimingTests
                 timing.Mark(PlaybackTimingStage.ResolveStarted);
                 timing.Mark(PlaybackTimingStage.NativeDownloadBitrateChanged, 12, 3000, 1500, 720, 5);
                 timing.Mark((PlaybackTimingStage)999);
+                timing.RecordPreparationHttpError(PlaybackTimingStage.PreparationIndexVerificationHttpError, 403);
+                timing.RecordPreparationHttpError(PlaybackTimingStage.PreparationIndexVerificationHttpError, 200);
+                timing.RecordPreparationHttpError(PlaybackTimingStage.NativeReadFailed, 403);
                 new PlaybackTiming(sink).Mark(PlaybackTimingStage.ResolveStarted);
             }
             var lines = File.ReadAllLines(path);
-            Assert.Equal(3, lines.Length);
+            Assert.Equal(4, lines.Length);
             using var first = JsonDocument.Parse(lines[0]);
             using var changed = JsonDocument.Parse(lines[1]);
-            using var next = JsonDocument.Parse(lines[2]);
+            using var rejected = JsonDocument.Parse(lines[2]);
+            using var next = JsonDocument.Parse(lines[3]);
             var row = changed.RootElement;
             Assert.Equal(new[] { "attempt", "utc", "elapsedMs", "stage", "positionMs", "bitrateBps", "previousBitrateBps", "height", "reasonCode" }, row.EnumerateObject().Select(p => p.Name));
             Assert.Equal("NativeDownloadBitrateChanged", row.GetProperty("stage").GetString());
@@ -33,6 +37,11 @@ public class PlaybackTimingTests
             Assert.Equal(TimeSpan.Zero, row.GetProperty("utc").GetDateTimeOffset().Offset);
             Assert.True(row.GetProperty("elapsedMs").GetInt64() >= first.RootElement.GetProperty("elapsedMs").GetInt64());
             Assert.Equal(first.RootElement.GetProperty("attempt").GetGuid(), row.GetProperty("attempt").GetGuid());
+            var error = rejected.RootElement;
+            Assert.Equal(new[] { "attempt", "utc", "elapsedMs", "stage", "reasonCode" }, error.EnumerateObject().Select(p => p.Name));
+            Assert.Equal("PreparationIndexVerificationHttpError", error.GetProperty("stage").GetString());
+            Assert.Equal(403, error.GetProperty("reasonCode").GetInt32());
+            Assert.Equal(row.GetProperty("attempt").GetGuid(), error.GetProperty("attempt").GetGuid());
             Assert.NotEqual(row.GetProperty("attempt").GetGuid(), next.RootElement.GetProperty("attempt").GetGuid());
         }
         finally { directory.Delete(true); }

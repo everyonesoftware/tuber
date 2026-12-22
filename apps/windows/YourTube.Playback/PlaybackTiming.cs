@@ -20,7 +20,8 @@ public enum PlaybackTimingStage
     NativeDownloadBitrateAtFirstProgress, NativePlaybackBitrateAtFirstProgress,
     NativePlayerFailed, NativeSourceExpired, NativeDisposed,
     ReturnToAutoStarted, ManualQualityStarted, MetadataFromPlayerResponse, CompatibleStreamsFound, NativePlaybackEnded,
-    StreamReachabilityStarted
+    StreamReachabilityStarted,
+    PreparationPrefixHttpError, PreparationExpandedPrefixHttpError, PreparationIndexVerificationHttpError
 }
 
 public sealed class PlaybackTiming
@@ -57,6 +58,14 @@ public sealed class PlaybackTiming
     internal void RecordNativeReadProgress(bool video, bool completed) => startup?.ReadProgress(video, completed, ElapsedMs);
     internal void RecordReachabilityProgress(StreamCheckProgress? progress) => startup?.RecordReachabilityProgress(progress);
     internal void RecordReachabilityDiagnostics(StreamReachabilityDiagnostics diagnostics) => startup?.RecordReachabilityDiagnostics(diagnostics);
+
+    internal void RecordPreparationHttpError(PlaybackTimingStage stage, int status)
+    {
+        if (status is < 400 or > 599 || stage is not (PlaybackTimingStage.PreparationPrefixHttpError or
+            PlaybackTimingStage.PreparationExpandedPrefixHttpError or PlaybackTimingStage.PreparationIndexVerificationHttpError)) return;
+        startup?.RecordPreparationHttpError(new(stage, status));
+        Mark(stage, reasonCode: status, includeInStartup: false);
+    }
 
     public void Mark(PlaybackTimingStage stage, long? positionMs = null, uint? bitrateBps = null,
         uint? previousBitrateBps = null, int? height = null, int? reasonCode = null, bool includeInStartup = true)
