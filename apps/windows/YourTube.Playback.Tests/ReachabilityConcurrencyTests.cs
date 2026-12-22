@@ -14,10 +14,10 @@ public sealed class ReachabilityConcurrencyTests
     [InlineData(28)]
     [InlineData(32)]
     [InlineData(129)]
-    public async Task DefaultResolverQueuesBeyondThirtyTwoAndRefillsBeforeTheFirstCheckFinishes(int streamCount)
+    public async Task LibraryProbePathQueuesBeyondThirtyTwoAndRefillsBeforeTheFirstCheckFinishes(int streamCount)
     {
         using var fixture = new ProbeFixture(streamCount: streamCount);
-        using var resolver = new PlaybackResolver(fixture);
+        using var resolver = new PlaybackResolver(fixture, TimeProvider.System, useDirectTracks: false);
         using var cancel = new CancellationTokenSource();
         var timing = PlaybackTiming.StartForStartup();
         var resolve = resolver.ResolveAsync(VideoId, cancel.Token, timing);
@@ -62,7 +62,7 @@ public sealed class ReachabilityConcurrencyTests
     {
         const int count = 4;
         using var fixture = new ProbeFixture(repeatFormatId: repeatFormatId);
-        using var resolver = new PlaybackResolver(fixture);
+        using var resolver = new PlaybackResolver(fixture, TimeProvider.System, useDirectTracks: false);
         var timing = PlaybackTiming.StartForStartup();
         var resolve = resolver.ResolveAsync(VideoId, CancellationToken.None, timing);
         try
@@ -100,7 +100,8 @@ public sealed class ReachabilityConcurrencyTests
             immediateFixture.ReleaseAll();
             using var immediate = new PlaybackResolver(immediateFixture);
             var baseline = await immediate.ResolveAsync(VideoId).WaitAsync(Deadline);
-            Assert.True(baseline.Manifest.AsSpan().SequenceEqual(media.Manifest), "DASH output changed with probe completion order.");
+            Assert.True(baseline.Manifest.AsSpan().SequenceEqual(media.Manifest), "Direct and library discovery produced different DASH manifests.");
+            Assert.Empty(immediateFixture.Calls);
         }
         finally
         {
@@ -183,7 +184,7 @@ public sealed class ReachabilityConcurrencyTests
     public async Task UnsafeRedirectStillFailsAndDrainsTheOtherProbes()
     {
         using var fixture = new ProbeFixture(unsafeRedirect: true);
-        using var resolver = new PlaybackResolver(fixture);
+        using var resolver = new PlaybackResolver(fixture, TimeProvider.System, useDirectTracks: false);
         var resolve = resolver.ResolveAsync(VideoId);
         try
         {
@@ -272,7 +273,7 @@ public sealed class ReachabilityConcurrencyTests
     public async Task DemandedRetryUsesItsSlotBeforeQueuedSpeculation()
     {
         using var fixture = new ProbeFixture(streamCount: 64, abandonFirstProbe: true);
-        using var resolver = new PlaybackResolver(fixture);
+        using var resolver = new PlaybackResolver(fixture, TimeProvider.System, useDirectTracks: false);
         using var cancel = new CancellationTokenSource();
         var resolve = resolver.ResolveAsync(VideoId, cancel.Token);
         try

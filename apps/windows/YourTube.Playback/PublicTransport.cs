@@ -11,7 +11,7 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
     // Reserve most of the normal HttpClient budget for an on-demand retry.
     // Its timer starts before the handler dispatches the first probe.
     private readonly TimeSpan speculativeBudget = (requestBudget ?? PlaybackResolver.RequestTimeout) / 4;
-    private sealed class DiscoveryCapture(string id, PlaybackTiming? timing, TimeSpan probeBudget, CancellationToken token)
+    private sealed class DiscoveryCapture(string id, PlaybackTiming? timing, TimeSpan probeBudget, CancellationToken token, bool tryDirect)
     {
         internal string Id { get; } = id;
         internal PlayerMetadata? Latest { get; set; }
@@ -19,14 +19,17 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
         internal IReadOnlyList<CaptionTrack> CaptionTracks { get; set; } = [];
         internal bool MeasuresProgress => timing?.TracksStartup == true;
         internal ProbeWindow? Window { get; private set; }
+        internal bool CanReadDirect => tryDirect && Latest is not null;
+        internal IReadOnlyList<MediaTrack>? DirectTracks { get; private set; }
         internal ReachabilityMeter? Meter { get; } = timing?.TracksStartup == true ? new(timing) : null;
         internal ReachabilityFallback Fallback { get; set; } = ReachabilityFallback.NoPlayerResponse;
         private readonly object progressLock = new();
         private HashSet<string>? remaining;
         private int total;
         private int probing;
-        internal void BeginPlayerResponse(HashSet<string>? candidates, Uri[]? probes, ReachabilityFallback fallback, int repeatedFormatEntries)
+        internal void BeginPlayerResponse(HashSet<string>? candidates, Uri[]? probes, ReachabilityFallback fallback, int repeatedFormatEntries, IReadOnlyList<MediaTrack>? directTracks)
         {
+            DirectTracks = directTracks;
             Fallback = fallback;
             remaining = candidates;
             total = candidates?.Count ?? 0;
@@ -89,6 +92,12 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
             // A successful manifest should account for every advertised probe.
             // Keep the timing, but don't retain a misleading partial count.
             if (remaining is { Count: > 0 }) PublishProgress(null);
+        }
+
+        internal void SelectDirectTracks()
+        {
+            PublishProgress(null);
+            Meter?.RecordPlan(null);
         }
     }
 
@@ -165,13 +174,14 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
         }
     }
     private sealed class SpeculativeBodyTooLargeException : Exception { }
+    private sealed class DirectTracksReadyException : Exception { }
     private readonly AsyncLocal<DiscoveryCapture?> discoveryCapture = new();
 
-    internal async Task<(T Result, PlayerMetadata? Metadata, Storyboard? Storyboard, IReadOnlyList<CaptionTrack> CaptionTracks)> DiscoverAsync<T>(string videoId, PlaybackTiming? timing,
-        CancellationToken token, Func<ValueTask<T>> discover)
+    internal async Task<(T? Result, PlayerMetadata? Metadata, Storyboard? Storyboard, IReadOnlyList<CaptionTrack> CaptionTracks, IReadOnlyList<MediaTrack>? DirectTracks)> DiscoverAsync<T>(string videoId, PlaybackTiming? timing,
+        CancellationToken token, Func<ValueTask<T>> discover, bool tryDirect = false)
     {
         var previous = discoveryCapture.Value;
-        var capture = new DiscoveryCapture(videoId, timing, speculativeBudget, token);
+        var capture = new DiscoveryCapture(videoId, timing, speculativeBudget, token, tryDirect);
         discoveryCapture.Value = capture;
         try
         {
@@ -179,7 +189,13 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
             await capture.DrainAsync();
             token.ThrowIfCancellationRequested();
             capture.Finish();
-            return (result, capture.Latest, capture.Storyboard, capture.CaptionTracks);
+            return (result, capture.Latest, capture.Storyboard, capture.CaptionTracks, null);
+        }
+        catch (DirectTracksReadyException) when (capture.DirectTracks is not null)
+        {
+            token.ThrowIfCancellationRequested();
+            capture.SelectDirectTracks();
+            return (default, capture.Latest, capture.Storyboard, capture.CaptionTracks, capture.DirectTracks);
         }
         finally
         {
@@ -204,6 +220,10 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
         {
             if (window.Matches(request))
             {
+                // The pinned library accepted this response and is about to check
+                // its first tail. Finish discovery without faking a CDN response.
+                cancellationToken.ThrowIfCancellationRequested();
+                if (capture.DirectTracks is not null) throw new DirectTracksReadyException();
                 // A speculative timeout or oversized response should not make a
                 // stream fail before the library has made its normal request.
                 return await window.ReadAsync(this, request, cancellationToken);
@@ -311,9 +331,9 @@ internal sealed class PublicTransport(HttpMessageHandler handler, TimeSpan? requ
                             capture.Storyboard = storyboard;
                             capture.CaptionTracks = captionTracks;
                         }
-                        bytes = PlayerStreamFilter.Filter(original, capture?.MeasuresProgress == true, capture is not null,
-                            out var candidates, out var probes, out var fallback, out var repeatedFormatEntries);
-                        capture?.BeginPlayerResponse(candidates, probes, fallback, repeatedFormatEntries);
+                        bytes = PlayerStreamFilter.Filter(original, capture?.MeasuresProgress == true, capture is not null, capture?.CanReadDirect == true,
+                            out var candidates, out var probes, out var fallback, out var repeatedFormatEntries, out var directTracks);
+                        capture?.BeginPlayerResponse(candidates, probes, fallback, repeatedFormatEntries, directTracks);
                     }
                     if (cdn && !cancellationToken.IsCancellationRequested) capture?.ObserveProbe(origin, request.Method, response);
                     var content = new ByteArrayContent(bytes);

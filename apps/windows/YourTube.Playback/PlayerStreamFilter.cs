@@ -15,12 +15,16 @@ internal static class PlayerStreamFilter
     internal const string AacCodec = "mp4a.40.2";
     internal const int MaxHeight = 1080;
     internal const int MaxWidth = 1920;
+    internal const int MaxVideoTracks = 32;
+    internal const int MaxDirectTracks = 128;
 
-    internal static byte[] Filter(byte[] original, bool measure, bool prefetch,
-        out HashSet<string>? candidates, out Uri[]? probes, out ReachabilityFallback fallback, out int repeatedFormatEntries)
+    internal static byte[] Filter(byte[] original, bool measure, bool prefetch, bool tryDirect,
+        out HashSet<string>? candidates, out Uri[]? probes, out ReachabilityFallback fallback, out int repeatedFormatEntries,
+        out IReadOnlyList<MediaTrack>? directTracks)
     {
         candidates = null;
         probes = null;
+        directTracks = null;
         repeatedFormatEntries = 0;
         fallback = ReachabilityFallback.NoStreamList;
         try
@@ -48,7 +52,10 @@ internal static class PlayerStreamFilter
                 if (prefetch && direct is not null)
                 {
                     if (root["playabilityStatus"] is JsonObject status && Text(status["status"]) == "OK")
+                    {
                         probes = DirectTailProbes(streaming, direct.Count, ref fallback, out repeatedFormatEntries);
+                        if (tryDirect && probes is not null) directTracks = ReadDirectTracks(streaming);
+                    }
                     else
                         fallback = ReachabilityFallback.PlayerNotConfirmedPlayable;
                 }
@@ -57,6 +64,59 @@ internal static class PlayerStreamFilter
         }
         catch (JsonException) { fallback = ReachabilityFallback.UnreadablePlayerResponse; return original; }
         catch (ArgumentException) { fallback = ReachabilityFallback.UnreadablePlayerResponse; return original; } // E.g. duplicate property names.
+    }
+
+    // Admit only a fully understood adaptive list. The transport still waits for
+    // the library's first exact probe before handing off to validated index reads.
+    private static IReadOnlyList<MediaTrack>? ReadDirectTracks(JsonObject streaming)
+    {
+        // A sibling HLS URL is not used by this non-live adaptive MP4 path.
+        if (streaming["formats"] is not (null or JsonArray { Count: 0 }) ||
+            streaming.ContainsKey("licenseInfos") ||
+            streaming["adaptiveFormats"] is not JsonArray { Count: >= 2 and <= MaxDirectTracks } entries) return null;
+
+        var videos = new List<MediaTrack>();
+        var audio = new List<(MediaTrack Track, bool IsDefault)>();
+        foreach (var node in entries)
+        {
+            if (node is not JsonObject entry || entry.ContainsKey("drmFamilies") || entry.ContainsKey("licenseInfos") ||
+                entry.ContainsKey("cipher") || entry.ContainsKey("signatureCipher") ||
+                !Uri.TryCreate(Text(entry["url"]), UriKind.Absolute, out var uri) || !PublicTransport.IsCdn(uri) ||
+                !ulong.TryParse(Text(entry["contentLength"]), NumberStyles.None, CultureInfo.InvariantCulture, out var size) || size < 8 || size > long.MaxValue ||
+                !UInt(entry, "bitrate", out var bitrate) || bitrate == 0 ||
+                !MediaTypeHeaderValue.TryParse(Text(entry["mimeType"]), out var mime) || mime.Parameters.Count != 1 ||
+                mime.Parameters.Single() is not { Name: "codecs", Value: { } rawCodec }) return null;
+
+            var codec = rawCodec.Trim('"');
+            if (mime.MediaType == "video/mp4" && Regex.IsMatch(codec, AvcPattern, RegexOptions.CultureInvariant))
+            {
+                if (!UInt(entry, "width", out var width) || width is 0 or > MaxWidth ||
+                    !UInt(entry, "height", out var height) || height is 0 or > MaxHeight) return null;
+                videos.Add(new(uri, size, codec, bitrate, (int)width, (int)height));
+            }
+            else if (mime.MediaType == "audio/mp4" && codec == AacCodec)
+            {
+                bool isDefault = false;
+                if (entry.ContainsKey("audioTrack"))
+                {
+                    if (entry["audioTrack"] is not JsonObject track || track["audioIsDefault"] is not JsonValue flag ||
+                        !flag.TryGetValue<bool>(out isDefault)) return null;
+                    if (!isDefault) continue;
+                }
+                audio.Add((new(uri, size, codec, bitrate, 0, 0), isDefault));
+            }
+            else return null;
+        }
+        return videos.Count is > 0 and <= MaxVideoTracks && audio.Count > 0
+            ? [..videos.OrderBy(v => v.Height).ThenBy(v => v.Bitrate),
+                ..audio.OrderByDescending(a => a.IsDefault).ThenByDescending(a => a.Track.Bitrate).Select(a => a.Track)]
+            : null;
+    }
+
+    private static bool UInt(JsonObject entry, string key, out uint number)
+    {
+        number = 0;
+        return entry[key] is JsonValue value && value.TryGetValue(out number);
     }
 
     // Only prefetch the pinned library's predictable direct-URL, known-length

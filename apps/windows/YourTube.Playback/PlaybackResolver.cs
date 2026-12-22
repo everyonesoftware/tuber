@@ -21,6 +21,7 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
     private const ulong MaximumRead = 16 * 1024 * 1024;
     private const ulong InitialHeaderRead = 16 * 1024;
     private const ulong HeaderRead = 1024 * 1024;
+    private sealed class MissingDirectTrackException : Exception { }
     private static readonly XNamespace Dash = "urn:mpeg:dash:schema:mpd:2011";
     private sealed record OwnedSource(XDocument Manifest, Dictionary<string, MediaTrack> Tracks, bool NeedsDescription = false, Storyboard? Storyboard = null,
         IReadOnlyList<CaptionTrack>? CaptionTracks = null);
@@ -28,6 +29,7 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
     private readonly HttpClient http;
     private readonly YoutubeClient client;
     private readonly TimeProvider exportClock;
+    private readonly bool useDirectTracks;
     private readonly ConditionalWeakTable<PlaybackMedia, OwnedSource> ownership = new();
     private sealed record StoryboardLifetime(DateTimeOffset ExpiresAt);
     private readonly ConditionalWeakTable<Storyboard, StoryboardLifetime> storyboards = new();
@@ -37,9 +39,10 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
     internal static HttpClientHandler CreatePublicHandler() => new() { AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false, AutomaticDecompression = DecompressionMethods.None };
     // Injected handlers must not auto-redirect or attach credentials. Intended for deterministic tests.
     public PlaybackResolver(HttpMessageHandler handler) : this(handler, TimeProvider.System) { }
-    internal PlaybackResolver(HttpMessageHandler handler, TimeProvider exportClock)
+    internal PlaybackResolver(HttpMessageHandler handler, TimeProvider exportClock, bool useDirectTracks = true)
     {
         this.exportClock = exportClock;
+        this.useDirectTracks = useDirectTracks;
         transport = new PublicTransport(handler);
         http = new HttpClient(transport) { Timeout = RequestTimeout };
         client = new YoutubeClient(http);
@@ -89,12 +92,10 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
             CheckDisposed();
             if (!Regex.IsMatch(videoId ?? "", "\\A[A-Za-z0-9_-]{11}\\z", RegexOptions.CultureInvariant)) throw new PlaybackException("invalid_video", "The video identity is invalid.");
             timing?.Mark(PlaybackTimingStage.StreamManifestStarted);
-            var (manifest, metadata, storyboard, captionTracks) = await transport.DiscoverAsync(videoId!, timing, cancellationToken, () =>
-                client.Videos.Streams.GetManifestAsync(videoId!, cancellationToken));
+            var (manifest, metadata, storyboard, captionTracks, directTracks) = await transport.DiscoverAsync(videoId!, timing, cancellationToken, () =>
+                client.Videos.Streams.GetManifestAsync(videoId!, cancellationToken), useDirectTracks);
             timing?.Mark(PlaybackTimingStage.StreamManifestCompleted);
-            var videos = manifest.GetVideoOnlyStreams().Where(s => s.Container.Name == "mp4" && Regex.IsMatch(s.VideoCodec, PlayerStreamFilter.AvcPattern) && s.VideoResolution.Height is > 0 and <= PlayerStreamFilter.MaxHeight && s.VideoResolution.Width <= PlayerStreamFilter.MaxWidth).OrderBy(s => s.VideoResolution.Height).ThenBy(s => s.Bitrate.BitsPerSecond).ToArray();
-            var audio = manifest.GetAudioOnlyStreams().Where(s => s.Container.Name == "mp4" && s.AudioCodec == PlayerStreamFilter.AacCodec && s.IsAudioLanguageDefault != false).OrderByDescending(s => s.IsAudioLanguageDefault == true).ThenByDescending(s => s.Bitrate.BitsPerSecond).FirstOrDefault();
-            if (videos.Length == 0 || audio is null) throw Unsupported();
+            var tracks = directTracks ?? SelectLibraryTracks(manifest!);
             timing?.Mark(PlaybackTimingStage.CompatibleStreamsFound);
             bool needsDescription = metadata is { Description: null };
             if (metadata is null)
@@ -106,14 +107,22 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
                 metadata = new(fallback.Title, fallback.Author.ChannelTitle, fallback.Description, duration);
             }
             else timing?.Mark(PlaybackTimingStage.MetadataFromPlayerResponse);
-            var tracks = videos.Select(s => new MediaTrack(new Uri(s.Url), checked((ulong)s.Size.Bytes), s.VideoCodec, checked((uint)s.Bitrate.BitsPerSecond), s.VideoResolution.Width, s.VideoResolution.Height)).ToList();
-            tracks.Add(new(new Uri(audio.Url), checked((ulong)audio.Size.Bytes), audio.AudioCodec, checked((uint)audio.Bitrate.BitsPerSecond), 0, 0));
             return await AssembleAsync(videoId!, metadata.Title, metadata.Author, metadata.Description ?? "", metadata.Duration,
-                tracks, cancellationToken, timing, needsDescription, storyboard, captionTracks);
+                tracks, cancellationToken, timing, needsDescription, storyboard, captionTracks, direct: directTracks is not null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (PlaybackException) { throw; }
         catch { throw new PlaybackException("unavailable", "This public video could not be resolved for native playback."); }
+    }
+
+    private static IReadOnlyList<MediaTrack> SelectLibraryTracks(StreamManifest manifest)
+    {
+        var videos = manifest.GetVideoOnlyStreams().Where(s => s.Container.Name == "mp4" && Regex.IsMatch(s.VideoCodec, PlayerStreamFilter.AvcPattern) && s.VideoResolution.Height is > 0 and <= PlayerStreamFilter.MaxHeight && s.VideoResolution.Width <= PlayerStreamFilter.MaxWidth).OrderBy(s => s.VideoResolution.Height).ThenBy(s => s.Bitrate.BitsPerSecond).ToArray();
+        var audio = manifest.GetAudioOnlyStreams().Where(s => s.Container.Name == "mp4" && s.AudioCodec == PlayerStreamFilter.AacCodec && s.IsAudioLanguageDefault != false).OrderByDescending(s => s.IsAudioLanguageDefault == true).ThenByDescending(s => s.Bitrate.BitsPerSecond).FirstOrDefault();
+        if (videos.Length == 0 || audio is null) throw Unsupported();
+        var tracks = videos.Select(s => new MediaTrack(new Uri(s.Url), checked((ulong)s.Size.Bytes), s.VideoCodec, checked((uint)s.Bitrate.BitsPerSecond), s.VideoResolution.Width, s.VideoResolution.Height)).ToList();
+        tracks.Add(new(new Uri(audio.Url), checked((ulong)audio.Size.Bytes), audio.AudioCodec, checked((uint)audio.Bitrate.BitsPerSecond), 0, 0));
+        return tracks;
     }
     /// <summary>Optional display text for a resolver-owned source; never required for playback.</summary>
     public Task<string?> GetDeferredDescriptionAsync(PlaybackMedia media, CancellationToken cancellationToken) =>
@@ -135,10 +144,12 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
         catch (Exception) { return null; } // Optional text must not fail or interrupt playback.
     }
 
-    internal async Task<PlaybackMedia> AssembleAsync(string id, string title, string author, string description, TimeSpan duration, IReadOnlyList<MediaTrack> tracks, CancellationToken token = default, PlaybackTiming? timing = null, bool needsDescription = false, Storyboard? storyboard = null, IReadOnlyList<CaptionTrack>? captionTracks = null)
+    internal async Task<PlaybackMedia> AssembleAsync(string id, string title, string author, string description, TimeSpan duration, IReadOnlyList<MediaTrack> tracks, CancellationToken token = default, PlaybackTiming? timing = null, bool needsDescription = false, Storyboard? storyboard = null, IReadOnlyList<CaptionTrack>? captionTracks = null, bool direct = false)
     {
         CheckDisposed();
-        if (duration <= TimeSpan.Zero || tracks.Count > 33) throw Unsupported();
+        if (duration <= TimeSpan.Zero || (direct
+            ? tracks.Count > PlayerStreamFilter.MaxDirectTracks || tracks.Count(t => t.Height > 0) > PlayerStreamFilter.MaxVideoTracks
+            : tracks.Count > PlayerStreamFilter.MaxVideoTracks + 1)) throw Unsupported();
         var ns = Dash;
         var video = new XElement(ns + "AdaptationSet", new XAttribute("id", "1"), new XAttribute("contentType", "video"), new XAttribute("mimeType", "video/mp4"));
         var audio = new XElement(ns + "AdaptationSet", new XAttribute("id", "2"), new XAttribute("contentType", "audio"), new XAttribute("mimeType", "audio/mp4"));
@@ -148,6 +159,8 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
         foreach (var track in tracks)
         {
             token.ThrowIfCancellationRequested();
+            // Direct candidates arrive in preference order; never read or own a lower-ranked AAC after a usable one.
+            if (direct && track.Height == 0 && audio.HasElements) continue;
             if (!PublicTransport.IsCdn(track.Uri) || track.Size < 8 || track.Size > long.MaxValue || track.Bitrate == 0 || track.Height < 0 || track.Height > PlayerStreamFilter.MaxHeight || track.Width < 0 || track.Width > PlayerStreamFilter.MaxWidth || (track.Height == 0 ? track.Codec != PlayerStreamFilter.AacCodec : !Regex.IsMatch(track.Codec, PlayerStreamFilter.AvcPattern))) throw Unsupported();
             var expires = Expiry(track.Uri);
             if (expires <= DateTimeOffset.UtcNow) throw Expired();
@@ -155,14 +168,25 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
             try
             {
                 if (firstRead) timing?.Mark(PlaybackTimingStage.FirstLeadingReadStarted);
-                var bytes = await FetchAsync(track, 0, Math.Min(InitialHeaderRead, track.Size), token);
+                var (bytes, confirmedTotal) = await FetchRangeAsync(track, 0, Math.Min(InitialHeaderRead, track.Size), token, skipNotFound: direct);
                 if (firstRead) timing?.Mark(PlaybackTimingStage.FirstLeadingReadCompleted);
                 firstRead = false;
                 string sampleType = track.Height > 0 ? "avc1" : "mp4a";
                 ulong limit = Math.Min(HeaderRead, track.Size);
-                ranges = Mp4Header.ParsePrefix(bytes, track.Size, limit, sampleType)
-                    ?? Mp4Header.Parse(await FetchAsync(track, 0, limit, token), track.Size, sampleType);
+                if (Mp4Header.ParsePrefix(bytes, track.Size, limit, sampleType) is { } parsed)
+                    ranges = parsed;
+                else
+                {
+                    var expanded = await FetchRangeAsync(track, 0, limit, token, skipNotFound: direct);
+                    (bytes, confirmedTotal) = (expanded.Bytes, confirmedTotal || expanded.ConfirmedTotal);
+                    ranges = Mp4Header.Parse(bytes, track.Size, sampleType);
+                }
+                // A query-ranged 200 can have a valid index yet end before its last media byte.
+                // Check that exact byte, not the advertised file tail, and only on the direct path.
+                if (direct && !confirmedTotal && ranges.LastReferencedByte >= (ulong)bytes.Length)
+                    await FetchRangeAsync(track, ranges.LastReferencedByte, 1, token, skipNotFound: true, skipUnsatisfiable: true);
             }
+            catch (MissingDirectTrackException) { continue; }
             catch (PlaybackException e) when (e.Code == "unsupported_media") { continue; }
             expiry = expires < expiry ? expires : expiry;
             owned.Add(track.Uri.AbsoluteUri, track);
@@ -229,7 +253,11 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
         catch (PlaybackException) { throw; }
         catch { throw new PlaybackException("network_error", "The media resource could not be read."); }
     }
-    private async Task<byte[]> FetchAsync(MediaTrack track, ulong start, ulong count, CancellationToken token, PlaybackTiming? nativeStartup = null)
+    private async Task<byte[]> FetchAsync(MediaTrack track, ulong start, ulong count, CancellationToken token, PlaybackTiming? nativeStartup = null) =>
+        (await FetchRangeAsync(track, start, count, token, nativeStartup).ConfigureAwait(false)).Bytes;
+
+    private async Task<(byte[] Bytes, bool ConfirmedTotal)> FetchRangeAsync(MediaTrack track, ulong start, ulong count,
+        CancellationToken token, PlaybackTiming? nativeStartup = null, bool skipNotFound = false, bool skipUnsatisfiable = false)
     {
         if (count == 0 || count > MaximumRead || start >= track.Size || count > track.Size - start) throw InvalidRange();
         if (!PublicTransport.IsCdn(track.Uri)) throw PublicTransport.Unsafe();
@@ -245,6 +273,8 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
         if (observe)
             request.Options.Set(PublicTransport.ObserveFirstBodyBytes, () => nativeStartup!.RecordNativeReadProgress(video, completed: false));
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+        if (skipNotFound && response.StatusCode == HttpStatusCode.NotFound ||
+            skipUnsatisfiable && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) throw new MissingDirectTrackException();
         if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent)) throw new PlaybackException("media_unavailable", "The public media resource is unavailable.");
         var range = response.Content.Headers.ContentRange;
         if (response.StatusCode == HttpStatusCode.OK && range is not null) throw InvalidRange();
@@ -257,7 +287,7 @@ public sealed partial class PlaybackResolver : IPlaybackResolver, IDisposable
         // The extra byte checks chunked responses without buffering an unbounded body.
         if (await body.ReadAsync(new byte[1], deadline.Token).ConfigureAwait(false) != 0) throw InvalidRange();
         if (observe) nativeStartup!.RecordNativeReadProgress(video, completed: true);
-        return bytes;
+        return (bytes, response.StatusCode == HttpStatusCode.PartialContent);
     }
     private static string? Query(Uri uri, string key)
     {

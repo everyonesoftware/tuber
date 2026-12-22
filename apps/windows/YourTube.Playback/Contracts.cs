@@ -29,4 +29,4 @@ public sealed class PlaybackException(string code, string message) : Exception(m
 {
     public string Code { get; } = code;
 }
-internal readonly record struct Mp4Index(ulong InitEnd, ulong IndexStart, ulong IndexEnd, uint Timescale = 1, ulong PresentationTimeOffset = 0);
+internal readonly record struct Mp4Index(ulong InitEnd, ulong IndexStart, ulong IndexEnd, ulong LastReferencedByte, uint Timescale, ulong PresentationTimeOffset);

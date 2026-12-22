@@ -53,7 +53,7 @@ internal static class Mp4Header
                     if ((n & 0x80000000) != 0 || n == 0 || BinaryPrimitives.ReadUInt32BigEndian(r[4..]) == 0 || n > resourceSize || end > resourceSize - n) throw Invalid();
                     end += n;
                 }
-                return new(initEnd, (ulong)p, (ulong)(p + size - 1), BinaryPrimitives.ReadUInt32BigEndian(s[8..]), s[0] == 0 ? BinaryPrimitives.ReadUInt32BigEndian(s[12..]) : BinaryPrimitives.ReadUInt64BigEndian(s[12..]));
+                return new(initEnd, (ulong)p, (ulong)(p + size - 1), end - 1, BinaryPrimitives.ReadUInt32BigEndian(s[8..]), s[0] == 0 ? BinaryPrimitives.ReadUInt32BigEndian(s[12..]) : BinaryPrimitives.ReadUInt64BigEndian(s[12..]));
             }
             p += size;
         }
