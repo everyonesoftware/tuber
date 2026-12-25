@@ -8,7 +8,7 @@ permissions:
 jobs:
   release:
     if: github.repository == 'everyonesoftware/tuber' && github.ref == 'refs/heads/main'
-    uses: everyonesoftware/workflows-common/.github/workflows/release-v1.yml@57459ecc3eeba16db0a64caf352126c818d815f7
+    uses: everyonesoftware/workflows-common/.github/workflows/release-v1.yml@8ad2955023e9a4159076cf99f9ccdcad2a7ae4af
     permissions:
       contents: write
       packages: read
