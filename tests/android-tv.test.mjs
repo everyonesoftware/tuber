@@ -21,14 +21,14 @@ test('TV keeps its remote-only launcher and opts in only to network access and p
   ]);
 });
 
-test('TV release inputs cover reused Android provider sources', () => {
-  const tv = JSON.parse(readFileSync(new URL('../.github/release.json', import.meta.url), 'utf8')).platforms['android-tv'];
-  const gradle = readFileSync(new URL('../apps/android-tv/build.gradle.kts', import.meta.url), 'utf8');
-  const shared = gradle.match(/sources\.from\(listOf\(([\s\S]+?)\)\s*\.map/)[1];
-  assert.match(shared, /"PublicVideoSearch"/);
-  for (const [, file] of shared.matchAll(/"([A-Za-z]+)"/g)) {
-    assert.ok(tv.inputs.includes(`apps/android/app/src/main/java/com/everyonesoftware/yourtube/${file}.java`), file);
+test('both Android apps build the shared module and TV releases track it', () => {
+  const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  for (const app of ['apps/android/app', 'apps/android-tv']) {
+    assert.match(read(`${app}/build.gradle.kts`), /implementation\(project\(":shared"\)\)/, app);
   }
+  assert.match(read('apps/android-tv/settings.gradle.kts'), /file\("\.\.\/android\/shared"\)/);
+  const { inputs } = JSON.parse(read('.github/release.json')).platforms['android-tv'];
+  assert.ok(inputs.includes('apps/android/shared/'));
 });
 
 test('TV keeps the current-account action in the sidebar without a signed-out placeholder', () => {

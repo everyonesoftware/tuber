@@ -34,3 +34,5 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "TuberTV"
+include(":shared")
+project(":shared").projectDir = file("../android/shared")

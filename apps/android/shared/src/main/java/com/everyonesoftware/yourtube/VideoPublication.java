@@ -1,5 +1,7 @@
 package com.everyonesoftware.yourtube;
 
+import com.everyonesoftware.tuber.shared.R;
+
 import android.content.Context;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;

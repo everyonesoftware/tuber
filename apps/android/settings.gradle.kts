@@ -43,4 +43,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "YourTube"
-include(":app")
+include(":app", ":shared")

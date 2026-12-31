@@ -692,7 +692,7 @@ public final class MainActivity extends ComponentActivity {
         String age = onlineVideo == null ? null : VideoPublication.age(this, onlineVideo, onlinePublicationDate);
         String verified = channelActions == null ? null : channelActions.watchChannelName();
         String byline = onlineVideo == null ? null : verified == null ? VideoPublication.byline(this, onlineVideo, age)
-                : age == null ? verified : getString(R.string.video_byline, verified, age);
+                : age == null ? verified : getString(com.everyonesoftware.tuber.shared.R.string.video_byline, verified, age);
         label.setVisibility(byline == null ? View.GONE : View.VISIBLE);
         label.setText(byline);
         label.setTooltipText(onlineVideo == null ? null : VideoPublication.tooltip(this, onlineVideo, age, onlinePublicationDate));

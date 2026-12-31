@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.application") version "8.13.2"
+    id("com.android.application")
 }
 
 android {
@@ -22,6 +22,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    lint {
+        checkDependencies = true
     }
 }
 
@@ -51,6 +54,7 @@ androidComponents.onVariants { variant ->
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation("net.everyonesoftware.android:launcher-icons:0.1.15")
     implementation("net.everyonesoftware.android:updates-ui:0.1.15")
     implementation("androidx.activity:activity:1.10.1")
