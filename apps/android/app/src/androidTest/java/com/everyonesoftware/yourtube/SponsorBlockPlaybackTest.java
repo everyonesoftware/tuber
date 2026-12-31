@@ -605,7 +605,7 @@ public final class SponsorBlockPlaybackTest {
                 });
                 return true;
             }, "fullscreen Skip target is laid out in the focused window");
-            tap(actionBounds.get());
+            scenario.onActivity(a -> tapThroughWindow(a, actionBounds.get()));
             closed.get(12, TimeUnit.SECONDS);
         } finally {
             main.removeCallbacksAndMessages(null);
@@ -731,6 +731,25 @@ public final class SponsorBlockPlaybackTest {
         var result = new Rect();
         assertTrue(view.getGlobalVisibleRect(result));
         return result;
+    }
+
+    /**
+     * Touches a screen position through the activity window, so the app's own hit testing picks
+     * the view. System input injection can lag behind the layout just after a switch to
+     * fullscreen: it drops the touch or delivers it to another control.
+     */
+    private static void tapThroughWindow(MainActivity activity, Rect rect) {
+        View root = activity.getWindow().getDecorView();
+        int[] origin = new int[2];
+        root.getLocationOnScreen(origin);
+        long now = SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent event = MotionEvent.obtain(now, now, action,
+                    rect.centerX() - origin[0], rect.centerY() - origin[1], 0);
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            try { assertTrue(root.dispatchTouchEvent(event)); }
+            finally { event.recycle(); }
+        }
     }
 
     private static void tap(Rect rect) {
