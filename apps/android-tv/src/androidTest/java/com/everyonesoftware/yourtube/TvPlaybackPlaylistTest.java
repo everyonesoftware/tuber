@@ -246,6 +246,9 @@ public final class TvPlaybackPlaylistTest {
                 }).get(10, TimeUnit.SECONDS);
                 fixture.release.countDown();
                 assertTrue(fixture.finished.await(5, TimeUnit.SECONDS));
+                // Renewing the sign-in during the switch can close the picker while the old account
+                // is still current. The player then rechecks when it next gains window focus.
+                TEST.runOnMainSync(() -> fixture.player.onWindowFocusChanged(true));
                 awaitGone(SAVE);
                 assertNull(find(SAVED, false));
                 assertNull(find(ABSENT, false));

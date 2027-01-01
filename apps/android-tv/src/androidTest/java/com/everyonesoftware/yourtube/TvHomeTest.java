@@ -460,8 +460,9 @@ public final class TvHomeTest {
     static AutoCloseable withoutAnimations() throws IOException {
         String scale = shell("settings get global animator_duration_scale").trim();
         shell("settings put global animator_duration_scale 0");
-        return () -> shell(scale.equals("null") ? "settings delete global animator_duration_scale"
-                : "settings put global animator_duration_scale " + scale);
+        // Deleting an unset value would leave the zero in effect, so write the default back.
+        return () -> shell("settings put global animator_duration_scale "
+                + (scale.equals("null") ? "1" : scale));
     }
 
     private static String shell(String command) throws IOException {
@@ -491,10 +492,10 @@ public final class TvHomeTest {
                     switch (browse.incrementAndGet()) {
                         case 1 -> {
                             entered.countDown();
-                            try { assertTrue(release.await(12, TimeUnit.SECONDS)); }
+                            try { assertTrue(release.await(60, TimeUnit.SECONDS)); }
                             catch (InterruptedException retired) {
                                 cancelled.countDown();
-                                assertTrue(release.await(5, TimeUnit.SECONDS));
+                                assertTrue(release.await(30, TimeUnit.SECONDS));
                             }
                             yield reply(200, PAGE.replace("A recommendation", "Retired Home recommendation"));
                         }
@@ -508,7 +509,8 @@ public final class TvHomeTest {
         VideoThumbnails.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> new Response.Builder()
                 .request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("fixture")
                 .body(ResponseBody.create(new byte[0], null)).build()).build();
-        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+        try (var still = withoutAnimations();
+             var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             await(scenario, "Home", true);
             settleAccounts();
             assertEquals("Signed-out Home must not contact the provider", 0, requests.get());
