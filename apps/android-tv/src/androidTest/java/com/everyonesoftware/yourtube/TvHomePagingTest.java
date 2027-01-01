@@ -227,10 +227,10 @@ public final class TvHomePagingTest {
                     case 2 -> {
                         assertTrue(body.contains("\"continuation\":\"fixture-next\""));
                         entered.countDown();
-                        try { assertTrue(release.await(20, TimeUnit.SECONDS)); }
+                        try { assertTrue(release.await(60, TimeUnit.SECONDS)); }
                         catch (InterruptedException retired) {
                             cancelled.countDown();
-                            assertTrue(release.await(5, TimeUnit.SECONDS));
+                            assertTrue(release.await(30, TimeUnit.SECONDS));
                         }
                         yield reply(200, """
                                 {"continuationContents":{"gridContinuation":{"items":[
@@ -250,7 +250,8 @@ public final class TvHomePagingTest {
         VideoThumbnails.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> new Response.Builder()
                 .request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("fixture")
                 .body(ResponseBody.create(new byte[0], null)).build()).build();
-        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+        try (var still = TvHomeTest.withoutAnimations();
+             var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             await(scenario, "Original recommendation", false);
             await(scenario, "Home", true);
             key(KeyEvent.KEYCODE_DPAD_RIGHT);

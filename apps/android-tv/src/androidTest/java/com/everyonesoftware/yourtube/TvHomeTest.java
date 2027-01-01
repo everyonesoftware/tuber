@@ -408,11 +408,11 @@ public final class TvHomeTest {
                 assertEquals("fixture-brand-route", headers.get("X-Goog-PageId"));
                 entered.countDown();
                 try {
-                    assertTrue(release.await(20, java.util.concurrent.TimeUnit.SECONDS));
+                    assertTrue(release.await(60, java.util.concurrent.TimeUnit.SECONDS));
                 } catch (InterruptedException retired) {
                     cancelled.countDown();
                     // Simulate a reply already in flight when cancellation reaches the transport.
-                    assertTrue(release.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                    assertTrue(release.await(30, java.util.concurrent.TimeUnit.SECONDS));
                 }
                 answered.countDown();
                 yield reply(200, PAGE);
@@ -422,7 +422,8 @@ public final class TvHomeTest {
         VideoThumbnails.httpForTest = new OkHttpClient.Builder().addInterceptor(chain -> new Response.Builder()
                 .request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("fixture")
                 .body(ResponseBody.create(new byte[0], null)).build()).build();
-        try (var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
+        try (var still = withoutAnimations();
+             var scenario = ActivityScenario.launch(LivingRoomActivity.class)) {
             await(scenario, "Home", true);
             assertTrue(entered.await(8, java.util.concurrent.TimeUnit.SECONDS));
             for (String stop : new String[]{"Search", "Subscriptions", "History", "Likes", "Playlists", "Settings",
@@ -449,6 +450,25 @@ public final class TvHomeTest {
                 for (var account : seed.load().accounts()) seed.signOut(account.id());
                 return null;
             }).get();
+        }
+    }
+
+    /**
+     * For tests that hold a read open. The loading border animates for as long as it is held, and on
+     * a slow emulator that starves the idle wait inside onActivity until the fixture gives up.
+     */
+    static AutoCloseable withoutAnimations() throws IOException {
+        String scale = shell("settings get global animator_duration_scale").trim();
+        shell("settings put global animator_duration_scale 0");
+        return () -> shell(scale.equals("null") ? "settings delete global animator_duration_scale"
+                : "settings put global animator_duration_scale " + scale);
+    }
+
+    private static String shell(String command) throws IOException {
+        var automation = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        try (var output = new android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                automation.executeShellCommand(command))) {
+            return new String(output.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 
