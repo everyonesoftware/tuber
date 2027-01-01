@@ -141,9 +141,10 @@ export function validateTvInstrumentation(transcript) {
   return passed;
 }
 
-// This is diagnostic only: it cannot make a rejected transcript pass the gate.
+// This is diagnostic only: it cannot make a rejected transcript pass the gate. Besides the test's
+// name it repeats only line numbers inside that test's own source, never messages or values.
 function describeFailure(transcript) {
-  const failures = new Set();
+  const failures = new Map();
   const fixtures = new Map();
   function declaredFixture(cls) {
     if (!fixtures.has(cls)) {
@@ -151,31 +152,41 @@ function describeFailure(transcript) {
       if (!parts) return null;
       const [, pkg, name] = parts;
       const methods = new Set();
+      let lines = 0;
       try {
         const source = readFileSync(new URL(`../apps/android-tv/src/androidTest/java/${pkg.replaceAll('.', '/')}/${name}.java`, import.meta.url), 'utf8');
         for (const [, method] of source.matchAll(/^[ \t]*@Test\s+public\s+void\s+([A-Za-z][A-Za-z0-9_]{0,119})\s*\(/gm)) methods.add(method);
+        lines = source.split('\n').length;
       } catch { /* Without the trusted fixture source, report no selector. */ }
-      fixtures.set(cls, methods);
+      fixtures.set(cls, {methods, lines});
     }
     return fixtures.get(cls);
   }
-  let fields = [], active = null;
+  let fields = [], frames = [], active = null;
   for (const rawLine of transcript.split('\n')) {
     const line = rawLine.replace(/\r+$/, '');
     if (line.startsWith('INSTRUMENTATION_STATUS: class=')) fields.push(['cls', line.slice(line.indexOf('=') + 1)]);
     else if (line.startsWith('INSTRUMENTATION_STATUS: test=')) fields.push(['method', line.slice(line.indexOf('=') + 1)]);
+    const frame = /^\s*at ([A-Za-z0-9_.$]+)\(([A-Za-z0-9]+)\.java:([1-9][0-9]{0,4})\)$/.exec(line);
+    if (frame) frames.push(frame.slice(1));
     if (/^INSTRUMENTATION_(STATUS_CODE|RESULT|CODE): /.test(line)) {
       const {cls, method} = Object.fromEntries(fields);
       const matching = active && fields.length === 2 && cls === active.cls && method === active.method;
       if (/^INSTRUMENTATION_STATUS_CODE: -[1-4]$/.test(line) && matching && failures.size < 20) {
-        failures.add(`Android TV fixture failed: ${cls}#${method}`);
+        const name = cls.slice(cls.lastIndexOf('.') + 1), {lines} = declaredFixture(cls);
+        const own = frames.filter(([symbol, file, number]) => file === name && Number(number) <= lines &&
+          (symbol.startsWith(`${cls}.`) || symbol.startsWith(`${cls}$`)));
+        failures.set(`Android TV fixture failed: ${cls}#${method}`,
+          new Set(own.slice(0, 20).map(([, , number]) => `  at ${name}.java:${number}`)));
       }
       const declaredTest = line === 'INSTRUMENTATION_STATUS_CODE: 1' && fields.length === 2 ? declaredFixture(cls) : null;
-      active = declaredTest?.has(method) ? {cls, method} : null;
+      active = declaredTest?.methods.has(method) ? {cls, method} : null;
       fields = [];
+      frames = [];
     }
   }
-  return failures.size ? [...failures] : ['Android TV fixture failure could not be matched to a test.'];
+  return failures.size ? [...failures].flatMap(([header, own]) => [header, ...own])
+    : ['Android TV fixture failure could not be matched to a test.'];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

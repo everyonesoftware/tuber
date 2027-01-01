@@ -197,8 +197,22 @@ test('TV failed instrumentation identifies the fixture without exposing assertio
     {input:transcript, encoding:'utf8'});
   const failure = run(input);
   assert.equal(failure.status, 1);
-  assert.equal(failure.stderr.trim(), `Android TV fixture failed: ${cls}#${method}`);
-  assert.doesNotMatch(failure.stdout + failure.stderr, /PRIVATE_FIXTURE_VALUE|AssertionError|stack=|189/);
+  const named = `Android TV fixture failed: ${cls}#${method}`;
+  assert.equal(failure.stderr.trim().replaceAll('\r', ''), `${named}\n  at TvVideoFeedsTest.java:189`);
+  assert.doesNotMatch(failure.stdout + failure.stderr, /PRIVATE_FIXTURE_VALUE|AssertionError|stack=/);
+  // The failing test's own line numbers name the step. Nothing else from the trace is repeated.
+  const frames = run(input.replace(`(TvVideoFeedsTest.java:189)`, [
+    '(TvVideoFeedsTest.java:189)',
+    `\tat ${cls}.await(TvVideoFeedsTest.java:224)`,
+    `\tat ${cls}$Fixture.open(TvVideoFeedsTest.java:41)`,
+    `\tat ${cls}.${method}(TvVideoFeedsTest.java:189)`,
+    `\tat ${cls}.${method}(TvVideoFeedsTest.java:99999)`,
+    `\tat ${cls}.${method}(PRIVATE_FIXTURE_VALUE.java:7)`,
+    '\tat com.evil.ForeignTest.run(TvVideoFeedsTest.java:8)',
+  ].join('\r\n')));
+  assert.deepEqual(frames.stderr.trim().split(/\r?\n/), [named,
+    '  at TvVideoFeedsTest.java:189', '  at TvVideoFeedsTest.java:224',
+    '  at TvVideoFeedsTest.java:41']);
   for (const untrusted of [
     input.replace(fixture[0], 'INSTRUMENTATION_STATUS: class=com.evil.ForeignTest'),
     input.replace(fixture[1], 'INSTRUMENTATION_STATUS: test=PRIVATE_FIXTURE_VALUE'),
